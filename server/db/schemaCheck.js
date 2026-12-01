@@ -55,6 +55,11 @@ export const REQUIRED_SCHEMA = [
     migration: '044',
     table: 'brand_manufacturer_customers',
   },
+  {
+    migration: '045',
+    table: 'brand_manufacturer_customers',
+    column: 'id',
+  },
 ]
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/

@@ -1,5 +1,8 @@
 # 0.57.0-MB-003A brand intelligence (server)
 
+- After the second production simulation: "Clientes que bajan" is removed from Inteligencia (signal, summary and plan; it stays only as the "bajan" filter of the Clientes tab). The sales fall against the comparable period is the only signal of that phenomenon, with its 10 customers.
+- Migration 045: `brand_manufacturer_customers` also accepts generic accounts for every brand (`brand_key` NULL), with an `id` key, a unique index per brand and customer, rollback and `REQUIRED_SCHEMA`; applied in the same queries as the manufacturer exclusion.
+
 - New rules `brandIntelligenceRules.js` (`inteligencia-v1`) and service `brandIntelligenceService.js`: health as four traffic lights without a 0-100 number, compliance of the month from the MB-002 close (outlook by scenarios when open, "Mes cerrado al X %" when closed), a 3-line summary, one table of risks and opportunities with impact in $ and a plan of at most 5 actions with the payload of "Crear acción".
 - New `GET /api/brands/:brand/intelligence?period=` (scope and costs as the brand page).
 - Migration 044 `brand_manufacturer_customers` (empty, with rollback and `REQUIRED_SCHEMA`): the manufacturer of a brand is no longer a customer to recover in Mi día, Clientes, Productos and Inteligencia.

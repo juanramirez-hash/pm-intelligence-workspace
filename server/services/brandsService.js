@@ -512,8 +512,8 @@ export const CUSTOMER_PER_CUSTOMER = `
 const CUSTOMER_FILTERS = Object.freeze({
   activos: { where: 'current_rows > 0', order: 'revenue DESC, customer_id' },
   suben: { where: 'revenue - previous_revenue > 0', order: '(revenue - previous_revenue) DESC, customer_id' },
-  // MB-003: the manufacturer of the brand (brand_manufacturer_customers) is not a
-  // customer that falls: same as the "Clientes que bajan" of Inteligencia.
+  // MB-003: the manufacturer of the brand and the generic accounts
+  // (brand_manufacturer_customers) are not customers that fall.
   bajan: { where: 'revenue - previous_revenue < 0 AND NOT is_manufacturer', order: '(revenue - previous_revenue) ASC, customer_id' },
 })
 
@@ -521,7 +521,7 @@ const CUSTOMER_FILTERS = Object.freeze({
 const CUSTOMER_FLAGGED = `
   SELECT pc.*,
          pc.customer_id IN (
-           SELECT x.customer_id FROM brand_manufacturer_customers x WHERE x.brand_key = $1) AS is_manufacturer
+           SELECT x.customer_id FROM brand_manufacturer_customers x WHERE x.brand_key = $1 OR x.brand_key IS NULL) AS is_manufacturer
     FROM per_customer pc`
 
 export function customerRowsQuery(brandKey, comparison, filter, limit, offset) {
@@ -676,7 +676,8 @@ export async function loadProductRows(pool, brandKey, comparison, { limit, offse
 /**
  * Products that sold in the base month and in none of the inactive months
  * (same loss window as the lost customers of "Mi día"). MB-003: the sales to
- * the manufacturer of the brand (brand_manufacturer_customers) do not count.
+ * the manufacturer of the brand or to a generic account (brand_manufacturer_customers)
+ * do not count.
  */
 const LOST_PRODUCTS_SELECT = `SELECT ${itemKeySql('f.product_name')} AS item_key,
                  MIN(f.product_name) AS item_code,
@@ -691,7 +692,7 @@ const LOST_PRODUCTS_SELECT = `SELECT ${itemKeySql('f.product_name')} AS item_key
              AND NULLIF(BTRIM(f.product_name), '') IS NOT NULL
              AND NOT EXISTS (
                SELECT 1 FROM brand_manufacturer_customers x
-                WHERE x.brand_key = $1 AND x.customer_id = f.customer_id)
+                WHERE (x.brand_key = $1 OR x.brand_key IS NULL) AND x.customer_id = f.customer_id)
            GROUP BY 1
           HAVING SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) > 0
              AND COUNT(*) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE) = 0`

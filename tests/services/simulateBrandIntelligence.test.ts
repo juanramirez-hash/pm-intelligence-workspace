@@ -120,13 +120,13 @@ const NEW_RESULT = {
   summary: { happens: { text: 'Mes cerrado al 89.0 % de la cuota.' }, matters: { text: 'Clientes por recuperar: ...' }, today: null },
   signals: [
     { type: 'risk', code: 'clientes-por-recuperar', title: 'Clientes por recuperar', amount: 90000, count: 12, data: '12 clientes ...', link: { tab: 'clientes', filter: 'por-recuperar' }, moreNote: 'y 3 más menores a $1,000', rows: [] },
-    { type: 'risk', code: 'clientes-que-bajan', title: 'Clientes que bajan', amount: 400000, count: 6, data: '6 clientes caen más de 15 %.', link: { tab: 'clientes', filter: 'bajan' }, moreNote: null, netVariation: 0.013, stoppedAmount: 150000, rows: [{ customerName: 'Cliente Siete', decline: 90000 }] },
   ],
   plan: [
     { rank: 1, title: 'Recuperar clientes sin compra', amount: 90000, expectedAmount: 22500, probability: { kind: 'historical', rate: 0.25, observations: 40 }, existingAction: { id: '17' } },
   ],
   recovery: { customers: { rate: 0.25, observations: 40 }, products: null, observed: { customers: { observations: 40 }, products: { observations: 7 } } },
   manufacturersExcluded: 1,
+  genericExcluded: 2,
 }
 
 describe('MB-003 simulation: printing', () => {
@@ -141,12 +141,10 @@ describe('MB-003 simulation: printing', () => {
     expect(text).toContain('Clientes por recuperar · impacto $90,000')
     expect(text).toContain('pestaña clientes (por-recuperar)')
     expect(text).toContain('y 3 más menores a $1,000')
-    expect(text).toContain('venta neta de la marca en el mismo periodo +1.3 %')
-    expect(text).toContain('$150,000 de la caída son clientes sin ninguna compra en esos 3 meses')
-    expect(text).toContain('· Cliente Siete $90,000')
+    expect(text).not.toContain('Clientes que bajan')
     expect(text).toContain('1. Recuperar clientes sin compra · impacto $90,000 · recuperable esperado $22,500 · probabilidad 25.0 % (tasa de 40 observaciones) · ya existe la acción #17')
     expect(text).toContain('productos — (7 observaciones, mínimo 20)')
-    expect(text).toContain('Fabricantes excluidos configurados: 1')
+    expect(text).toContain('Cuentas excluidas configuradas: 1 fabricante(s) de la marca y 2 genérica(s) de todas las marcas')
   })
 
   it('prints the probability of an open month in Spanish and the six brands by default', () => {

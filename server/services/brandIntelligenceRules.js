@@ -51,14 +51,14 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
     attentionFromAmbers: 2,
   }),
 
-  // Customers that fall: those whose purchases of the last 3 closed months fall
-  // more than 15 % against the 3 before (the approved red band). The impact is
-  // the sum of their falls and the net variation of the brand in the same
-  // period is shown next to it. When the brand sales fall against their
-  // comparable period (the red band too) it is ONE signal, "Caída de venta",
-  // explained by the customers that fell the most in that same window.
+  // Sales fall: the sales of the period fall more than 15 % (the approved red
+  // band) against their comparable period (the windows of the Ventas tab). It is
+  // ONE signal, "Caída de venta", explained by the 10 customers that fell the
+  // most in that same window. "Clientes que bajan" is only a filter of the
+  // Clientes tab: against 3 months in B2B it gives gross figures with no meaning
+  // (customers with no purchases are already "por recuperar").
   decline: Object.freeze({
-    customerFallBelow: MY_DAY_RULES.attentionDeclineThreshold,
+    salesFallBelow: MY_DAY_RULES.attentionDeclineThreshold,
     explainRows: 10,
   }),
 
@@ -83,7 +83,6 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
     'clientes-por-recuperar': 'short',
     'productos-por-recuperar': 'short',
     'caida-de-venta': 'short',
-    'clientes-que-bajan': 'short',
     'margen-bajo-objetivo': 'short',
     'proyectos-03-04': 'short',
   }),
@@ -96,11 +95,11 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
     outlook:
       'Probabilidad del mes abierto por escenarios: la cuota cae en el escenario conservador (alta), entre el conservador y el acelerado (posible) o arriba del acelerado (improbable).',
     decline:
-      'Clientes que bajan = clientes con caída de más de 15 % en los últimos 3 meses cerrados contra los 3 anteriores; el impacto es la suma de sus caídas y se muestra la variación neta de la marca en el mismo periodo. Si la venta de la marca cae contra su periodo comparable es una sola señal, "Caída de venta", con los 10 clientes que más la explican.',
+      'Caída de venta = la venta del periodo cae más de 15 % contra su periodo comparable; es una sola señal, con los 10 clientes que más la explican en esa ventana. Los clientes que bajan solo son un filtro de la pestaña Clientes.',
     recovery:
       'Probabilidad de recuperar clientes y productos = tasa observada en la marca en los últimos 12 meses (clientes o productos que cayeron en "por recuperar" y volvieron a comprar el mes siguiente). Con menos de 20 observaciones no hay tasa.',
     manufacturer:
-      'Los clientes-fabricante cargados por el administrador (brand_manufacturer_customers) no cuentan como clientes por recuperar ni como clientes que bajan.',
+      'Los clientes-fabricante de la marca y las cuentas genéricas de todas las marcas (ej. venta de público en general) cargados por el administrador (brand_manufacturer_customers) no cuentan como clientes por recuperar.',
     minimum:
       'Las listas solo muestran montos desde $1,000; los totales y el impacto incluyen todo.',
   }),
@@ -138,11 +137,6 @@ export function percentText(value) {
   return isNumber(value) ? `${(value * 100).toFixed(1)} %` : '—'
 }
 
-/** 0.013 -> "+1.3 %", -0.05 -> "-5.0 %". */
-export function signedPercentText(value) {
-  return isNumber(value) ? `${value > 0 ? '+' : ''}${(value * 100).toFixed(1)} %` : '—'
-}
-
 // -- Periods -----------------------------------------------------------------------
 
 /**
@@ -155,23 +149,6 @@ export function lastClosedPeriod(period, cutoff) {
   const completed = cutoff >= monthEnd(dataMonth) ? dataMonth : shiftMonth(dataMonth, -1)
 
   return period < completed ? period : completed
-}
-
-/**
- * Revenue of the brand in the last 3 closed months and in the 3 before (the net
- * variation shown next to the customers that fall). null without a previous base.
- */
-export function netRevenueWindows(series, last, months = BRAND_INTELLIGENCE_RULES.health.windowMonths) {
-  const windows = healthWindows(last, months)
-  const inRange = (range) => {
-    const rows = series.filter((row) => row.periodId >= range.from && row.periodId <= range.to)
-
-    return rows.length === 0 ? null : rows.reduce((total, row) => total + (row.revenue ?? 0), 0)
-  }
-  const current = inRange(windows.current)
-  const previous = inRange(windows.previous)
-
-  return current === null || previous === null ? null : { current, previous }
 }
 
 /** The three windows of the health, as month ranges (inclusive). */
@@ -423,7 +400,6 @@ export function recoveryRate({ observations, recovered }, rules = BRAND_INTELLIG
 
 const SIGNAL_TABS = Object.freeze({
   'clientes-por-recuperar': { tab: 'clientes', filter: 'por-recuperar' },
-  'clientes-que-bajan': { tab: 'clientes', filter: 'bajan' },
   'productos-por-recuperar': { tab: 'productos', filter: 'por-recuperar' },
   'agotados-con-demanda': { tab: 'productos', filter: 'agotados' },
   'caida-de-venta': { tab: 'ventas', filter: null },
@@ -465,14 +441,9 @@ function signal(code, type, title, data, amount, extra = {}) {
  *   lostCustomers   { count, revenue, belowMinimum, rows }
  *   lostProducts    { count, revenue, belowMinimum, rows }
  *   outOfStock      { count, monthlyRevenue, belowMinimum, rows } | null
- *   windows         healthWindows(last)
  *   revenueChange   { current, previous } (comparison windows of MB-001)
  *   fallingCustomers{ count, amount, belowMinimum, rows } the customers that fell
  *                   the most in the SAME comparison window (explain the sales fall)
- *   decliningCustomers { count, amount, belowMinimum, rows, stoppedAmount }
- *                   customers with a fall of more than 15 % in the last 3 closed
- *                   months against the 3 before
- *   netVariation    { current, previous } revenue of the brand in those two windows
  *   opportunity     { count, amount, belowMinimum, rows } (projects 03-04)
  *   margin          { actual, target, revenue } | null (only with costs)
  */
@@ -523,19 +494,14 @@ export function buildSignals(input, rules = BRAND_INTELLIGENCE_RULES) {
   }
 
   // Sales fall against the comparable period (red band): ONE signal, explained by
-  // the customers that fell the most. Otherwise the customers that fall alone.
+  // the customers that fell the most in that same window.
   const change = input.revenueChange
   const variation = change && isNumber(change.previous) && change.previous > 0
     ? (change.current - change.previous) / change.previous
     : null
   const falling = input.fallingCustomers
-  const declining = input.decliningCustomers
-  const net = input.netVariation && isNumber(input.netVariation.previous) && input.netVariation.previous > 0
-    ? (input.netVariation.current - input.netVariation.previous) / input.netVariation.previous
-    : null
-  const netText = net === null ? '' : ` La venta neta de la marca en el mismo periodo es ${signedPercentText(net)}.`
 
-  if (variation !== null && variation < rules.decline.customerFallBelow) {
+  if (variation !== null && variation < rules.decline.salesFallBelow) {
     signals.push(signal(
       'caida-de-venta',
       'risk',
@@ -546,26 +512,6 @@ export function buildSignals(input, rules = BRAND_INTELLIGENCE_RULES) {
         count: falling?.count ?? null,
         rows: falling?.rows ?? [],
         moreNote: falling ? moreNote(falling.belowMinimum, minimum) : null,
-      },
-    ))
-  } else if (declining && hasAmount(declining.amount)) {
-    const windows = input.windows
-    const period = windows
-      ? ` (${monthLabel(windows.current.from)} a ${monthLabel(windows.current.to)}) contra los 3 anteriores`
-      : ' contra los 3 anteriores'
-
-    signals.push(signal(
-      'clientes-que-bajan',
-      'risk',
-      'Clientes que bajan',
-      `${declining.count} ${plural(declining.count, 'cliente cae', 'clientes caen')} más de 15 % en los últimos 3 meses cerrados${period}.${netText}`,
-      declining.amount,
-      {
-        count: declining.count,
-        rows: declining.rows,
-        moreNote: moreNote(declining.belowMinimum, minimum),
-        netVariation: net,
-        stoppedAmount: declining.stoppedAmount ?? null,
       },
     ))
   }
@@ -619,7 +565,6 @@ const ACTION_TITLES = Object.freeze({
   'productos-por-recuperar': 'Reactivar productos sin venta',
   'agotados-con-demanda': 'Surtir productos agotados con demanda',
   'caida-de-venta': 'Revisar la caída de venta',
-  'clientes-que-bajan': 'Atender a los clientes que bajan',
   'margen-bajo-objetivo': 'Proteger el margen',
   'brecha-del-mes': 'Cerrar la brecha del mes',
   'proyectos-03-04': 'Dar seguimiento a los proyectos 03–04',

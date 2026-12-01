@@ -18,6 +18,8 @@ import {
 
 const migration = readFileSync('server/migrations/044_brand_manufacturer_customers.sql', 'utf8')
 const rollback = readFileSync('server/migrations/rollback/044_brand_manufacturer_customers.rollback.sql', 'utf8')
+const migration045 = readFileSync('server/migrations/045_excluded_customers_all_brands.sql', 'utf8')
+const rollback045 = readFileSync('server/migrations/rollback/045_excluded_customers_all_brands.rollback.sql', 'utf8')
 const flat = (sql: string) => sql.replace(/\s+/g, ' ').trim()
 
 describe('MB-003 migration 044', () => {
@@ -51,17 +53,59 @@ describe('MB-003 migration 044', () => {
   })
 })
 
+describe('MB-003 migration 045: generic accounts for every brand (brand_key NULL)', () => {
+  const code = migration045.replace(/--.*$/gm, '')
+
+  it('does not edit the 044 (already applied): the change is a new migration over the same table', () => {
+    expect(migration).toContain('PRIMARY KEY (brand_key, customer_id)')
+    expect(code).toContain('ALTER TABLE public.brand_manufacturer_customers')
+    expect(code).not.toMatch(/CREATE TABLE/)
+  })
+
+  it('brand_key accepts NULL (= every brand) and the key moves to an id; one row per brand and customer', () => {
+    expect(code).toContain('ADD COLUMN IF NOT EXISTS id BIGSERIAL')
+    expect(code).toContain('PRIMARY KEY (id)')
+    expect(code).toContain('ALTER COLUMN brand_key DROP NOT NULL')
+    expect(code).toContain('CHECK (brand_key IS NULL OR BTRIM(brand_key) <> \'\')')
+    expect(code).toContain("CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_manufacturer_customers")
+    expect(code).toContain("(COALESCE(brand_key, ''), customer_id)")
+    expect(code).toContain('GRANT USAGE, SELECT')
+    expect(code).toContain('brand_manufacturer_customers_id_seq')
+    expect(code).toContain('TO pm_intelligence')
+  })
+
+  it('does not touch business data and is transactional', () => {
+    expect(migration045.startsWith('BEGIN;')).toBe(true)
+    expect(migration045.trimEnd().endsWith('COMMIT;')).toBe(true)
+    expect(code).not.toMatch(/data_cache_version|INSERT INTO|DELETE FROM|UPDATE /i)
+  })
+
+  it('has a rollback that warns, deletes only the generic accounts and restores the key of the 044', () => {
+    expect(rollback045).toMatch(/pg_dump/)
+    expect(rollback045).toContain('DELETE FROM public.brand_manufacturer_customers\n WHERE brand_key IS NULL;')
+    expect(rollback045).toContain('DROP COLUMN IF EXISTS id')
+    expect(rollback045).toContain('ALTER COLUMN brand_key SET NOT NULL')
+    expect(rollback045).toContain('PRIMARY KEY (brand_key, customer_id)')
+    expect(rollback045.replace(/--.*$/gm, '')).not.toMatch(/DROP TABLE/)
+  })
+
+  it('is a REQUIRED_SCHEMA requirement (the id column)', () => {
+    expect(REQUIRED_SCHEMA).toContainEqual({ migration: '045', table: 'brand_manufacturer_customers', column: 'id' })
+    expect(buildMissingSchemaSql()).toContain("'045', 'brand_manufacturer_customers', 'id'")
+  })
+})
+
 describe('MB-003 the manufacturer is not a customer to recover anywhere', () => {
   it('the SQL shared by Mi día and Clientes (customers to recover) excludes it', () => {
     expect(flat(LOST_CUSTOMERS_SQL)).toContain(
-      'AND NOT EXISTS ( SELECT 1 FROM brand_manufacturer_customers x WHERE x.brand_key = m.brand_key AND x.customer_id = m.customer_id)',
+      'AND NOT EXISTS ( SELECT 1 FROM brand_manufacturer_customers x WHERE (x.brand_key = m.brand_key OR x.brand_key IS NULL) AND x.customer_id = m.customer_id)',
     )
   })
 
   it('the SQL of Productos (products to recover) does not count the sales to it', () => {
     const { sql } = lostProductsQuery('BELDEN', { baseFrom: '2026-09', baseTo: '2026-09', inactiveFrom: '2026-10', inactiveTo: '2026-11' }, 50, 0)
 
-    expect(flat(sql)).toContain('FROM brand_manufacturer_customers x WHERE x.brand_key = $1 AND x.customer_id = f.customer_id')
+    expect(flat(sql)).toContain('FROM brand_manufacturer_customers x WHERE (x.brand_key = $1 OR x.brand_key IS NULL) AND x.customer_id = f.customer_id')
   })
 
   it('the "bajan" filter of the Clientes tab skips it too (same as Inteligencia); the other filters keep it', () => {
@@ -69,7 +113,7 @@ describe('MB-003 the manufacturer is not a customer to recover anywhere', () => 
     const bajan = flat(customerRowsQuery('BELDEN', comparison, 'bajan', 50, 0).sql)
     const activos = flat(customerRowsQuery('BELDEN', comparison, 'activos', 50, 0).sql)
 
-    expect(bajan).toContain('pc.customer_id IN ( SELECT x.customer_id FROM brand_manufacturer_customers x WHERE x.brand_key = $1) AS is_manufacturer')
+    expect(bajan).toContain('pc.customer_id IN ( SELECT x.customer_id FROM brand_manufacturer_customers x WHERE x.brand_key = $1 OR x.brand_key IS NULL) AS is_manufacturer')
     expect(bajan).toContain('WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer ORDER BY')
     // The total of "bajan" does not count it either.
     expect(bajan).toContain('COUNT(*) FILTER (WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer) OVER () AS falling_total')
@@ -78,10 +122,11 @@ describe('MB-003 the manufacturer is not a customer to recover anywhere', () => 
     expect(activos).not.toContain('AND NOT is_manufacturer ORDER BY')
   })
 
-  it('the legacy metrics endpoint agrees with them', () => {
+  it('the legacy metrics endpoint agrees with them (also the generic accounts)', () => {
     const source = readFileSync('server/routes/metrics.js', 'utf8')
 
     expect(source).toContain('brand_manufacturer_customers')
+    expect(source).toContain('x.brand_key IS NULL')
   })
 
   it('every "por recuperar" read goes through those two SQL texts (no other copy without the exclusion)', () => {

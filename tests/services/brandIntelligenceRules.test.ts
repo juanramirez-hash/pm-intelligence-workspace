@@ -261,10 +261,7 @@ const baseInput = () => ({
   lostProducts: { count: 4, revenue: 20000, belowMinimum: 0, rows: [{ itemCode: 'P-1', model: 'M-1', baseRevenue: 12000 }] },
   outOfStock: { count: 2, monthlyRevenue: 15000, belowMinimum: 1, rows: [{ itemKey: 'A', itemCode: 'A', monthlyRevenue: 14000 }] },
   revenueChange: { current: 700000, previous: 1000000 },
-  windows: healthWindows('2026-10'),
-  netVariation: { current: 1013, previous: 1000 },
   fallingCustomers: { count: 30, amount: 120000, belowMinimum: 10, rows: [{ customerId: 'C9', customerName: 'Cliente Nueve', decline: 30000 }] },
-  decliningCustomers: { count: 6, amount: 400000, belowMinimum: 2, stoppedAmount: 150000, rows: [{ customerId: 'C7', customerName: 'Cliente Siete', decline: 90000 }] },
   opportunity: { count: 2, amount: 800000, belowMinimum: 0, rows: [{ projectId: 'P-1', name: 'Proyecto', amount: 500000 }] },
   margin: { actual: 0.2, target: 0.25, revenue: 700000 },
 })
@@ -316,7 +313,6 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
       outOfStock: null,
       revenueChange: { current: 990000, previous: 1000000 },
       fallingCustomers: { count: 0, amount: 0, belowMinimum: 0, rows: [] },
-      decliningCustomers: { count: 0, amount: 0, belowMinimum: 0, rows: [] },
       opportunity: null,
       margin: { actual: 0.3, target: 0.25, revenue: 700000 },
       month: { gap: 0, neededDaily: 0 },
@@ -325,24 +321,21 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     expect(signals).toEqual([])
   })
 
-  it('the customers that fall: > 15 % in the last 3 closed months against the 3 before, the sum of their falls and the NET variation of the brand next to it', () => {
-    const quiet = { ...baseInput(), revenueChange: { current: 1000, previous: 1000 } }
-    const signals = buildSignals(quiet)
-    const falling = signals.find((item) => item.code === 'clientes-que-bajan')
+  it('there is no "Clientes que bajan" signal: only the sales fall, with its customers (the filter lives in the Clientes tab)', () => {
+    const input = { ...baseInput(), revenueChange: { current: 1000, previous: 1000 } }
+    const signals = buildSignals(input)
 
-    expect(falling).toMatchObject({ type: 'risk', amount: 400000, count: 6, netVariation: 0.013, stoppedAmount: 150000, link: { tab: 'clientes', filter: 'bajan' } })
-    expect(falling?.data).toContain('6 clientes caen más de 15 % en los últimos 3 meses cerrados (ago 2026 a oct 2026) contra los 3 anteriores.')
-    expect(falling?.data).toContain('La venta neta de la marca en el mismo periodo es +1.3 %.')
-    expect(falling?.moreNote).toBe('y 2 más menores a $1,000')
-    expect(falling?.rows).toHaveLength(1)
+    expect(signals.map((item) => item.code)).not.toContain('clientes-que-bajan')
+    expect(signals.map((item) => item.code)).not.toContain('caida-de-venta')
+    expect(JSON.stringify(signals)).not.toMatch(/bajan/)
+    expect(JSON.stringify(BRAND_INTELLIGENCE_RULES.horizons)).not.toMatch(/bajan/)
   })
 
-  it('a sales fall against the comparable period is ONE signal with the customers that explain it: never two signals of the same phenomenon', () => {
+  it('a sales fall against the comparable period is ONE signal with the customers that explain it (and one action)', () => {
     const signals = buildSignals(baseInput())
     const codes = signals.map((item) => item.code)
 
     expect(codes).toContain('caida-de-venta')
-    expect(codes).not.toContain('clientes-que-bajan')
 
     const fall = signals.find((item) => item.code === 'caida-de-venta')
 
@@ -354,7 +347,8 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     // The plan: one action "Revisar la caída de venta" with the 10 customers.
     const plan = buildPlan({ signals, rates: null, month: {}, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' })
 
-    expect(plan.filter((item) => item.code === 'caida-de-venta' || item.code === 'clientes-que-bajan')).toHaveLength(1)
+    expect(plan.filter((item) => item.code === 'caida-de-venta')).toHaveLength(1)
+    expect(plan.map((item) => item.code)).not.toContain('clientes-que-bajan')
     expect(plan.find((item) => item.code === 'caida-de-venta')?.title).toBe('Revisar la caída de venta')
     expect(plan.find((item) => item.code === 'caida-de-venta')?.detail).toContain('Los que más la explican: Cliente Nueve ($30,000)')
   })
@@ -481,6 +475,17 @@ describe('MB-003 block 2: summary in 3 lines', () => {
     expect(summary.matters?.signal).toBe('proyectos-03-04')
     expect(summary.today?.text).toContain('Dar seguimiento a los proyectos 03–04')
     expect(summary.today?.amount).toBe(800000)
+  })
+
+  it('"Por qué importa" is the signal of the largest impact that exists (the next one when another is missing)', () => {
+    const input = baseInput()
+    const without = buildSignals({ ...input, opportunity: null, revenueChange: { current: 1000, previous: 1000 } })
+    const plan = buildPlan({ signals: without, rates: null, month: {}, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' })
+    const summary = buildSummary({ health, month: { state: 'open', text: 'x' }, signals: without, plan })
+
+    expect(without[0]?.code).toBe('clientes-por-recuperar')
+    expect(summary.matters?.signal).toBe('clientes-por-recuperar')
+    expect(summary.matters?.text).toContain('Impacto $90,000.')
   })
 
   it('a line without data is null: no generic phrase', () => {

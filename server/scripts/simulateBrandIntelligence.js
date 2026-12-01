@@ -34,7 +34,6 @@ import {
   moneyText,
   monthLabel,
   percentText,
-  signedPercentText,
 } from '../services/brandIntelligenceRules.js'
 
 import {
@@ -354,13 +353,9 @@ export function formatNew(result) {
   }
 
   for (const item of result.signals) {
-    const extra = item.code === 'clientes-que-bajan'
-      ? ` · venta neta de la marca en el mismo periodo ${signedPercentText(item.netVariation)}${item.stoppedAmount ? ` · ${moneyText(item.stoppedAmount)} de la caída son clientes sin ninguna compra en esos 3 meses` : ''}`
-      : ''
+    lines.push(`       - ${item.type === 'risk' ? 'Riesgo' : 'Oportunidad'} · ${item.title} · impacto ${moneyText(item.amount)} · ${item.data} → pestaña ${item.link.tab}${item.link.filter ? ` (${item.link.filter})` : ''}${item.moreNote ? ` · ${item.moreNote}` : ''}`)
 
-    lines.push(`       - ${item.type === 'risk' ? 'Riesgo' : 'Oportunidad'} · ${item.title} · impacto ${moneyText(item.amount)} · ${item.data} → pestaña ${item.link.tab}${item.link.filter ? ` (${item.link.filter})` : ''}${item.moreNote ? ` · ${item.moreNote}` : ''}${extra}`)
-
-    if (item.code === 'caida-de-venta' || item.code === 'clientes-que-bajan') {
+    if (item.code === 'caida-de-venta') {
       for (const row of item.rows.slice(0, 10)) {
         lines.push(`           · ${row.customerName ?? row.customerId ?? '—'} ${moneyText(row.decline)}`)
       }
@@ -383,7 +378,7 @@ export function formatNew(result) {
 
   const rates = result.recovery
   lines.push(`       Tasas observadas (12 meses): clientes ${rates?.customers ? `${(rates.customers.rate * 100).toFixed(1)} % de ${rates.customers.observations}` : `— (${rates?.observed.customers.observations ?? 0} observaciones, mínimo 20)`} · productos ${rates?.products ? `${(rates.products.rate * 100).toFixed(1)} % de ${rates.products.observations}` : `— (${rates?.observed.products.observations ?? 0} observaciones, mínimo 20)`}`)
-  lines.push(`       Fabricantes excluidos configurados: ${result.manufacturersExcluded ?? 0}`)
+  lines.push(`       Cuentas excluidas configuradas: ${result.manufacturersExcluded ?? 0} fabricante(s) de la marca y ${result.genericExcluded ?? 0} genérica(s) de todas las marcas`)
 
   return lines
 }
