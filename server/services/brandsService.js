@@ -495,7 +495,7 @@ export async function loadExportLines(pool, brandKey, from, to, maxRows) {
 // -- Customers ---------------------------------------------------------------
 
 // The selected window against the previous one (MD-001 windows), by customer.
-const CUSTOMER_PER_CUSTOMER = `
+export const CUSTOMER_PER_CUSTOMER = `
   SELECT COALESCE(NULLIF(f.customer_id, ''), '') AS customer_id,
          MIN(NULLIF(f.customer_name, '')) AS customer_name,
          COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE), 0) AS revenue,
@@ -664,11 +664,10 @@ export async function loadProductRows(pool, brandKey, comparison, { limit, offse
 
 /**
  * Products that sold in the base month and in none of the inactive months
- * (same loss window as the lost customers of "Mi día").
+ * (same loss window as the lost customers of "Mi día"). MB-003: the sales to
+ * the manufacturer of the brand (brand_manufacturer_customers) do not count.
  */
-export function lostProductsQuery(brandKey, window, limit, offset) {
-  return {
-    sql: `SELECT ${itemKeySql('f.product_name')} AS item_key,
+const LOST_PRODUCTS_SELECT = `SELECT ${itemKeySql('f.product_name')} AS item_key,
                  MIN(f.product_name) AS item_code,
                  MAX(NULLIF(BTRIM(f.model), '')) AS model,
                  SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) AS base_revenue,
@@ -679,17 +678,54 @@ export function lostProductsQuery(brandKey, window, limit, offset) {
            WHERE brand_key(f.brand) = $1
              AND f.sale_date BETWEEN $2::DATE AND $5::DATE
              AND NULLIF(BTRIM(f.product_name), '') IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM brand_manufacturer_customers x
+                WHERE x.brand_key = $1 AND x.customer_id = f.customer_id)
            GROUP BY 1
           HAVING SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) > 0
-             AND COUNT(*) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE) = 0
+             AND COUNT(*) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE) = 0`
+
+/** Parameters of LOST_PRODUCTS_SELECT: brand and the two windows ($1..$5). */
+export function lostProductsParams(brandKey, window) {
+  return [
+    brandKey,
+    `${window.baseFrom}-01`,
+    monthEnd(window.baseTo),
+    `${window.inactiveFrom}-01`,
+    monthEnd(window.inactiveTo),
+  ]
+}
+
+/** Totals of the lost products (all of them): count, base revenue and how many are below a minimum. */
+export function lostProductsTotalsQuery(brandKey, window, minimum) {
+  return {
+    sql: `SELECT COUNT(*) AS total,
+                 COALESCE(SUM(base_revenue), 0) AS base_revenue,
+                 COUNT(*) FILTER (WHERE base_revenue < $6) AS below_minimum
+            FROM (${LOST_PRODUCTS_SELECT}) lost`,
+    params: [...lostProductsParams(brandKey, window), minimum],
+  }
+}
+
+/** The lost products listed: the base revenue is at least the minimum. */
+export function lostProductsListQuery(brandKey, window, minimum, limit) {
+  return {
+    sql: `SELECT item_key, item_code, model, base_revenue, base_quantity, base_gross_profit
+            FROM (${LOST_PRODUCTS_SELECT}) lost
+           WHERE base_revenue >= $6
+           ORDER BY base_revenue DESC, item_key
+           LIMIT $7`,
+    params: [...lostProductsParams(brandKey, window), minimum, limit],
+  }
+}
+
+export function lostProductsQuery(brandKey, window, limit, offset) {
+  return {
+    sql: `${LOST_PRODUCTS_SELECT}
            ORDER BY base_revenue DESC, item_key
            LIMIT $6 OFFSET $7`,
     params: [
-      brandKey,
-      `${window.baseFrom}-01`,
-      monthEnd(window.baseTo),
-      `${window.inactiveFrom}-01`,
-      monthEnd(window.inactiveTo),
+      ...lostProductsParams(brandKey, window),
       limit + 1,
       offset,
     ],

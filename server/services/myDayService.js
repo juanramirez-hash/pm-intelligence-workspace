@@ -160,8 +160,10 @@ export async function loadActiveBeforePrevious(pool, brandKeys, previousPeriod) 
 }
 
 // Same rule as /api/metrics/brands/:brand/lost-customers, for several brands:
-// one row per brand and customer.
-const LOST_CUSTOMERS_SQL = `
+// one row per brand and customer. MB-003: the customers that are the
+// manufacturer of the brand (brand_manufacturer_customers, loaded by the
+// administrator; empty by default) are not customers to recover.
+export const LOST_CUSTOMERS_SQL = `
   SELECT m.brand_key, m.customer_id, MIN(m.customer_name) AS customer_name,
          SUM(m.revenue) AS base_revenue, SUM(m.gross_profit) AS base_gross_profit,
          COUNT(DISTINCT m.period_id) AS active_months,
@@ -173,6 +175,9 @@ const LOST_CUSTOMERS_SQL = `
        SELECT 1 FROM brand_customer_period_metrics r
         WHERE r.brand_key = m.brand_key AND r.customer_id = m.customer_id
           AND r.period_id BETWEEN $4 AND $5)
+     AND NOT EXISTS (
+       SELECT 1 FROM brand_manufacturer_customers x
+        WHERE x.brand_key = m.brand_key AND x.customer_id = m.customer_id)
    GROUP BY m.brand_key, m.customer_id
   HAVING SUM(m.revenue) > 0`
 

@@ -63,6 +63,7 @@ export function createMetricsRouter(pool) {
         FROM brand_customer_period_metrics m WHERE m.brand_key=$1 AND m.period_id BETWEEN $2 AND $3
           AND NOT EXISTS(SELECT 1 FROM brand_customer_period_metrics r WHERE r.brand_key=m.brand_key AND r.customer_id=m.customer_id
             AND r.period_id BETWEEN $4 AND $5)
+          AND NOT EXISTS(SELECT 1 FROM brand_manufacturer_customers x WHERE x.brand_key=m.brand_key AND x.customer_id=m.customer_id)
         GROUP BY m.customer_id HAVING SUM(m.revenue)>0 ORDER BY base_revenue DESC,m.customer_id LIMIT $6 OFFSET $7`,
       [brandKey,window.baseFrom,window.baseTo,window.inactiveFrom,window.inactiveTo,limit+1,offset])
       return res.json({ok:true,brandKey,period,inactivePeriods,basePeriods,dataCutoff,window,limit,offset,

@@ -6,6 +6,8 @@
 // GET /api/brands/:brand/sales/export   lines of the period for "Exportar detalle"
 // GET /api/brands/:brand/customers      filter = activos | por-recuperar | suben | bajan
 // GET /api/brands/:brand/products       filter = vendidos | por-recuperar | agotados
+// GET /api/brands/:brand/forecast       the month close of the brand (MB-002)
+// GET /api/brands/:brand/intelligence   state, summary, risks and plan of the brand (MB-003)
 //
 // The brand is identified by brand_key but the URL accepts the sales name,
 // the normalized name or the key (UNV (UNIVIEW), unv (uniview), UNVUNIVIEW).
@@ -64,6 +66,10 @@ import {
 import {
   loadBusinessCalendar,
 } from '../services/businessCalendar.js'
+
+import {
+  computeBrandIntelligence,
+} from '../services/brandIntelligenceService.js'
 
 import {
   computeForecast,
@@ -512,6 +518,41 @@ export function createBrandsRouter(pool) {
       })
     } catch (error) {
       return handleRouteError(res, error, 'No se pudo consultar el pronóstico de la marca')
+    }
+  })
+
+  // Intelligence (MB-003) ---------------------------------------------------------
+  // The four blocks of the brand "Inteligencia": state (health + compliance of
+  // the month), summary, risks and opportunities, and the plan of action. Scope
+  // and costs as the rest of the brand page; "canCreateActions" tells whether
+  // the user can send the plan to /api/actions (write access).
+  router.get('/:brand/intelligence', async (req, res) => {
+    try {
+      const context = await loadContext(pool, req)
+      const base = {
+        ...baseOf(context),
+        canCreateActions: req.authUser?.writeAccess === true,
+      }
+
+      if (!context.period) {
+        return res.json({ ...base, reason: 'no-sales-data', intelligence: null })
+      }
+
+      const intelligence = await computeBrandIntelligence({
+        pool,
+        brandKey: context.brandKey,
+        brandLabel: context.brandLabel,
+        period: context.period,
+        dataCutoff: context.dataCutoff,
+        calendar: context.calendar,
+        costScope: resolveCostScope(req.authUser),
+        costVisible: context.costVisible,
+        window: context.window,
+      })
+
+      return res.json({ ...base, ...intelligence })
+    } catch (error) {
+      return handleRouteError(res, error, 'No se pudo consultar la inteligencia de la marca')
     }
   })
 
