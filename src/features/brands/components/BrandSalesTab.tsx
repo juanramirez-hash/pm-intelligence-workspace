@@ -66,6 +66,15 @@ import {
 } from '../../my-day/hooks/useMyDayBlock'
 
 import {
+  ForecastCompositionDetail,
+} from '../../forecast/components/ForecastComposition'
+
+import {
+  CLOSE_LABEL,
+  compositionText,
+} from '../../forecast/format/forecastFormat'
+
+import {
   MyDayBlock,
   MyDayTable,
   Pager,
@@ -104,16 +113,19 @@ function Indicator({
   note,
   toneClass = 'text-slate-950',
   dataKey,
+  tooltip,
 }: {
   title: string
   value: string
   note?: string | null
   toneClass?: string
   dataKey: string
+  tooltip?: string
 }) {
   return (
     <article
       data-brand-indicator={dataKey}
+      title={tooltip}
       className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
     >
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
@@ -168,7 +180,8 @@ export function BrandIndicators({ header }: { header: BrandHeaderResponse }) {
 
         <Indicator
           dataKey="projected"
-          title="Cierre por ritmo"
+          title={CLOSE_LABEL}
+          tooltip={compositionText(brand.forecast)}
           value={formatMoney(brand.projectedRevenue)}
           note={brand.projectedAttainment !== null
             ? `${formatPercent(brand.projectedAttainment)} de la cuota`
@@ -190,6 +203,11 @@ export function BrandIndicators({ header }: { header: BrandHeaderResponse }) {
           note={`Clientes por recuperar: ${formatInteger(brand.lostCustomers)}`}
         />
       </div>
+
+      <ForecastCompositionDetail
+        parts={brand.forecast}
+        remainingDays={header.periodStatus === 'open' ? header.workingDays?.remaining : null}
+      />
     </section>
   )
 }

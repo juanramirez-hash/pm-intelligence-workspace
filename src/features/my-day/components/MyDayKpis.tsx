@@ -37,6 +37,14 @@ import {
   targetScopeNote,
 } from '../format/myDaySummary'
 
+import {
+  ForecastCompositionDetail,
+} from '../../forecast/components/ForecastComposition'
+
+import {
+  CLOSE_LABEL,
+} from '../../forecast/format/forecastFormat'
+
 const PACE_KPI_TONES: Record<PaceTone, KpiCardTone> = {
   green: 'emerald',
   amber: 'amber',
@@ -82,7 +90,7 @@ export function MyDayKpis({
         <KpiCard
           icon={Gauge}
           tone={PACE_KPI_TONES[paceTone(portfolio.projectedAttainment)]}
-          title="Cierre por ritmo"
+          title={CLOSE_LABEL}
           value={formatMoney(portfolio.projectedRevenue)}
           subtitle={`${formatPercent(portfolio.projectedAttainment)} de la cuota`}
         />
@@ -101,6 +109,8 @@ export function MyDayKpis({
       <p data-my-day-target-note="true" className="text-xs text-slate-500">
         {targetScopeNote(portfolio)}
       </p>
+
+      <ForecastCompositionDetail parts={portfolio.forecast} remainingDays={remaining} />
     </section>
   )
 }

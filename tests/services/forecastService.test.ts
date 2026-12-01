@@ -349,7 +349,7 @@ describe('MB-002 quality line: only what changes the number', () => {
     const stale = buildQuality({ included: [], projectsImport: { uploadedAt: '2026-11-19T10:00:00Z' }, documents: null, now: NOW })
     const sevenDays = buildQuality({ included: [], projectsImport: { uploadedAt: '2026-11-20T10:00:00Z' }, documents: null, now: NOW })
 
-    expect(stale.items).toEqual([{ code: 'projects-stale', count: 8, message: 'La última carga de proyectos tiene 8 días: el pipeline puede estar desactualizado.' }])
+    expect(stale.items).toEqual([{ code: 'projects-stale', count: 8, message: 'La última carga de proyectos tiene 8 días: los proyectos por facturar pueden estar desactualizados.' }])
     expect(sevenDays.affectsClose).toBe(false)
   })
 
@@ -426,9 +426,13 @@ describe('MB-002 SQL', () => {
     const { sql, params } = queries[2]!
 
     expect(params).toEqual(['2026-11-25', '2026-11-26', ['P-1']])
-    expect(sql).toContain('d.billing_date > $1::DATE')
-    expect(sql).toContain('f.sale_date BETWEEN $1::DATE AND $2::DATE')
-    expect(sql).toContain('d.project_id = ANY($3::TEXT[])')
+    const flatSql = sql.replace(/\s+/g, ' ')
+
+    expect(flatSql).toContain('billing_date > $1::DATE')
+    expect(flatSql).toContain('f.sale_date BETWEEN $1::DATE AND $2::DATE')
+    expect(flatSql).toContain('project_id = ANY($3::TEXT[])')
+    // Narrowed: only the document numbers of those projects are read.
+    expect(flatSql).toContain('FROM candidate_numbers')
   })
 
   it('exchange rates are read to MXN of the period', () => {

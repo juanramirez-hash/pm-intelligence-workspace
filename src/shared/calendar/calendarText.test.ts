@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import {
   calendarNotes,
   missingCalendarNote,
+  PACE_RULE_WEEKDAYS,
+  PACE_RULE_WITH_CALENDAR,
   paceRuleNote,
   summaryNote,
   templateMismatchNote,
@@ -33,13 +35,16 @@ describe('CAL-001 calendar texts', () => {
 
   it('the pace rule names the calendar, or Monday to Friday when a year is missing', () => {
     expect(paceRuleNote({ total: 20, holidaysExcluded: true })).toContain('menos feriados y días de la empresa')
-    expect(paceRuleNote({ total: 20, holidaysExcluded: false })).toBe('el cierre por ritmo usa días hábiles de lunes a viernes')
-    expect(paceRuleNote(undefined)).toBe('el cierre por ritmo usa días hábiles de lunes a viernes')
+    expect(paceRuleNote({ total: 20, holidaysExcluded: false })).toBe(PACE_RULE_WEEKDAYS)
+    expect(paceRuleNote(undefined)).toBe(PACE_RULE_WEEKDAYS)
+    expect(PACE_RULE_WEEKDAYS).toContain('venta real')
+    expect(PACE_RULE_WEEKDAYS).toContain('ritmo sin proyectos × días hábiles restantes')
+    expect(PACE_RULE_WEEKDAYS).toContain('proyectos 05–06 ponderados')
   })
 
   it('the Mi día summary note adds the template note only when it differs', () => {
     expect(summaryNote({ total: 20, holidaysExcluded: true, templateTotal: 20, mismatch: false })).toBe(
-      'Ordenado por venta · el cierre por ritmo usa días hábiles (lunes a viernes menos feriados y días de la empresa)',
+      `Ordenado por venta · ${PACE_RULE_WITH_CALENDAR}`,
     )
     expect(summaryNote({ total: 21, holidaysExcluded: true, templateTotal: 23, mismatch: true })).toContain(
       ' · La plantilla de cuotas indica 23 días hábiles; el calendario, 21.',

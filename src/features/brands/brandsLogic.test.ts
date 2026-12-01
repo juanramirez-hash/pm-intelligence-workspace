@@ -23,7 +23,6 @@ import {
 } from './export/exportBrandDetail'
 import {
   annualTargetNote,
-  brandForecastPath,
   brandReasonMessage,
   brandSegment,
   brandTabPath,
@@ -44,7 +43,8 @@ describe('MB-001 URL helpers', () => {
     expect(brandSegment('UNVUNIVIEW', null)).toBe('UNVUNIVIEW')
     expect(brandTabPath('UNVUNIVIEW', 'UNV (UNIVIEW)', 'clientes')).toBe('/brands/UNV%20(UNIVIEW)/clientes')
     expect(brandTabPath('X', 'X', 'ventas', '2026-09')).toBe('/brands/X/ventas?period=2026-09')
-    expect(brandForecastPath('UNVUNIVIEW', 'UNV (UNIVIEW)')).toBe('/forecast?brand=UNV%20(UNIVIEW)')
+    // MB-002: Pronóstico is a tab of the page, not a link to /forecast.
+    expect(brandTabPath('UNVUNIVIEW', 'UNV (UNIVIEW)', 'pronostico', '2026-11')).toBe('/brands/UNV%20(UNIVIEW)/pronostico?period=2026-11')
   })
 
   it('reads only a YYYY-MM period', () => {
@@ -57,6 +57,7 @@ describe('MB-001 URL helpers', () => {
   it('finds the tab of an address', () => {
     expect(tabOfPath('/brands/X/ventas')).toBe('ventas')
     expect(tabOfPath('/brands/X/inteligencia')).toBe('inteligencia')
+    expect(tabOfPath('/brands/X/pronostico')).toBe('pronostico')
     expect(tabOfPath('/brands/X')).toBeNull()
   })
 })

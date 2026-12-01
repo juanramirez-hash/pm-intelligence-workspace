@@ -11,6 +11,7 @@ import {
 } from '../../server/services/businessCalendar.js'
 
 import {
+  billedAfterImportExactQuery,
   billedAfterImportQuery,
   computeForecast,
   datasetPeriodsQuery,
@@ -100,6 +101,16 @@ describe('MB-002 EXPLAIN script', () => {
     expect(executes[8]).toContain("q9('2026-11-25', '2026-11-26', :'mature_ids'::TEXT[])")
     expect(executes[9]).toContain("q10('2026-11')")
   })
+
+  it('a query without parameters is executed without parentheses (EXECUTE q11;)', () => {
+    const executes = lines.filter((line) => line.startsWith('EXPLAIN (ANALYZE, BUFFERS) EXECUTE'))
+
+    expect(executes[10]).toBe('EXPLAIN (ANALYZE, BUFFERS) EXECUTE q11;')
+
+    for (const line of executes) {
+      expect(line).not.toMatch(/EXECUTE qd+()/)
+    }
+  })
 })
 
 describe('MB-002 the endpoint sends the same SQL', () => {
@@ -153,5 +164,29 @@ describe('MB-002 the endpoint sends the same SQL', () => {
     expect(billed!.params).toEqual(['2026-11-25', '2026-11-26', ['P-06']])
     expect(rates!.params).toEqual(['2026-11'])
     expect(unmatched!.params).toEqual(['2026-11-01', '2026-11-30', '2026-10-01', '2026-11-26', ['BELDEN', 'UNVUNIVIEW'], false])
+  })
+})
+
+describe('MB-002 billed after the import: narrowed query', () => {
+  const narrow = flat(billedAfterImportQuery('2026-11-25', '2026-11-26', ['P-06']).sql)
+  const exact = flat(billedAfterImportExactQuery('2026-11-25', '2026-11-26', ['P-06']).sql)
+
+  it('only reads the lines of the given projects after the import and their document numbers', () => {
+    expect(narrow).toContain('project_id = ANY($3::TEXT[]) AND billing_date > $1::DATE')
+    expect(narrow).toContain('b.document_number IN (SELECT document_number FROM candidate_numbers)')
+    expect(narrow).toContain('f.document_number IN (SELECT document_number FROM candidate_numbers)')
+    // It never reads the whole billing table into the documents.
+    expect(narrow).not.toContain('FROM project_billings ) ')
+  })
+
+  it('keeps the rule of the project documents (active, one document per number)', () => {
+    expect(narrow).toContain('NOT is_voided')
+    expect(narrow).toContain('HAVING COUNT(*) = 1')
+    expect(narrow).toContain('BOOL_OR(is_voided)')
+    expect(exact).toContain('HAVING COUNT(*) = 1')
+  })
+
+  it('the exact rule keeps the same parameters', () => {
+    expect(billedAfterImportExactQuery('a', 'b', ['x']).params).toEqual(billedAfterImportQuery('a', 'b', ['x']).params)
   })
 })

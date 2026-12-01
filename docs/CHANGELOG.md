@@ -1,3 +1,11 @@
+# 0.57.0-MB-002 screens (2B)
+
+- `/forecast` (Pronóstico) is rebuilt on the server close: outside `DataHydrationGate`, one call to `/api/forecast`, four blocks (close with composition, scenarios, attainment, gap and daily sales needed; brands by gap with "agotados con demanda"; projects 05–06 that enter and 03–04 opportunity by amount; one quality line linking to Centro de datos), Mis marcas / Todas and period selectors, and a single "Exportar" with two sheets (Por marca, Proyectos) that follows the cost rules (hidden cost = empty cell, never 0).
+- Brand page: the Pronóstico tab is `/brands/:brandId/pronostico` (outside the gate, `/api/brands/:brand/forecast`, blocks a, c and d); the "MB-002" badge and the `/forecast?brand=` link are gone.
+- Mi día, the brand header and the directory say "Cierre del mes" instead of "Cierre por ritmo", state the rule (real sales + pace without projects x remaining business days + weighted 05-06 projects) and show the composition (collapsible detail or tooltip).
+- The old Pronóstico has no route any more but its code is NOT deleted (MB-002B).
+- 2A adjustments: the "billed after the import" query is narrowed to the 05-06 projects of the month and the user's scope (and compared with the exact rule in `simulateForecast.js`); `explainForecastQueries.js` no longer prints `EXECUTE qN()` for queries without parameters; server messages no longer say "pipeline".
+
 # 0.57.0-MB-002A
 
 - Adds the single month close rule on the server (`forecastRules.js`, `forecastService.js`): real sales (transactional + billed projects) + transactional daily pace x remaining business days + mature pipeline (projects 05-06 billing in the month) weighted by a fixed stage probability (06 = 80 %, 05 = 60 %, explicit constants; the file closing_probability is informative only). A closed month, or one with no business days remaining, closes at the real sales.

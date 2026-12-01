@@ -38,9 +38,6 @@ import {
 
 import {
   BRAND_TABS,
-  FORECAST_TAB_BADGE,
-  FORECAST_TAB_LABEL,
-  brandForecastPath,
   brandTabPath,
   readPeriodParam,
 } from '../format/brandsFormat'
@@ -223,17 +220,6 @@ export function BrandFrameView({
               {tab.label}
             </Link>
           ))}
-
-          <Link
-            to={brandForecastPath(routeBrand, label)}
-            data-brand-tab="pronostico"
-            className="-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-slate-500 hover:text-slate-800"
-          >
-            {FORECAST_TAB_LABEL}
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              {FORECAST_TAB_BADGE}
-            </span>
-          </Link>
         </nav>
 
         <div className="mt-6">

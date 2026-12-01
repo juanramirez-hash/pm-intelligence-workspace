@@ -283,8 +283,74 @@ export async function loadPipelineProjects(pool, from, to, brandKeys, includeUna
  * MXN billed by each project (matched project documents) dated AFTER the last
  * projects import. That revenue is already in the real sales, so it is taken
  * out of the pipeline of the project.
+ *
+ * Narrowed (runs on every "Mi día" load): it only reads the billing lines of the
+ * given projects (05-06 of the month, of the scope) dated after the import, the
+ * other lines of the same document numbers (to know if the document is voided or
+ * repeated) and the sales lines of those numbers, all by the raw document_number
+ * (indexed). The rule is the same as PROJECT_DOCUMENTS_CTE; the only difference
+ * is that the numbers are looked up by their raw text (not normalized), see
+ * billedAfterImportExactQuery.
  */
 export function billedAfterImportQuery(importDate, cutoff, projectIds) {
+  return {
+    sql: `WITH candidate_numbers AS (
+            SELECT DISTINCT document_number
+              FROM project_billings
+             WHERE project_id = ANY($3::TEXT[])
+               AND billing_date > $1::DATE
+               AND NULLIF(BTRIM(document_number), '') IS NOT NULL
+          ),
+          billing_lines AS (
+            SELECT b.project_id, b.billing_date, b.is_voided, b.line_key,
+                   CASE WHEN NULLIF(BTRIM(b.internal_id), '') IS NOT NULL
+                        THEN b.internal_id
+                        ELSE ${normalized('b.document_number')}
+                   END AS document_id,
+                   ${normalized('b.document_number')} AS document_number
+              FROM project_billings b
+             WHERE b.document_number IN (SELECT document_number FROM candidate_numbers)
+          ),
+          billing_documents AS (
+            SELECT document_id,
+                   (ARRAY_AGG(project_id ORDER BY billing_date, document_number, line_key))[1] AS project_id,
+                   (ARRAY_AGG(document_number ORDER BY billing_date, document_number, line_key))[1] AS document_number,
+                   (ARRAY_AGG(billing_date ORDER BY billing_date, document_number, line_key))[1] AS billing_date,
+                   BOOL_OR(is_voided) AS is_voided
+              FROM billing_lines
+             GROUP BY document_id
+          ),
+          active_documents AS (
+            SELECT * FROM billing_documents WHERE NOT is_voided AND document_number <> ''
+          ),
+          project_documents AS (
+            SELECT document_number, project_id, billing_date
+              FROM active_documents
+             WHERE document_number IN (
+                     SELECT document_number FROM active_documents
+                      GROUP BY document_number HAVING COUNT(*) = 1)
+               AND project_id = ANY($3::TEXT[])
+               AND billing_date > $1::DATE
+          ),
+          sales AS (
+            SELECT ${normalized('f.document_number')} AS document_number, f.revenue
+              FROM sales_facts f
+             WHERE f.sale_date BETWEEN $1::DATE AND $2::DATE
+               AND f.document_number IN (SELECT document_number FROM candidate_numbers)
+          )
+          SELECT d.project_id, SUM(s.revenue) AS billed
+            FROM project_documents d
+            JOIN sales s ON s.document_number = d.document_number
+           GROUP BY d.project_id`,
+    params: [importDate, cutoff, projectIds],
+  }
+}
+
+/**
+ * The same figure on the whole tables (the rule without the narrowing).
+ * Diagnostic only: simulateForecast.js compares it with billedAfterImportQuery.
+ */
+export function billedAfterImportExactQuery(importDate, cutoff, projectIds) {
   return {
     sql: `WITH ${PROJECT_DOCUMENTS_CTE},
           sales AS (
@@ -732,7 +798,7 @@ export function buildQuality({ included, projectsImport, documents, rules = FORE
   const items = []
 
   if (!projectsImport) {
-    items.push({ code: 'no-projects-import', count: null, message: 'No hay una carga de proyectos: el pipeline no se suma al cierre.' })
+    items.push({ code: 'no-projects-import', count: null, message: 'No hay una carga de proyectos: los proyectos por facturar no se suman al cierre.' })
   } else {
     const daysSince = calendarDaysBetween(
       localDateKey(projectsImport.uploadedAt, MY_DAY_AVAILABILITY_RULES.freshness.timeZone),
@@ -743,7 +809,7 @@ export function buildQuality({ included, projectsImport, documents, rules = FORE
       items.push({
         code: 'projects-stale',
         count: daysSince,
-        message: `La última carga de proyectos tiene ${daysSince} días: el pipeline puede estar desactualizado.`,
+        message: `La última carga de proyectos tiene ${daysSince} días: los proyectos por facturar pueden estar desactualizados.`,
       })
     }
   }

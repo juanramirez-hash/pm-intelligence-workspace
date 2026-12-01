@@ -12,10 +12,10 @@ export interface CalendarWorkingDays {
 }
 
 export const PACE_RULE_WITH_CALENDAR =
-  'el cierre por ritmo usa días hábiles (lunes a viernes menos feriados y días de la empresa)'
+  'el cierre del mes suma la venta real, el ritmo sin proyectos × días hábiles restantes y los proyectos 05–06 ponderados (días hábiles: lunes a viernes menos feriados y días de la empresa)'
 
 export const PACE_RULE_WEEKDAYS =
-  'el cierre por ritmo usa días hábiles de lunes a viernes'
+  'el cierre del mes suma la venta real, el ritmo sin proyectos × días hábiles restantes y los proyectos 05–06 ponderados (días hábiles: lunes a viernes)'
 
 /** "2027", "2026 y 2027", "2025, 2026 y 2027". */
 function yearsText(years: readonly number[]): string {
@@ -52,7 +52,7 @@ export function templateMismatchNote(days: CalendarWorkingDays | null | undefine
     : 'La plantilla de cuotas no coincide con el calendario de días hábiles. Manda el calendario.'
 }
 
-/** Rule of the pace line: with the calendar, or Monday to Friday when a year is missing. */
+/** Rule of the month close: with the calendar, or Monday to Friday when a year is missing. */
 export function paceRuleNote(days: CalendarWorkingDays | null | undefined): string {
   return days?.holidaysExcluded ? PACE_RULE_WITH_CALENDAR : PACE_RULE_WEEKDAYS
 }

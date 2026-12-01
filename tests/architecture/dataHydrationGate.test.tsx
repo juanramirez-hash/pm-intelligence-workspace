@@ -53,7 +53,11 @@ const BRANDS_OUTSIDE_GATE = [
   '/brands/:brandId/ventas',
   '/brands/:brandId/clientes',
   '/brands/:brandId/productos',
+  '/brands/:brandId/pronostico',
 ]
+
+// MB-002: Pronóstico reads only /api/forecast: outside the gate.
+const FORECAST_OUTSIDE_GATE = ['/forecast']
 
 describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
   it('keeps "Mi día" at / outside the gate, guarded by the my-day workspace', () => {
@@ -83,9 +87,19 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
     })
   })
 
+  it('keeps Pronóstico (/forecast) and the brand tab Pronóstico outside the gate (MB-002)', () => {
+    expect(routes.find((route) => route.path === '/forecast')).toEqual({
+      path: '/forecast',
+      gated: false,
+      workspaceId: 'forecast',
+    })
+    expect(routes.find((route) => route.path === '/brands/:brandId/pronostico')).toMatchObject({ gated: false, workspaceId: 'brands' })
+  })
+
   it('keeps every other route inside the gate, the Panorama ejecutivo at /executive', () => {
     const others = routes.filter((route) =>
-      route.path !== '/' && !REDIRECTS.includes(route.path) && !BRANDS_OUTSIDE_GATE.includes(route.path))
+      route.path !== '/' && !REDIRECTS.includes(route.path) && !BRANDS_OUTSIDE_GATE.includes(route.path) &&
+      !FORECAST_OUTSIDE_GATE.includes(route.path))
 
     expect(others.map((route) => route.path)).toEqual([
       '/executive',
@@ -96,7 +110,6 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       '/products',
       '/products/:productId',
       '/pricing',
-      '/forecast',
       '/inventory',
       '/purchasing',
       '/actions',

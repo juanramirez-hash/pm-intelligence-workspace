@@ -560,12 +560,12 @@ Los contadores de límite viven en memoria: se reinician con el backend y supone
 - Simulación de solo lectura antes de aplicar la migración: `node server/scripts/simulateBusinessCalendar.js --cutoff=2026-11-26` (con el calendario dentro del script; `--no-db` solo días y cortes; `--from-db` después de migrar para comparar).
 - Cancelada la fase B (cliente): Panorama ejecutivo se retira en EX-001; Pronóstico e Inteligencia usarán el calendario del servidor al reescribirse (MB-002 y MB-003). No se tocaron `dateAnalytics.ts`, `forecastCalendar.ts` ni los motores del cliente. La prueba de paridad Mi día ↔ tabla del Panorama ejecutivo (`tests/server/myDayParity.test.ts`) compara con calendario vacío (lunes a viernes); con calendario, Mi día difiere de esa tabla por diseño.
 
-## Pronóstico — MB-002 (entrega 2A, servidor)
+## Pronóstico — MB-002 (entregas 2A servidor y 2B pantallas)
 
 | Entrega | Alcance | Estado |
 |---|---|---|
-| MB-002 · 2A | Regla única de cierre del mes en el servidor, conciliación por marca, `GET /api/forecast`, `GET /api/brands/:brand/forecast` y Mi día con el cierre nuevo | Implementada · pendiente de correr la simulación y los tiempos en producción |
-| MB-002 · 2B | Pantallas (`/forecast` y pestaña Pronóstico de la ficha) y exportación | Pendiente de confirmación de la 2A |
+| MB-002 · 2A | Regla única de cierre del mes en el servidor, conciliación por marca, `GET /api/forecast`, `GET /api/brands/:brand/forecast` y Mi día con el cierre nuevo | Validada en producción (corte 2026-11-26) |
+| MB-002 · 2B | Pantallas (`/forecast` y pestaña Pronóstico de la ficha), etiqueta "Cierre del mes" y exportación | Implementada · pendiente de confirmación |
 
 - Regla: cierre = venta real del mes (transaccional + proyectos facturados) + ritmo diario transaccional × días hábiles restantes (`businessCalendar.js`) + pipeline maduro ponderado. Mes cerrado o sin días restantes: cierre = venta real. Sin días transcurridos no hay ritmo: el cierre es faltante (null).
 - La facturación de proyectos ya está dentro de `sales_facts`: se etiqueta con la regla de conciliación (documentos de proyecto activos, un solo documento activo por número; los conflictos quedan como transaccional) por marca de cada línea vendida. Prueba de paridad contra la conciliación del cliente (`projectSplitParity.test.ts`).
@@ -577,7 +577,9 @@ Los contadores de límite viven en memoria: se reinician con el backend y supone
 - Mi día, el encabezado de la ficha y el directorio usan el cierre nuevo: `projectedRevenue` y `projectedAttainment` son el cierre y su cumplimiento, `gap` = cuota − cierre, `dailyGap` = venta diaria necesaria, y cada fila trae `forecast` con la composición y los escenarios. Las etiquetas ("Cierre del mes") se cambian en la 2B.
 - Scripts de solo lectura: `server/scripts/simulateForecast.js` (por marca y cartera: Mi día hoy, Pronóstico viejo aproximado y cierre nuevo con su composición, y verificación del desglose contra la conciliación existente) y `server/scripts/explainForecastQueries.js` (EXPLAIN ANALYZE de las consultas nuevas).
 - Producción (corte 2026-11-26): backtest contra la venta real al 30 nov, cartera con la regla nueva −1.4 %, Mi día anterior −7.8 %, Pronóstico viejo (aprox.) +6.0 %. La verificación del desglose compara ahora sobre la misma base que la conciliación existente (periodo completo, todas las marcas, hasta el fin de los datos) y explica lo que queda (ventas posteriores al corte de la simulación, ventas sin marca, criterio del documento). `explainForecastQueries.js` usa SAVEPOINT por bloque y solo constantes en EXECUTE; la simulación serializa sus consultas sobre el mismo cliente.
-- Sin migraciones. Pendiente MB-002B: borrar el Pronóstico viejo (`src/features/forecast-workspace/` y sus motores del cliente).
+- 2A, ajustes: "facturado por los proyectos 05–06 después de la carga" se acota a los proyectos 05–06 del mes y del alcance del usuario, a sus líneas posteriores a la carga y a los números de documento relacionados (búsqueda por `document_number` sin normalizar, con índice); `simulateForecast.js` lo compara contra la regla exacta (`billedAfterImportExactQuery`). `explainForecastQueries.js` ejecuta sin paréntesis las consultas sin parámetros (`EXECUTE qN;`).
+- 2B (pantallas): `/forecast` fuera de `DataHydrationGate` con una sola llamada a `/api/forecast` y cuatro bloques (a. cierre con composición, escenarios, cumplimiento, brecha y venta diaria necesaria; b. por marca con "agotados con demanda", la marca abre su pestaña Pronóstico; c. proyectos 05–06 que entran y oportunidad 03–04 por monto; d. una línea de calidad con enlace a Centro de datos), selector Mis marcas / Todas (alcance `all`) y periodo, y un solo "Exportar" con dos hojas (Por marca y Proyectos; sin costos si no hay acceso, celda vacía y nunca 0). Pestaña `/brands/:brandId/pronostico` fuera del gate (bloques a, c y d de la marca), sin etiqueta de entrega. Mi día, la ficha y el directorio dicen "Cierre del mes" (ya no "Cierre por ritmo"), con la regla nueva y la composición visible (detalle desplegable o tooltip).
+- El Pronóstico viejo (`src/features/forecast-workspace/`) ya no tiene ruta pero NO se borró. Pendiente MB-002B: borrarlo con sus motores del cliente (ver el reporte de código sin uso). Sin migraciones.
 
 ## Pendientes de seguridad
 

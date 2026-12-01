@@ -62,15 +62,15 @@ export const FORECAST_RULES = Object.freeze({
 
   notes: Object.freeze({
     close:
-      'Cierre = venta real + ritmo transaccional × días hábiles restantes + pipeline maduro ponderado por etapa (06 = 80 %, 05 = 60 %).',
+      'Cierre = venta real + ritmo transaccional × días hábiles restantes + proyectos 05–06 por facturar, ponderados por etapa (06 = 80 %, 05 = 60 %).',
     scenarios:
-      'Los escenarios mueven solo lo que aún no ocurre (ritmo restante y pipeline ponderado); la venta real no se escala.',
+      'Los escenarios mueven solo lo que aún no ocurre (ritmo restante y proyectos ponderados); la venta real no se escala.',
     projects:
       'La facturación de proyectos ya está dentro de la venta real: se separa del ritmo transaccional, no se suma otra vez.',
-    pipeline:
-      'Pipeline del proyecto = Monto por cerrar (ya es solo lo pendiente) convertido a MXN menos lo facturado del proyecto después de la última carga de proyectos, mínimo 0.',
+    projectAmount:
+      'Por facturar de un proyecto = Monto por cerrar (ya es solo lo pendiente) convertido a MXN menos lo facturado del proyecto después de la última carga de proyectos, mínimo 0.',
     grossProfit:
-      'La utilidad bruta proyectada usa venta real y ritmo transaccional; el pipeline no estima utilidad bruta.',
+      'La utilidad bruta proyectada usa venta real y ritmo transaccional; los proyectos por facturar no estiman utilidad bruta.',
   }),
 })
 

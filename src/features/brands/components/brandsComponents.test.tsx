@@ -107,7 +107,7 @@ const WINDOW = (year: number, revenue: number, grossProfit: number | null, extra
 const VARIATION = { revenue: { amount: 100, percentage: 0.1 }, grossProfit: { amount: 10, percentage: 0.05 }, grossMarginPoints: 1.2, customers: { amount: 1, percentage: 0.1 }, products: { amount: 0, percentage: 0 } }
 
 describe('MB-001 frame', () => {
-  it('shows team, cutoff, period selector, the four tabs and Pronóstico as a link to /forecast marked MB-002', () => {
+  it('shows team, cutoff, period selector, the five tabs (Pronóstico is one of them, with no MB-002 label)', () => {
     const html = render(
       <BrandFrameView routeBrand="UNVUNIVIEW" period={null} header={header()} activeTab="ventas" onPeriodChange={() => {}}>
         <p>contenido</p>
@@ -121,12 +121,13 @@ describe('MB-001 frame', () => {
     expect(content).toContain('Datos al corte: 24 nov 2026')
     expect(content).toContain('Noviembre de 2026')
 
-    for (const tab of ['ventas', 'clientes', 'productos', 'inteligencia']) {
+    for (const tab of ['ventas', 'clientes', 'productos', 'inteligencia', 'pronostico']) {
       expect(html).toContain(`/brands/UNV%20(UNIVIEW)/${tab}`)
     }
 
-    expect(html).toContain('href="/forecast?brand=UNV%20(UNIVIEW)"')
-    expect(content).toContain('Pronóstico MB-002')
+    expect(html).not.toContain('/forecast?brand=')
+    expect(content).toContain('Pronóstico')
+    expect(content).not.toContain('MB-002')
     expect(html).toMatch(/aria-current="page"[^>]*data-brand-tab="ventas"|data-brand-tab="ventas"[^>]*aria-current="page"/)
   })
 

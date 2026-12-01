@@ -26,10 +26,8 @@ export const BRAND_TABS: ReadonlyArray<{ id: BrandTabId, label: string }> = [
   { id: 'clientes', label: 'Clientes' },
   { id: 'productos', label: 'Productos' },
   { id: 'inteligencia', label: 'Inteligencia' },
+  { id: 'pronostico', label: 'Pronóstico' },
 ]
-
-export const FORECAST_TAB_LABEL = 'Pronóstico'
-export const FORECAST_TAB_BADGE = 'MB-002'
 
 export const COST_HIDDEN_NOTE =
   'No tienes acceso a costos de esta marca: la utilidad bruta y el margen no se muestran.'
@@ -106,13 +104,6 @@ export function brandTabPath(
   const base = `/brands/${encodeURIComponent(brandSegment(routeBrand, brandLabel))}/${tab}`
 
   return period ? `${base}?period=${encodeURIComponent(period)}` : base
-}
-
-export function brandForecastPath(
-  routeBrand: string,
-  brandLabel: string | null | undefined,
-): string {
-  return `/forecast?brand=${encodeURIComponent(brandSegment(routeBrand, brandLabel))}`
 }
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/

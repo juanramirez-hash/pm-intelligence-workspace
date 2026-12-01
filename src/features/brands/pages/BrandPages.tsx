@@ -16,6 +16,10 @@ import {
   BrandSalesTab,
 } from '../components/BrandSalesTab'
 
+import {
+  BrandForecastTab,
+} from '../../forecast/pages/BrandForecastTab'
+
 export function BrandTabsLayout() {
   return <BrandFrame />
 }
@@ -30,4 +34,9 @@ export function BrandCustomersPage() {
 
 export function BrandProductsPage() {
   return <BrandProductsTab />
+}
+
+// MB-002: the close of the month of the brand (reads /api/brands/:brand/forecast).
+export function BrandForecastPage() {
+  return <BrandForecastTab />
 }

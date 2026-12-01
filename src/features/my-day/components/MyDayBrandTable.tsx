@@ -30,6 +30,11 @@ import {
 } from '../format/myDaySummary'
 
 import {
+  CLOSE_LABEL,
+  compositionText,
+} from '../../forecast/format/forecastFormat'
+
+import {
   brandPagePath,
 } from '../navigation/brandPagePath'
 
@@ -69,7 +74,7 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
           <th className={TH}>Estado</th>
           <th className={`${TH} text-right`}>Venta</th>
           <th className={TH}>Avance vs cuota</th>
-          <th className={`${TH} text-right`}>Cierre por ritmo</th>
+          <th className={`${TH} text-right`}>{CLOSE_LABEL}</th>
           <th className={`${TH} text-right`}>Variación</th>
           <th className={`${TH} text-right`}>GP</th>
           <th className={`${TH} text-right`}>Margen</th>
@@ -124,7 +129,11 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
                 >
                   {formatPercent(brand.projectedAttainment)}
                 </span>
-                <div className="mt-0.5 text-xs text-slate-500">
+                <div
+                  data-forecast-close-cell="true"
+                  title={compositionText(brand.forecast)}
+                  className="mt-0.5 text-xs text-slate-500"
+                >
                   {formatMoney(brand.projectedRevenue)}
                 </div>
               </td>

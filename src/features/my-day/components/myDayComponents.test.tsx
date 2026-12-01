@@ -215,7 +215,8 @@ describe('MD-003 header and indicators', () => {
     expect(html).toContain('Avance 90.0%')
     expect(html).toContain('Esperado a la fecha 71.4%')
     // Projected close of every brand, not only the brands with quota.
-    expect(html).toContain('Cierre por ritmo $1,260,000')
+    expect(html).toContain('Cierre del mes $1,260,000')
+    expect(html).not.toContain('Cierre por ritmo')
     expect(html).toContain('126.0% de la cuota')
     expect(html).not.toContain('Todas las marcas')
     expect(html).not.toContain('$1,120,000')
@@ -225,6 +226,57 @@ describe('MD-003 header and indicators', () => {
     expect(html).not.toContain('solo marcas con meta')
     // The pace color follows the new projected attainment (126 % → green).
     expect(markup).toContain('bg-emerald-50')
+  })
+
+  // MB-002: the month close shows how it is made.
+  it('shows the composition of the month close in a collapsible detail with the rule', () => {
+    const markup = render(
+      <MyDayKpis
+        portfolio={{
+          ...PORTFOLIO,
+          forecast: {
+            transactional: 600000,
+            project: 300000,
+            dailyPace: 40000,
+            paceRemaining: 240000,
+            pipelineRaw: 150000,
+            pipelineWeighted: 120000,
+            close: 1260000,
+            scenarios: {
+              conservative: { revenue: 1200000, attainment: 1.2 },
+              expected: { revenue: 1260000, attainment: 1.26 },
+              accelerated: { revenue: 1320000, attainment: 1.32 },
+            },
+            spread: 0.1,
+          },
+        }}
+        workingDays={{ elapsed: 15, total: 21, remaining: 6, holidaysExcluded: true }}
+        periodStatus="open"
+      />,
+    )
+    const html = text(markup)
+
+    expect(markup).toContain('<details')
+    expect(html).toContain('Cómo se calcula el cierre del mes')
+    expect(html).toContain('Cierre del mes = venta real + ritmo sin proyectos × días hábiles restantes + proyectos 05–06 ponderados por etapa.')
+    expect(html).toContain('Venta real $600,000 de ventas sin proyectos + $300,000 de proyectos facturados $900,000')
+    expect(html).toContain('Ritmo restante $40,000 por día × 6 días hábiles restantes $240,000')
+    expect(html).toContain('Proyectos 05–06 ponderados')
+    expect(html).toContain('por probabilidad de la etapa $120,000')
+    expect(html).toContain('Cierre del mes $1,260,000')
+    expect(html).not.toMatch(/Project-Aware|Upside|Baseline|Pipeline|Superseded/)
+  })
+
+  it('without the composition the detail says there is no close, it does not invent one', () => {
+    const html = text(render(
+      <MyDayKpis
+        portfolio={{ ...PORTFOLIO, forecast: null }}
+        workingDays={{ elapsed: 15, total: 21, remaining: 6, holidaysExcluded: true }}
+        periodStatus="open"
+      />,
+    ))
+
+    expect(html).toContain('Sin cierre: no hay días hábiles transcurridos para calcular el ritmo.')
   })
 
   it('counts the brands without quota in the note', () => {

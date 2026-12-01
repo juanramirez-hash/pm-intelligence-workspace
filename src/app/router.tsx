@@ -120,6 +120,18 @@ const loadBrandProducts = async () => {
   }
 }
 
+const loadBrandForecastTab = async () => {
+  const module =
+    await import(
+      '../features/brands/pages/BrandPages'
+    )
+
+  return {
+    Component:
+      module.BrandForecastPage,
+  }
+}
+
 // MB-001: Inteligencia keeps the browser calculation (Decision Core), so its
 // route stays inside DataHydrationGate.
 const loadBrandIntelligenceTab = async () => {
@@ -206,15 +218,18 @@ const loadPricingLaboratory = async () => {
   }
 }
 
-const loadForecastWorkspace = async () => {
+// MB-002: Pronóstico (the month close) reads only /api/forecast, so it is
+// outside DataHydrationGate. The old workspace (forecast-workspace) has no route
+// any more; its code stays until MB-002B.
+const loadForecastPage = async () => {
   const module =
     await import(
-      '../features/forecast-workspace/pages/ForecastWorkspacePage'
+      '../features/forecast/pages/ForecastPage'
     )
 
   return {
     Component:
-      module.ForecastWorkspacePage,
+      module.ForecastPage,
   }
 }
 
@@ -384,21 +399,6 @@ const workspaceRoutes: RouteObject[] =
         {
           element: (
             <WorkspaceRouteGuard
-              workspaceId="forecast"
-            />
-          ),
-          children: [
-            {
-              path: 'forecast',
-              lazy:
-                loadForecastWorkspace,
-            },
-          ],
-        },
-
-        {
-          element: (
-            <WorkspaceRouteGuard
               workspaceId="inventory"
             />
           ),
@@ -546,7 +546,29 @@ const brandsRoute: RouteObject = {
           lazy:
             loadBrandProducts,
         },
+        {
+          // MB-002: the close of the month of the brand.
+          path: 'pronostico',
+          lazy:
+            loadBrandForecastTab,
+        },
       ],
+    },
+  ],
+}
+
+// MB-002: /forecast reads only /api/forecast: outside DataHydrationGate.
+const forecastRoute: RouteObject = {
+  element: (
+    <WorkspaceRouteGuard
+      workspaceId="forecast"
+    />
+  ),
+  children: [
+    {
+      path: 'forecast',
+      lazy:
+        loadForecastPage,
     },
   ],
 }
@@ -581,6 +603,7 @@ export function withDataHydrationGate(
     children: [
       myDayRoute,
       brandsRoute,
+      forecastRoute,
       ...legacyRedirects,
       {
         element: <DataHydrationGate />,

@@ -89,6 +89,11 @@ const previousPeriod = shiftMonth(period, -1)
 const output = ['\\set ON_ERROR_STOP off', 'BEGIN READ ONLY;', '\\timing on']
 let counter = 0
 
+/** (a, b) for a query with parameters; nothing at all (no parentheses) for one without. */
+function executeArguments(params) {
+  return params.length === 0 ? '' : `(${params.map(literal).join(', ')})`
+}
+
 /**
  * One block: its own savepoint, the PREPARE of the endpoint SQL and its
  * EXPLAIN. ROLLBACK TO SAVEPOINT leaves the transaction usable after an error.
@@ -100,7 +105,7 @@ function measure(label, name, query) {
     `\\echo '=== ${label} · ${name} ==='`,
     `SAVEPOINT s${counter};`,
     `PREPARE q${counter} AS ${query.sql.replace(/\s+/g, ' ').trim()};`,
-    `EXPLAIN (ANALYZE, BUFFERS) EXECUTE q${counter}(${query.params.map(literal).join(', ')});`,
+    `EXPLAIN (ANALYZE, BUFFERS) EXECUTE q${counter}${executeArguments(query.params)};`,
     `ROLLBACK TO SAVEPOINT s${counter};`,
     'DEALLOCATE ALL;',
     `RELEASE SAVEPOINT s${counter};`,

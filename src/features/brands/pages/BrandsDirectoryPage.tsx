@@ -26,6 +26,11 @@ import type {
 } from '../api/brandsTypes'
 
 import {
+  CLOSE_LABEL,
+  compositionText,
+} from '../../forecast/format/forecastFormat'
+
+import {
   CalendarNotes,
 } from '../../../shared/calendar/CalendarNotes'
 
@@ -95,7 +100,7 @@ export function BrandsDirectoryTable({
           <th className={TH}>Estado</th>
           <th className={`${TH} text-right`}>Venta</th>
           <th className={`${TH} text-right`}>Avance vs cuota</th>
-          <th className={`${TH} text-right`}>Cierre por ritmo</th>
+          <th className={`${TH} text-right`}>{CLOSE_LABEL}</th>
           <th className={`${TH} text-right`}>Variación</th>
           <th className={`${TH} text-right`}>Utilidad bruta</th>
           <th className={`${TH} text-right`}>Clientes</th>
@@ -139,6 +144,15 @@ export function BrandsDirectoryTable({
                   >
                     {formatPercent(row.projectedAttainment)}
                   </span>
+                )}
+                {noSales ? null : (
+                  <div
+                    data-forecast-close-cell="true"
+                    title={compositionText(row.forecast)}
+                    className="mt-0.5 text-xs text-slate-500"
+                  >
+                    {formatMoney(row.projectedRevenue)}
+                  </div>
                 )}
               </td>
 

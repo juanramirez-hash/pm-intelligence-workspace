@@ -18,7 +18,7 @@ export type {
   MyDayView,
 }
 
-export type BrandTabId = 'ventas' | 'clientes' | 'productos' | 'inteligencia'
+export type BrandTabId = 'ventas' | 'clientes' | 'productos' | 'inteligencia' | 'pronostico'
 
 export interface BrandBase {
   ok: true

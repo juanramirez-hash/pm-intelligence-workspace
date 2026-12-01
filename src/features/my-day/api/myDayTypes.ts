@@ -40,12 +40,31 @@ export interface MyDayWorkingDays {
   mismatch?: boolean
 }
 
+/** MB-002: composition and scenarios of the month close of a brand or portfolio. */
+export interface MyDayForecastSummary {
+  transactional: number
+  project: number
+  dailyPace: number | null
+  paceRemaining: number
+  pipelineRaw: number
+  pipelineWeighted: number
+  close: number | null
+  scenarios: {
+    conservative: { revenue: number | null, attainment: number | null }
+    expected: { revenue: number | null, attainment: number | null }
+    accelerated: { revenue: number | null, attainment: number | null }
+  }
+  spread: number
+}
+
 export interface MyDayQuotaPace {
   attainment: number | null
   gap: number | null
   projectedRevenue: number | null
   projectedAttainment: number | null
   dailyGap: number | null
+  // The close above (projectedRevenue) is the month close: its parts.
+  forecast?: MyDayForecastSummary | null
 }
 
 export interface MyDayTarget {

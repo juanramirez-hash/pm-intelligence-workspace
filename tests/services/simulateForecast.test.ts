@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import {
+  billedComparisonLines,
   buildComparison,
   linearProjection,
   oldTotalClose,
@@ -233,3 +234,19 @@ describe('MB-002 simulation: verification of the split on the same basis', () =>
 })
 
 const totals0 = { revenueByPeriod: 5, projectByPeriod: 4, projectUnbranded: 1, projectToCutoff: 3, projectAfterCutoff: 1, projectByDates: 4, revenuePeriodOutsideDates: 0 }
+
+describe('MB-002 simulation: narrowed billed amount against the exact rule', () => {
+  it('says they match when every project has the same amount', () => {
+    const lines = billedComparisonLines(new Map([['P-1', 100], ['P-2', 50]]), new Map([['P-1', 100], ['P-2', 50.4]]))
+
+    expect(lines.join(' ')).toContain('COINCIDEN')
+    expect(lines.join(' ')).not.toContain('NO COINCIDEN')
+  })
+
+  it('lists the projects that differ (also the one only one side finds)', () => {
+    const lines = billedComparisonLines(new Map([['P-1', 100]]), new Map([['P-1', 100], ['P-9', 500]]))
+
+    expect(lines.join(' ')).toContain('NO COINCIDEN en 1 proyectos')
+    expect(lines.join(' ')).toContain('P-9')
+  })
+})

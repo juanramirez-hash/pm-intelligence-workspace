@@ -38,6 +38,8 @@ import {
 } from '../services/businessCalendar.js'
 
 import {
+  billedAfterImportExactQuery,
+  billedAfterImportQuery,
   computeForecast,
   loadDatasetPeriods,
   loadMatchedProjectDocuments,
@@ -51,6 +53,15 @@ import {
   shiftMonth,
   weekdaysBetween,
 } from '../services/metricPeriods.js'
+
+import {
+  localDateKey,
+  MY_DAY_AVAILABILITY_RULES,
+} from '../services/myDayAvailabilityRules.js'
+
+import {
+  loadLatestImports,
+} from '../services/myDayAvailabilityService.js'
 
 import {
   loadActiveBrandKeys,
@@ -187,6 +198,30 @@ export function verificationLines({ period, cutoff, dataCutoff, existing, totals
 
   if (totals.revenuePeriodOutsideDates !== 0) {
     lines.push(`  Aviso: ${money(totals.revenuePeriodOutsideDates)} de ventas con period_id ${period} tienen fecha fuera del mes (el desglose del cierre filtra por fecha).`)
+  }
+
+  return lines
+}
+
+// -- The narrowed query of "billed after the import" against the exact rule ------------------
+
+/**
+ * billedAfterImportQuery looks the document numbers up by their raw text (index)
+ * to run on every load. The exact rule (billedAfterImportExactQuery) reads the
+ * whole tables. The two must agree: this lists the projects that differ.
+ */
+export function billedComparisonLines(narrow, exact) {
+  const ids = [...new Set([...narrow.keys(), ...exact.keys()])].sort()
+  const different = ids.filter((id) => Math.abs((narrow.get(id) ?? 0) - (exact.get(id) ?? 0)) >= 1)
+  const total = (map) => [...map.values()].reduce((sum, value) => sum + value, 0)
+  const lines = [
+    '== Facturado por los proyectos 05–06 después de la carga: consulta acotada contra la regla exacta',
+    `  Proyectos con facturado: acotada ${narrow.size} · exacta ${exact.size}`,
+    `  Total: acotada ${money(total(narrow))} · exacta ${money(total(exact))} · ${different.length === 0 ? 'COINCIDEN' : 'NO COINCIDEN en ' + different.length + ' proyectos'}`,
+  ]
+
+  for (const id of different.slice(0, 10)) {
+    lines.push(`    ${id}: acotada ${money(narrow.get(id) ?? 0)} · exacta ${money(exact.get(id) ?? 0)}`)
   }
 
   return lines
@@ -371,6 +406,29 @@ async function main() {
     }
 
     console.log('')
+
+    // The narrowed query of the billed amount against the exact rule.
+    const imports = await loadLatestImports(db, ['projects'])
+    const projectsImport = imports.get('projects') ?? null
+    const matureIds = forecast.projects.included
+      .filter((row) => ['05', '06'].includes(row.statusCode))
+      .map((row) => row.projectId)
+
+    if (projectsImport && matureIds.length > 0) {
+      const importDate = localDateKey(projectsImport.uploadedAt, MY_DAY_AVAILABILITY_RULES.freshness.timeZone)
+      const toDate = cutoff < monthEnd(period) ? cutoff : monthEnd(period)
+      const read = async (builder) => {
+        const { sql, params } = builder(importDate, toDate, matureIds)
+
+        return new Map((await db.query(sql, params)).rows.map((item) => [item.project_id, Number(item.billed)]))
+      }
+
+      for (const line of billedComparisonLines(await read(billedAfterImportQuery), await read(billedAfterImportExactQuery))) {
+        console.log(line)
+      }
+
+      console.log('')
+    }
 
     // The new split against the existing reconciliation of the server, on the
     // same basis (whole period, all brands, to the end of the data).
