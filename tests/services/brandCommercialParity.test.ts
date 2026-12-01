@@ -1,13 +1,13 @@
-// MB-001: the server rules of the year over year comparison, year to date and
-// annual close give the same windows, sums and projection as the client code
-// they replace (src/core/decision/brands/brandCommercialComparison.ts), for
-// fixed data, open and closed months, and a missing year.
+// MB-001 / MB-003 3C: the server rules of the year over year comparison, year to
+// date and annual close give the same windows, sums and projection as the client
+// code they replaced (src/core/decision/brands/brandCommercialComparison.ts, deleted
+// in the 3C). The client outputs are FROZEN in
+// fixtures/brandCommercialParityBaseline.json for the same fixed data, open and
+// closed months, and a missing year: the test compares brandRules.js against them.
+
+import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
-
-import {
-  buildBrandCommercialComparison,
-} from '../../src/core/decision/brands/brandCommercialComparison'
 
 import {
   resolveEquivalentWorkingDayCutoff,
@@ -36,7 +36,20 @@ interface Fact {
   document: string
 }
 
-const BRAND = 'UNV (UNIVIEW)'
+type FrozenWindow = Record<string, unknown> | null
+
+interface FrozenCase {
+  monthly: Record<'current' | 'previousYear' | 'twoYearsBack', FrozenWindow>
+  ytd: Record<'current' | 'previousYear' | 'twoYearsBack', FrozenWindow>
+  annual: Record<'previousYear' | 'twoYearsBack', FrozenWindow>
+  projection: Record<string, unknown> | null
+  description: string
+  currentYear: number
+}
+
+const BASELINE = JSON.parse(
+  readFileSync(new URL('./fixtures/brandCommercialParityBaseline.json', import.meta.url), 'utf8'),
+) as { note: string, cases: Record<string, FrozenCase> }
 
 /** Deterministic daily sales (weekends included) from `from` to `to`. */
 function buildFacts(from: string, to: string, skipYear?: number): Fact[] {
@@ -87,46 +100,6 @@ function sums(facts: readonly Fact[], dateFrom: string, dateTo: string) {
   }
 }
 
-function clientComparison(facts: readonly Fact[], period: string, cutoff: string) {
-  const repository = {
-    getDataPeriodEnd: () => cutoff,
-    salesSegmentation: {
-      summarize: (filter: { periodIds?: string[], dateFrom?: string, dateTo?: string }) => {
-        const rows = facts.filter(
-          (fact) =>
-            (!filter.periodIds || filter.periodIds.includes(fact.period)) &&
-            (!filter.dateFrom || fact.date >= filter.dateFrom) &&
-            (!filter.dateTo || fact.date <= filter.dateTo),
-        )
-        const total = sums(rows, '0000-01-01', '9999-12-31')
-
-        return {
-          revenue: total.revenue,
-          grossProfit: total.grossProfit,
-          quantity: total.quantity,
-          documents: total.documents,
-          customerCount: total.customers,
-          productCount: total.products,
-          rowCount: total.rowCount,
-        }
-      },
-    },
-  }
-  const snapshot = (periodId: string) => ({
-    periodId,
-    actuals: { revenue: 1, customers: 1 },
-  })
-  const decision = {
-    brandId: BRAND,
-    currentPeriodId: period,
-    previousPeriodId: shiftMonth(period, -1),
-    currentSnapshot: snapshot(period),
-    previousSnapshot: snapshot(shiftMonth(period, -1)),
-  }
-
-  return buildBrandCommercialComparison(repository as never, decision as never)
-}
-
 function serverComparison(facts: readonly Fact[], period: string, cutoff: string) {
   const plan = buildYearWindowPlan(period, cutoff)
   const metrics = new Map(
@@ -147,22 +120,25 @@ const WINDOW_FIELDS = [
 function windowOf(source: Record<string, unknown> | null) {
   return source === null
     ? null
-    : Object.fromEntries(WINDOW_FIELDS.map((field) => [field, source[field]]))
+    : Object.fromEntries(WINDOW_FIELDS.map((field) => [field, source[field] ?? null]))
 }
 
+/** The server comparison against the frozen output of the client for that case. */
 function expectSameComparison(
   server: ReturnType<typeof serverComparison>,
-  client: ReturnType<typeof clientComparison>,
   label: string,
 ) {
-  // `year` is the first field of the client window and is also compared.
+  const frozen = BASELINE.cases[label]
+
+  expect(frozen, `case "${label}" is frozen`).toBeDefined()
+
   for (const kind of ['monthly', 'ytd'] as const) {
     for (const slot of ['current', 'previousYear', 'twoYearsBack'] as const) {
       expect({ label, kind, slot, window: windowOf(server[kind][slot]) }).toEqual({
         label,
         kind,
         slot,
-        window: windowOf(client[kind][slot] as never),
+        window: frozen![kind][slot],
       })
     }
   }
@@ -171,33 +147,51 @@ function expectSameComparison(
     expect({ label, slot, window: windowOf(server.annual[slot]) }).toEqual({
       label,
       slot,
-      window: windowOf(client.annual[slot] as never),
+      window: frozen!.annual[slot],
     })
   }
 
   const serverProjection = server.annual.projection
-  const clientProjection = client.annual.projection
 
   expect({ label, hasProjection: serverProjection !== null }).toEqual({
     label,
-    hasProjection: clientProjection !== null,
+    hasProjection: frozen!.projection !== null,
   })
 
-  if (serverProjection && clientProjection) {
+  if (serverProjection && frozen!.projection) {
     for (const field of [
       'year', 'revenue', 'grossProfit', 'grossMargin',
       'historicalRevenueCompletionRatio', 'historicalGrossProfitCompletionRatio',
       'historicalYearsUsed',
     ] as const) {
-      expect(serverProjection[field]).toEqual(clientProjection[field])
+      expect(serverProjection[field]).toEqual(frozen!.projection[field])
     }
   }
 
-  expect(server.description).toBe(client.multiYearDescription)
-  expect(server.currentYear).toBe(client.currentYear)
+  expect(server.description).toBe(frozen!.description)
+  expect(server.currentYear).toBe(frozen!.currentYear)
 }
 
-describe('MB-001 parity with brandCommercialComparison.ts', () => {
+describe('MB-003 3C the frozen baseline', () => {
+  it('has the 59 cases of the client outputs, each with its windows', () => {
+    const labels = Object.keys(BASELINE.cases)
+
+    // open, closed, 11 months x 5 cutoffs, a missing year and a single year.
+    expect(labels).toHaveLength(59)
+    expect(labels).toContain('open')
+    expect(labels).toContain('closed')
+    expect(labels).toContain('missing 2024')
+    expect(labels).toContain('only 2026')
+    expect(labels.filter((label) => label.includes(' @ '))).toHaveLength(55)
+    expect(BASELINE.note).toContain('brandCommercialComparison.ts')
+
+    for (const label of labels) {
+      expect(Object.keys(BASELINE.cases[label]!).sort(), label).toEqual(['annual', 'currentYear', 'description', 'monthly', 'projection', 'ytd'])
+    }
+  })
+})
+
+describe('MB-001 parity with the client comparison (frozen outputs)', () => {
   const facts = buildFacts('2024-01-01', '2026-12-31')
 
   it('equivalent working day cutoffs match the client and MD-001 for every day', () => {
@@ -229,19 +223,11 @@ describe('MB-001 parity with brandCommercialComparison.ts', () => {
   })
 
   it('gives the same comparison for an open month (24 Nov 2026)', () => {
-    expectSameComparison(
-      serverComparison(facts, '2026-11', '2026-11-24'),
-      clientComparison(facts, '2026-11', '2026-11-24'),
-      'open',
-    )
+    expectSameComparison(serverComparison(facts, '2026-11', '2026-11-24'), 'open')
   })
 
   it('gives the same comparison for a closed month (September, cutoff 24 Nov)', () => {
-    expectSameComparison(
-      serverComparison(facts, '2026-09', '2026-11-24'),
-      clientComparison(facts, '2026-09', '2026-11-24'),
-      'closed',
-    )
+    expectSameComparison(serverComparison(facts, '2026-09', '2026-11-24'), 'closed')
   })
 
   it('gives the same comparison for every month and several cutoffs of 2026', () => {
@@ -256,11 +242,7 @@ describe('MB-001 parity with brandCommercialComparison.ts', () => {
         // The cutoff is the last date with sales: nothing after it.
         const cut = facts.filter((fact) => fact.date <= cutoff)
 
-        expectSameComparison(
-          serverComparison(cut, period, cutoff),
-          clientComparison(cut, period, cutoff),
-          `${period} @ ${cutoff}`,
-        )
+        expectSameComparison(serverComparison(cut, period, cutoff), `${period} @ ${cutoff}`)
         cases += 1
       }
     }
@@ -271,9 +253,8 @@ describe('MB-001 parity with brandCommercialComparison.ts', () => {
   it('treats a year without sales as missing and projects with the years that have data', () => {
     const withoutOldest = buildFacts('2024-01-01', '2026-12-31', 2024)
     const server = serverComparison(withoutOldest, '2026-11', '2026-11-24')
-    const client = clientComparison(withoutOldest, '2026-11', '2026-11-24')
 
-    expectSameComparison(server, client, 'missing 2024')
+    expectSameComparison(server, 'missing 2024')
     expect(server.monthly.twoYearsBack).toBeNull()
     expect(server.ytd.twoYearsBack).toBeNull()
     expect(server.annual.twoYearsBack).toBeNull()
@@ -284,7 +265,7 @@ describe('MB-001 parity with brandCommercialComparison.ts', () => {
     const onlyCurrent = buildFacts('2026-01-01', '2026-12-31')
     const server = serverComparison(onlyCurrent, '2026-11', '2026-11-24')
 
-    expectSameComparison(server, clientComparison(onlyCurrent, '2026-11', '2026-11-24'), 'only 2026')
+    expectSameComparison(server, 'only 2026')
     expect(server.annual.projection).toBeNull()
     expect(server.monthly.previousYear).toBeNull()
     // The current year keeps its window.

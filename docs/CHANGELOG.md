@@ -1,3 +1,10 @@
+# 0.57.0-MB-003C cleanup
+
+- The old browser Inteligencia is deleted (92 files): `features/brand-intelligence`, `BrandIntelligenceRoute`, `core/decision/brands`, and `core/business/{health,narrative,snapshots,attainment,cube}` with `createMinimalBusinessModel`. The barrels `core/decision` and `core/business` no longer export them. The build size does not change (the code was already out of the bundle).
+- Parity: the outputs of `brandCommercialComparison.ts` were frozen (59 cases) in `tests/services/fixtures/brandCommercialParityBaseline.json`; `brandRules.js` is tested against them.
+- An article with no brand shows only its key: no model query for it. The unfiltered models query and its EXPLAIN block are removed (12 blocks).
+- Architecture tests adjusted (the old code must not exist). No migrations.
+
 # 0.57.0-MB-003-HOTFIX2 models query
 
 - The query of the models of the articles of a page (Mi día and Productos) filters the sales by the brands of the page and the date range first (`idx_sales_facts_brand_key_sale_date`), with the cheap test (the row has a model) before the regular expression of the key; the key is still normalized on the article column, so the result is the same. The rows with no brand use the previous query. The EXPLAIN script measures both (13 blocks).

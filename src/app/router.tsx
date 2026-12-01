@@ -133,9 +133,8 @@ const loadBrandForecastTab = async () => {
 }
 
 // MB-003: Inteligencia is served by /api/brands/:brand/intelligence, so it is
-// outside DataHydrationGate like the other tabs. The old browser calculation
-// (features/brand-intelligence, core/decision/brands) has no route any more; its
-// code stays until MB-003C.
+// outside DataHydrationGate like the other tabs. The old browser calculation was
+// deleted in MB-003C.
 const loadBrandIntelligenceTab = async () => {
   const module =
     await import(

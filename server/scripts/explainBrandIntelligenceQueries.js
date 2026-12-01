@@ -186,7 +186,6 @@ if (salesWindow) {
 measure('tasa de recuperación de clientes (12 meses)', customerRecoveryQuery(brandKey, recovery))
 measure('tasa de recuperación de productos (12 meses)', productRecoveryQuery(brandKey, recovery, recovery.base[0], last))
 measure('modelos de los artículos de una página (Mi día y Productos), por marca', itemModelsQuery(psqlArray('item_keys'), cutoff, psqlNumber('inventory_import'), [brandKey]))
-measure('modelos de los artículos sin marca (consulta sin filtro de marca)', itemModelsQuery(psqlArray('item_keys'), cutoff, psqlNumber('inventory_import')))
 measure('acciones abiertas de la marca', openRuleActionsQuery(brandKey, ['inteligencia.clientes-por-recuperar', 'inteligencia.brecha-del-mes']))
 
 output.push('ROLLBACK;')

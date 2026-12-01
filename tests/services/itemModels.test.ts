@@ -3,7 +3,7 @@
 // sales_facts.model (the column the sales queries use), with the model of the
 // inventory positions for an item without sales. HOTFIX2: read through the
 // (brand_key(brand), sale_date) index with the brands of the page, with the SAME
-// result as before.
+// result as before. 3C: an article with no brand shows only its key (no query).
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -39,13 +39,9 @@ describe('MB-003-HOTFIX2 the query of the models', () => {
     expect(text).toContain('FROM inventory_snapshots WHERE brand_key(brand) = ANY($4::TEXT[]) AND import_id = $3::BIGINT')
   })
 
-  it('without brands (an article with no brand) it is the query of HOTFIX1, without the brand filter', () => {
-    const plain = itemModelsQuery(['A'], '2026-11-30', 41)
-
-    expect(flat(plain.sql)).not.toContain('brand_key(')
-    expect(flat(plain.sql)).toContain("FROM sales_facts f WHERE f.sale_date >= ($2::DATE - INTERVAL '24 months')::DATE")
-    expect(plain.params).toEqual([['A'], '2026-11-30', 41])
-    expect(itemModelsQuery(['A'], '2026-11-30', undefined, ['X']).params[2]).toBeNull()
+  it('there is no query without the brand filter any more (3C): it is always by brand', () => {
+    expect(itemModelsQuery(['A'], '2026-11-30', undefined, ['X']).params).toEqual([['A'], '2026-11-30', null, ['X']])
+    expect(flat(itemModelsQuery(['A'], '2026-11-30', 41, ['X']).sql).match(/brand_key\(/g)).toHaveLength(2)
   })
 
   it('is a SELECT', () => {
@@ -153,12 +149,8 @@ describe('MB-003-HOTFIX2 the rows of a page', () => {
     expect(query.mock.calls[0]?.[1]).toEqual([['CB02BBEL03', 'FDSD012P9', 'SINMODELO'], '2026-11-30', 41, ['BELDEN', 'UNVUNIVIEW']])
   })
 
-  it('the rows with no brand go in a query of their own, without the brand filter', async () => {
-    const query = vi.fn(async (_sql: string, params: unknown[]) => ({
-      rows: params.length === 4
-        ? [{ item_key: 'CON', model: 'M-CON' }]
-        : [{ item_key: 'SIN', model: 'M-SIN' }],
-    }))
+  it('an article with no brand shows only its key: model null and it is NOT asked for', async () => {
+    const query = vi.fn(async () => ({ rows: [{ item_key: 'CON', model: 'M-CON' }, { item_key: 'SIN', model: 'NO-DEBE-SALIR' }] }))
     const rows = await attachItemModels(
       { query },
       [{ itemKey: 'CON', itemCode: 'CON', brandKey: 'BELDEN' }, { itemKey: 'SIN', itemCode: 'SIN', brandKey: null }],
@@ -166,9 +158,18 @@ describe('MB-003-HOTFIX2 the rows of a page', () => {
       41,
     )
 
-    expect(rows.map((row) => [row.itemKey, row.model])).toEqual([['CON', 'M-CON'], ['SIN', 'M-SIN']])
-    expect(query).toHaveBeenCalledTimes(2)
-    expect(query.mock.calls.map((call) => call[1]?.length).sort()).toEqual([3, 4])
+    expect(rows.map((row) => [row.itemKey, row.model])).toEqual([['CON', 'M-CON'], ['SIN', null]])
+    // One query, with the branded article only.
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(query.mock.calls[0]?.[1]).toEqual([['CON'], '2026-11-30', 41, ['BELDEN']])
+  })
+
+  it('a page with only unbranded articles runs no query at all', async () => {
+    const query = vi.fn()
+    const rows = await attachItemModels({ query }, [{ itemKey: 'SIN', itemCode: 'SIN', brandKey: null }, { itemKey: 'VACIA', itemCode: 'VACIA', brandKey: '' }], '2026-11-30', 41)
+
+    expect(rows.map((row) => row.model)).toEqual([null, null])
+    expect(query).not.toHaveBeenCalled()
   })
 
   it('attaches the model to each row; an item without model keeps null (the key alone)', async () => {

@@ -7,20 +7,15 @@
  */
 export * from './analytics/inventory'
 export * from './analytics/purchasing'
-export * from './attainment'
 export * from './builders'
-export * from './cube'
 export * from './formatting'
 export * from './forecast'
-export * from './health'
 export * from './metrics'
 export * from './models'
-export * from './narrative'
 export * from './quality'
 export * from './pricing'
 export * from './repository'
 export * from './reconciliation'
-export * from './snapshots'
 export * from './targets'
 
 export {

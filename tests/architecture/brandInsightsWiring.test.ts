@@ -1,7 +1,7 @@
 // MB-003: the tab Inteligencia reads only /api/brands/:brand/intelligence (and
 // writes /api/actions with "Crear acción"). It never touches the /api/data/*
-// datasets, the data store or the old browser calculation; the old code has no
-// route any more but is NOT deleted (MB-003C).
+// datasets, the data store or the old browser calculation; the old code was
+// deleted in MB-003C.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -98,19 +98,25 @@ describe('MB-003 Inteligencia wiring', () => {
     expect(tabs).toContain("readFilterParam(searchParams.get('filter'), PRODUCT_FILTER_IDS, 'vendidos')")
   })
 
-  it('the old Inteligencia code is NOT deleted (MB-003C) and nothing alive imports it', () => {
+  it('the old Inteligencia code no longer exists (MB-003C) and nothing alive refers to it', () => {
     for (const path of [
-      'src/features/brand-intelligence/pages/BrandIntelligencePage.tsx',
+      'src/features/brand-intelligence',
       'src/features/brands/pages/BrandIntelligenceRoute.tsx',
-      'src/core/decision/brands/brandDecisionEngine.ts',
+      'src/core/decision/brands',
+      'src/core/business/health',
+      'src/core/business/narrative',
+      'src/core/business/snapshots',
+      'src/core/business/attainment',
+      'src/core/business/cube',
+      'src/core/business/testing/createMinimalBusinessModel.ts',
     ]) {
-      expect(existsSync(join(ROOT, path)), path).toBe(true)
+      expect(existsSync(join(ROOT, path)), path).toBe(false)
     }
 
     const live = [join(ROOT, 'src/app/router.tsx'), join(ROOT, 'src/features/brands/pages/BrandPages.tsx'), ...files]
 
     for (const file of live) {
-      expect(read(file), file).not.toContain('features/brand-intelligence/pages/BrandIntelligencePage')
+      expect(read(file), file).not.toMatch(/features\/brand-intelligence|BrandIntelligenceRoute|core\/decision\/brands/)
     }
   })
 
