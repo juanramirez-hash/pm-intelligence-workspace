@@ -1,7 +1,8 @@
 // MB-002: prints a psql script that measures with EXPLAIN (ANALYZE, BUFFERS) the
 // very same SQL the month close runs (forecastService.js). It only prints SQL:
 // it does not connect to any database. The script is read only (BEGIN READ ONLY
-// ... ROLLBACK).
+// ... ROLLBACK) and each block runs inside its own SAVEPOINT, so an error in
+// one block does not abort the others.
 //
 // Usage (from the repository, on the server):
 //   node server/scripts/explainForecastQueries.js --cutoff=2026-11-26 \
@@ -12,11 +13,14 @@
 // --period=YYYY-MM        month to measure (default: the cutoff month)
 // --import-date=YYYY-MM-DD  date of the last projects import (default: the day before the cutoff)
 // --portfolio-mine=A,B,C  the close of a PM portfolio (brand keys)
-// --portfolio-all         the close of ALL the brands (the brands of the period)
-// Each case measures: the split of sales (6 closed months + the month, open),
-// the split of the month alone (closed month), the projects of the month, what
-// they billed after the import, the exchange rates, the unmatched project
-// invoices and the dataset periods.
+// --portfolio-all         the close of ALL the brands of the period
+//
+// The SQL of every block is the one of the builders of forecastService.js (the
+// same text the endpoints send); the parameters are the same values the
+// endpoints bind. EXECUTE only accepts constants, so the list of brands of
+// "Todas" (the brands with sales or quota in the period and the previous one,
+// like loadActiveBrandKeys) and the mature projects of the month are first read
+// into psql variables (\gset) and passed as ':'var'::TEXT[]' literals.
 
 import {
   normalizeBrandKey,
@@ -36,14 +40,17 @@ import {
   shiftMonth,
 } from '../services/metricPeriods.js'
 
-/** A value written as SQL; { raw } is written as is (a sub-select). */
+/** A psql variable written as a constant: :'name'::TEXT[] */
+const psqlArray = (name) => ({ psql: name })
+
+/** A value written as a SQL constant. */
 function literal(value) {
   if (value === null || value === undefined) {
     return 'NULL'
   }
 
-  if (typeof value === 'object' && !Array.isArray(value) && 'raw' in value) {
-    return value.raw
+  if (typeof value === 'object' && !Array.isArray(value) && 'psql' in value) {
+    return `:'${value.psql}'::TEXT[]`
   }
 
   if (Array.isArray(value)) {
@@ -78,31 +85,59 @@ const to = cutoff < end ? cutoff : end
 const historyFrom = `${shiftMonth(period, -6)}-01`
 const importDate = option('import-date') ?? new Date(new Date(`${cutoff}T12:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10)
 const salesFrom = `${shiftMonth(period, -1)}-01`
-const output = ['BEGIN READ ONLY;', '\\timing on']
+const previousPeriod = shiftMonth(period, -1)
+const output = ['\\set ON_ERROR_STOP off', 'BEGIN READ ONLY;', '\\timing on']
 let counter = 0
 
+/**
+ * One block: its own savepoint, the PREPARE of the endpoint SQL and its
+ * EXPLAIN. ROLLBACK TO SAVEPOINT leaves the transaction usable after an error.
+ */
 function measure(label, name, query) {
   counter += 1
   output.push(
     "\\echo ''",
     `\\echo '=== ${label} · ${name} ==='`,
+    `SAVEPOINT s${counter};`,
     `PREPARE q${counter} AS ${query.sql.replace(/\s+/g, ' ').trim()};`,
     `EXPLAIN (ANALYZE, BUFFERS) EXECUTE q${counter}(${query.params.map(literal).join(', ')});`,
-    `DEALLOCATE q${counter};`,
+    `ROLLBACK TO SAVEPOINT s${counter};`,
+    'DEALLOCATE ALL;',
+    `RELEASE SAVEPOINT s${counter};`,
   )
 }
 
-const allBrands = {
-  raw: `(SELECT ARRAY_AGG(DISTINCT brand_key) FROM (SELECT brand_key FROM brand_period_metrics WHERE period_id IN ('${period}', '${shiftMonth(period, -1)}') UNION SELECT brand_key(brand_id) FROM brand_targets WHERE period_id IN ('${period}', '${shiftMonth(period, -1)}')) keys WHERE brand_key IS NOT NULL)`,
-}
-const matureProjects = {
-  raw: `(SELECT COALESCE(ARRAY_AGG(project_id), ARRAY[]::TEXT[]) FROM projects WHERE forecast_stage = 'mature' AND estimated_billing_date BETWEEN '${monthStart}' AND '${end}' AND NOT is_duplicate)`,
+/** Reads a list into a psql variable (\gset) for the EXECUTE parameters. */
+function readList(name, selectSql) {
+  output.push(
+    `SAVEPOINT g_${name};`,
+    `SELECT COALESCE((${selectSql}), ARRAY[]::TEXT[])::TEXT AS ${name} \\gset`,
+    `ROLLBACK TO SAVEPOINT g_${name};`,
+    `RELEASE SAVEPOINT g_${name};`,
+  )
 }
 
 const cases = [
   ...(mine.length > 0 ? [{ label: `MIS MARCAS (${mine.length})`, brandKeys: mine, unattributed: false }] : []),
-  ...(all ? [{ label: 'TODAS', brandKeys: allBrands, unattributed: true }] : []),
+  ...(all ? [{ label: 'TODAS', brandKeys: psqlArray('all_brands'), unattributed: true }] : []),
 ]
+
+if (all) {
+  // The brands loadActiveBrandKeys returns for the period and the previous one.
+  readList(
+    'all_brands',
+    `SELECT ARRAY_AGG(brand_key ORDER BY brand_key) FROM (
+       SELECT brand_key FROM brand_period_metrics WHERE period_id IN ('${period}', '${previousPeriod}')
+       UNION
+       SELECT brand_key(brand_id) FROM brand_targets WHERE period_id IN ('${period}', '${previousPeriod}')
+     ) keys WHERE brand_key IS NOT NULL AND brand_key <> ''`,
+  )
+}
+
+readList(
+  'mature_ids',
+  `SELECT ARRAY_AGG(project_id) FROM projects WHERE forecast_stage = 'mature' AND NOT is_duplicate AND estimated_billing_date BETWEEN '${monthStart}' AND '${end}'`,
+)
 
 for (const item of cases) {
   measure(item.label, 'ventas separadas, 6 meses cerrados + mes abierto', projectSplitQuery(historyFrom, to, item.brandKeys))
@@ -111,7 +146,7 @@ for (const item of cases) {
   measure(item.label, 'facturas sin conciliar del mes', unmatchedDocumentsQuery(monthStart, end, salesFrom, cutoff, item.brandKeys, item.unattributed))
 }
 
-measure('GENERAL', 'facturado por los proyectos 05–06 después de la carga', billedAfterImportQuery(importDate, cutoff, matureProjects))
+measure('GENERAL', 'facturado por los proyectos 05–06 después de la carga', billedAfterImportQuery(importDate, cutoff, psqlArray('mature_ids')))
 measure('GENERAL', 'tipos de cambio del periodo', exchangeRatesQuery(period))
 measure('GENERAL', 'periodos con venta', datasetPeriodsQuery())
 

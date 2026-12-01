@@ -146,6 +146,82 @@ export async function loadProjectSplit(pool, from, to, brandKeys) {
   }))
 }
 
+// -- Verification of the split against the reconciliation of the server -----------------
+
+/**
+ * Totals of the month with NO brand filter, on the very same basis as the
+ * existing reconciliation (projectBillingReconciliationReadService.js): the
+ * project sales are the sales lines of the period (period_id) of the project
+ * documents. It also tells how much of it is unbranded and how much is dated
+ * after a cutoff, so a difference with the reconciliation can be explained
+ * (cutoff, brand or criterion of the document). Diagnostic only.
+ */
+export function projectSplitTotalsQuery(period, from, to, cutoff) {
+  return {
+    sql: `WITH ${PROJECT_DOCUMENTS_CTE},
+          sales AS (
+            SELECT f.sale_date, f.period_id, brand_key(f.brand) AS brand_key, f.revenue,
+                   ${normalized('f.document_number')} AS document_number
+              FROM sales_facts f
+             WHERE f.period_id = $1 OR f.sale_date BETWEEN $2::DATE AND $3::DATE
+          ),
+          tagged AS (
+            SELECT s.*, (d.document_number IS NOT NULL AND s.document_number <> '') AS is_project
+              FROM sales s
+              LEFT JOIN project_documents d ON d.document_number = s.document_number
+          )
+          SELECT COALESCE(SUM(revenue) FILTER (WHERE period_id = $1), 0) AS revenue_by_period,
+                 COALESCE(SUM(revenue) FILTER (WHERE is_project AND period_id = $1), 0) AS project_by_period,
+                 COALESCE(SUM(revenue) FILTER (WHERE is_project AND period_id = $1 AND brand_key IS NULL), 0) AS project_unbranded,
+                 COALESCE(SUM(revenue) FILTER (WHERE is_project AND period_id = $1 AND sale_date <= $4::DATE), 0) AS project_to_cutoff,
+                 COALESCE(SUM(revenue) FILTER (WHERE is_project AND period_id = $1 AND sale_date > $4::DATE), 0) AS project_after_cutoff,
+                 COALESCE(SUM(revenue) FILTER (WHERE is_project AND sale_date BETWEEN $2::DATE AND $3::DATE), 0) AS project_by_dates,
+                 COALESCE(SUM(revenue) FILTER (WHERE period_id = $1 AND NOT (sale_date BETWEEN $2::DATE AND $3::DATE)), 0) AS revenue_period_outside_dates
+            FROM tagged`,
+    params: [period, from, to, cutoff],
+  }
+}
+
+export async function loadProjectSplitTotals(pool, period, from, to, cutoff) {
+  const { sql, params } = projectSplitTotalsQuery(period, from, to, cutoff)
+  const [row] = (await pool.query(sql, params)).rows
+
+  return {
+    revenueByPeriod: toNumber(row?.revenue_by_period),
+    projectByPeriod: toNumber(row?.project_by_period),
+    projectUnbranded: toNumber(row?.project_unbranded),
+    projectToCutoff: toNumber(row?.project_to_cutoff),
+    projectAfterCutoff: toNumber(row?.project_after_cutoff),
+    projectByDates: toNumber(row?.project_by_dates),
+    revenuePeriodOutsideDates: toNumber(row?.revenue_period_outside_dates),
+  }
+}
+
+/**
+ * Project documents that have a sales document, on the whole data: the number
+ * to compare with matchedBillingDocuments of the existing reconciliation (the
+ * same criterion of document). Heavy: diagnostic only.
+ */
+export function matchedProjectDocumentsQuery() {
+  return {
+    sql: `WITH ${PROJECT_DOCUMENTS_CTE},
+          sales_documents AS (
+            SELECT DISTINCT ${normalized('f.document_number')} AS document_number
+              FROM sales_facts f
+          )
+          SELECT COUNT(*) AS matched
+            FROM project_documents d
+            JOIN sales_documents s ON s.document_number = d.document_number`,
+    params: [],
+  }
+}
+
+export async function loadMatchedProjectDocuments(pool) {
+  const { sql } = matchedProjectDocumentsQuery()
+
+  return toNumber((await pool.query(sql)).rows[0]?.matched)
+}
+
 /** Periods with sales (the dataset): history, consecutive months, seasonal reference. */
 export function datasetPeriodsQuery() {
   return {

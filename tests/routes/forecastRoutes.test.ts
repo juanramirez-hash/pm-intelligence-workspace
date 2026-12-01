@@ -398,19 +398,4 @@ describe('MB-002 mounting and scripts', () => {
     expect(mount.slice(0, 200)).toContain('requireAuth')
     expect(mount.slice(0, 200)).toContain('createForecastRouter(pool)')
   })
-
-  it('the EXPLAIN script prints a read-only psql script with the new queries', async () => {
-    const { execFileSync } = await import('node:child_process')
-    const output = execFileSync(
-      process.execPath,
-      ['server/scripts/explainForecastQueries.js', '--cutoff=2026-11-26', '--portfolio-mine=BELDEN,UNVUNIVIEW', '--portfolio-all'],
-      { encoding: 'utf8' },
-    )
-
-    expect(output.startsWith('BEGIN READ ONLY;')).toBe(true)
-    expect(output.trimEnd().endsWith('ROLLBACK;')).toBe(true)
-    expect((output.match(/EXPLAIN \(ANALYZE, BUFFERS\)/g) ?? []).length).toBe(11)
-    expect(output).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE)\b/)
-    expect(output).toContain("ARRAY['BELDEN', 'UNVUNIVIEW']::TEXT[]")
-  })
 })

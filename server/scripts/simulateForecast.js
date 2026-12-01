@@ -22,7 +22,10 @@
 //     days + mature pipeline weighted (06 = 80 %, 05 = 60 %), and the quota
 //     attainment of each close.
 // It also checks the new split of project sales against the existing
-// reconciliation of the server (project revenue of the month): they must agree.
+// reconciliation of the server on the SAME basis (all the sales lines of the
+// period, all brands, to the end of the data) and explains what is left: sales
+// after the simulation cutoff, sales without a brand and the criterion of the
+// document (documents matched on both sides).
 //
 // The business calendar is the one of the CAL-001 seed unless --from-db is given
 // (after migration 043).
@@ -37,7 +40,9 @@ import {
 import {
   computeForecast,
   loadDatasetPeriods,
+  loadMatchedProjectDocuments,
   loadProjectSplit,
+  loadProjectSplitTotals,
   resolveHistory,
 } from '../services/forecastService.js'
 
@@ -129,6 +134,64 @@ export function oldTotalClose({ transactionalClose, projectActual, matureRaw }) 
   return transactionalClose === null ? null : transactionalClose + projectActual + matureRaw
 }
 
+// -- One query at a time on the same client --------------------------------------------
+
+/**
+ * A pg client runs one query at a time: queries sent in parallel on it raise a
+ * deprecation warning. The simulation runs in a read-only transaction (one
+ * client), so its queries are chained. (The endpoints use the pool: each query
+ * gets its own connection.)
+ */
+export function serialQueryable(client) {
+  let chain = Promise.resolve()
+
+  return {
+    query: (...args) => {
+      const next = chain.then(() => client.query(...args))
+
+      chain = next.catch(() => {})
+
+      return next
+    },
+  }
+}
+
+// -- Verification of the split against the existing reconciliation -------------------------
+
+/**
+ * The lines of the verification. existing: the reconciliation of the server for
+ * the period (project and total revenue of the period, matched documents of the
+ * whole data); totals: the new rules on the same basis (projectSplitTotalsQuery);
+ * used: what the close uses (listed brands, to the simulation cutoff).
+ */
+export function verificationLines({ period, cutoff, dataCutoff, existing, totals, matchedNew, used }) {
+  const diff = existing.project === null ? null : existing.project - totals.projectByPeriod
+  const same = diff !== null && Math.abs(diff) < 1
+  const lines = [
+    '== Verificación del desglose contra la conciliación que ya existe en el servidor',
+    `  Misma base: todas las líneas de ventas del periodo ${period}, todas las marcas, hasta el fin de los datos (${dataCutoff}).`,
+    `  Venta de proyectos, conciliación existente:   ${money(existing.project)}`,
+    `  Venta de proyectos, desglose nuevo:            ${money(totals.projectByPeriod)}   diferencia ${money(diff)} ${same ? '(coinciden)' : '(NO coinciden: ver abajo)'}`,
+    `  Venta total del periodo, existente / nuevo:   ${money(existing.total)} / ${money(totals.revenueByPeriod)}`,
+    `  Documentos de proyecto conciliados (todos los datos), existente / nuevo: ${money(existing.matchedDocuments)} / ${money(matchedNew)}${existing.matchedDocuments === matchedNew ? ' (coinciden)' : ' (el criterio del documento difiere)'}`,
+    '',
+    `  Lo que usa el cierre (marcas listadas, hasta el corte ${cutoff}): ${money(used)}`,
+    '  De la venta de proyectos del periodo, el nuevo desglose se reparte así:',
+    `    hasta el corte ${cutoff}:                ${money(totals.projectToCutoff)}`,
+    `    después del corte (hasta ${dataCutoff}): ${money(totals.projectAfterCutoff)}`,
+    `    sin marca (no entra a ninguna marca):      ${money(totals.projectUnbranded)}`,
+    `  Diferencia entre la base de la verificación y lo que usa el cierre: ${money(totals.projectByPeriod - used)}`,
+    `    explicada por ventas posteriores al corte: ${money(totals.projectAfterCutoff)}`,
+    `    explicada por ventas sin marca (hasta el corte): ${money(totals.projectUnbranded - 0)} como máximo`,
+  ]
+
+  if (totals.revenuePeriodOutsideDates !== 0) {
+    lines.push(`  Aviso: ${money(totals.revenuePeriodOutsideDates)} de ventas con period_id ${period} tienen fecha fuera del mes (el desglose del cierre filtra por fecha).`)
+  }
+
+  return lines
+}
+
 // -- Tables ----------------------------------------------------------------------------
 
 /** Rows of the comparison: today (Mi día), the old Pronóstico (approx.) and the new close. */
@@ -207,14 +270,17 @@ async function main() {
   try {
     await client.query('BEGIN READ ONLY')
 
+    // One client: its queries run one at a time (no parallel queries on it).
+    const db = serialQueryable(client)
+
     const calendar = args.includes('--from-db')
-      ? await loadBusinessCalendar(client)
+      ? await loadBusinessCalendar(db)
       : createBusinessCalendar([...BUSINESS_CALENDAR_SEED])
-    const dataCutoff = (await loadDataCutoff(client)) ?? cutoffArg
+    const dataCutoff = (await loadDataCutoff(db)) ?? cutoffArg
     // The simulation uses the cutoff of the data unless a smaller one is given.
     const cutoff = cutoffArg < dataCutoff ? cutoffArg : dataCutoff
     const window = resolvePeriodWindow(period, cutoff, calendar)
-    let brandKeys = await loadActiveBrandKeys(client, period, shiftMonth(period, -1))
+    let brandKeys = await loadActiveBrandKeys(db, period, shiftMonth(period, -1))
 
     if (only.length > 0) {
       brandKeys = brandKeys.filter((key) => only.includes(key))
@@ -225,7 +291,7 @@ async function main() {
     console.log(`Marcas: ${brandKeys.length}. No se escribe nada.\n`)
 
     const forecast = await computeForecast({
-      pool: client,
+      pool: db,
       period,
       dataCutoff: cutoff,
       calendar,
@@ -236,14 +302,14 @@ async function main() {
     })
 
     // The old Pronóstico, approximated, with the same facts.
-    const datasetPeriods = await loadDatasetPeriods(client)
+    const datasetPeriods = await loadDatasetPeriods(db)
     const history = resolveHistory(period, datasetPeriods)
     const seasonalPeriod = shiftMonth(period, -12)
     const from = history.lookback[0] ? `${history.lookback[0]}-01` : `${period}-01`
     const [historyRows, seasonalRows, targets] = await Promise.all([
-      loadProjectSplit(client, from, cutoff, brandKeys),
-      history.hasSeasonalReference ? loadProjectSplit(client, `${seasonalPeriod}-01`, monthEnd(seasonalPeriod), brandKeys) : [],
-      loadTargets(client, brandKeys, period),
+      loadProjectSplit(db, from, cutoff, brandKeys),
+      history.hasSeasonalReference ? loadProjectSplit(db, `${seasonalPeriod}-01`, monthEnd(seasonalPeriod), brandKeys) : [],
+      loadTargets(db, brandKeys, period),
     ])
     const transactionalOf = (rows, brandKey, periodId) =>
       rows
@@ -277,7 +343,7 @@ async function main() {
       }))
     }
 
-    const labels = await loadBrandLabels(client, brandKeys)
+    const labels = await loadBrandLabels(db, brandKeys)
     const named = { ...forecast, brands: forecast.brands.map((brand) => ({ ...brand, brandLabel: labels.get(brand.brandKey) ?? brand.brandLabel })) }
 
     printTable(
@@ -306,16 +372,32 @@ async function main() {
 
     console.log('')
 
-    // The new split against the existing reconciliation of the server.
+    // The new split against the existing reconciliation of the server, on the
+    // same basis (whole period, all brands, to the end of the data).
     const { loadProjectBillingReconciliationSummary } = await import('../services/projectBillingReconciliationReadService.js')
-    const summary = await loadProjectBillingReconciliationSummary(client)
-    const existing = summary.periods.find((item) => item.periodId === period)?.project.revenue ?? null
-    const split = forecast.portfolio.project
+    const summary = await loadProjectBillingReconciliationSummary(db)
+    const row = summary.periods.find((item) => item.periodId === period)
+    const periodTo = dataCutoff < monthEnd(period) ? dataCutoff : monthEnd(period)
+    const [totals, matchedNew] = await Promise.all([
+      loadProjectSplitTotals(db, period, `${period}-01`, periodTo, cutoff),
+      loadMatchedProjectDocuments(db),
+    ])
 
-    console.log('== Verificación del desglose contra la conciliación que ya existe en el servidor')
-    console.log(`  Venta de proyectos del mes, desglose nuevo (marcas listadas): ${money(split)}`)
-    console.log(`  Venta de proyectos del mes, conciliación existente (todas las marcas): ${money(existing)}`)
-    console.log(`  Diferencia: ${money(existing === null ? null : existing - split)} ${existing !== null && Math.abs(existing - split) < 1 ? '(coinciden)' : '(revisar: ventas de marcas fuera de la lista o sin marca)'}`)
+    for (const line of verificationLines({
+      period,
+      cutoff,
+      dataCutoff,
+      existing: {
+        project: row?.project.revenue ?? null,
+        total: row?.total.revenue ?? null,
+        matchedDocuments: summary.quality.matchedBillingDocuments,
+      },
+      totals,
+      matchedNew,
+      used: forecast.portfolio.project,
+    })) {
+      console.log(line)
+    }
   } finally {
     await client.query('ROLLBACK').catch(() => {})
     client.release()

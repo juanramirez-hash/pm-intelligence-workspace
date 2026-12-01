@@ -11,7 +11,16 @@ import {
   linearProjection,
   oldTotalClose,
   oldTransactionalClose,
+  serialQueryable,
+  verificationLines,
 } from '../../server/scripts/simulateForecast.js'
+
+import {
+  loadMatchedProjectDocuments,
+  loadProjectSplitTotals,
+  matchedProjectDocumentsQuery,
+  projectSplitTotalsQuery,
+} from '../../server/services/forecastService.js'
 
 describe('MB-002 simulation: the old Pronóstico, approximated', () => {
   it('linear projection of the next value, never below 0', () => {
@@ -114,3 +123,113 @@ describe('MB-002 simulation is read only', () => {
     expect(source).toContain('loadProjectBillingReconciliationSummary')
   })
 })
+
+describe('MB-002 simulation: one query at a time on the same client', () => {
+  it('chains the queries: the second starts when the first has finished', async () => {
+    const events: string[] = []
+    let running = 0
+    let maxRunning = 0
+    const client = {
+      query: async (sql: string) => {
+        running += 1
+        maxRunning = Math.max(maxRunning, running)
+        events.push(`start ${sql}`)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        events.push(`end ${sql}`)
+        running -= 1
+
+        return { rows: [sql] }
+      },
+    }
+    const db = serialQueryable(client)
+    const results = await Promise.all([db.query('a'), db.query('b'), db.query('c')])
+
+    expect(maxRunning).toBe(1)
+    expect(events).toEqual(['start a', 'end a', 'start b', 'end b', 'start c', 'end c'])
+    expect(results.map((result) => result.rows[0])).toEqual(['a', 'b', 'c'])
+  })
+
+  it('an error of one query does not block the next, and it reaches its caller', async () => {
+    const client = { query: async (sql: string) => { if (sql === 'bad') throw new Error('boom'); return { rows: [sql] } } }
+    const db = serialQueryable(client)
+    const [first, second] = await Promise.allSettled([db.query('bad'), db.query('good')])
+
+    expect(first.status).toBe('rejected')
+    expect(second.status).toBe('fulfilled')
+  })
+
+  it('the simulation sends every service call through the serial wrapper, never the raw client', () => {
+    const source = readFileSync('server/scripts/simulateForecast.js', 'utf8')
+
+    expect(source).toContain('const db = serialQueryable(client)')
+    expect(source).not.toMatch(/(load[A-Za-z]+|computeForecast)\(client[,)]/)
+    expect(source).not.toContain('pool: client')
+  })
+
+  it('the endpoints use the pool (each query its own connection), never one shared client', () => {
+    for (const file of ['server/routes/forecast.js', 'server/routes/brands.js', 'server/routes/myDay.js']) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/pool\.connect\(/)
+    }
+
+    expect(readFileSync('server/services/forecastService.js', 'utf8')).not.toMatch(/\.connect\(/)
+  })
+})
+
+describe('MB-002 simulation: verification of the split on the same basis', () => {
+  const totals = {
+    revenueByPeriod: 60_000_000,
+    projectByPeriod: 10_344_925,
+    projectUnbranded: 120_000,
+    projectToCutoff: 7_187_266,
+    projectAfterCutoff: 3_157_659,
+    projectByDates: 10_344_925,
+    revenuePeriodOutsideDates: 0,
+  }
+  const base = { period: '2026-11', cutoff: '2026-11-26', dataCutoff: '2026-11-30', matchedNew: 4200, used: 7_187_266 - 120_000 }
+
+  it('says they agree when the same basis gives the same revenue, and where the rest of the used figure comes from', () => {
+    const text = verificationLines({ ...base, existing: { project: 10_344_925, total: 60_000_000, matchedDocuments: 4200 }, totals }).join('\n')
+
+    expect(text).toContain('Misma base')
+    expect(text).toContain('hasta el fin de los datos (2026-11-30)')
+    expect(text).toContain('diferencia 0 (coinciden)')
+    expect(text).toContain('(coinciden)')
+    expect(text).toContain('después del corte (hasta 2026-11-30): 3,157,659')
+    expect(text).toContain('sin marca')
+    expect(text).not.toContain('NO coinciden')
+  })
+
+  it('reports a difference and a different document criterion', () => {
+    const text = verificationLines({ ...base, existing: { project: 11_000_000, total: 60_000_000, matchedDocuments: 4300 }, totals }).join('\n')
+
+    expect(text).toContain('NO coinciden')
+    expect(text).toContain('el criterio del documento difiere')
+  })
+
+  it('warns when sales of the period have a date outside the month', () => {
+    const text = verificationLines({ ...base, existing: { project: 10_344_925, total: 1, matchedDocuments: 1 }, totals: { ...totals, revenuePeriodOutsideDates: 5000 } }).join('\n')
+
+    expect(text).toContain('fecha fuera del mes')
+  })
+
+  it('the totals query uses the same basis as the existing reconciliation (sales period, all brands)', () => {
+    const { sql, params } = projectSplitTotalsQuery('2026-11', '2026-11-01', '2026-11-30', '2026-11-26')
+
+    expect(params).toEqual(['2026-11', '2026-11-01', '2026-11-30', '2026-11-26'])
+    expect(sql).toContain('period_id = $1')
+    expect(sql).not.toContain('ANY(')
+    expect(sql).toContain('brand_key IS NULL')
+    expect(sql).toContain('HAVING COUNT(*) = 1')
+    expect(sql).not.toMatch(/(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE)/)
+    expect(matchedProjectDocumentsQuery().sql).toContain('JOIN sales_documents s')
+  })
+
+  it('loads the totals as numbers', async () => {
+    const query = async () => ({ rows: [{ revenue_by_period: '5', project_by_period: '4', project_unbranded: '1', project_to_cutoff: '3', project_after_cutoff: '1', project_by_dates: '4', revenue_period_outside_dates: '0', matched: '9' }] })
+
+    expect(await loadProjectSplitTotals({ query }, '2026-11', '2026-11-01', '2026-11-30', '2026-11-26')).toEqual(totals0)
+    expect(await loadMatchedProjectDocuments({ query })).toBe(9)
+  })
+})
+
+const totals0 = { revenueByPeriod: 5, projectByPeriod: 4, projectUnbranded: 1, projectToCutoff: 3, projectAfterCutoff: 1, projectByDates: 4, revenuePeriodOutsideDates: 0 }
