@@ -3,7 +3,8 @@
 - New rules `brandIntelligenceRules.js` (`inteligencia-v1`) and service `brandIntelligenceService.js`: health as four traffic lights without a 0-100 number, compliance of the month from the MB-002 close (outlook by scenarios when open, "Mes cerrado al X %" when closed), a 3-line summary, one table of risks and opportunities with impact in $ and a plan of at most 5 actions with the payload of "Crear acción".
 - New `GET /api/brands/:brand/intelligence?period=` (scope and costs as the brand page).
 - Migration 044 `brand_manufacturer_customers` (empty, with rollback and `REQUIRED_SCHEMA`): the manufacturer of a brand is no longer a customer to recover in Mi día, Clientes, Productos and Inteligencia.
-- `server/scripts/simulateBrandIntelligence.js` and `server/scripts/explainBrandIntelligenceQueries.js`. No screen change yet (3B).
+- After the first production simulation: "Clientes que bajan" is now the customers with a fall of more than 15 % in the last 3 closed months against the 3 before (impact = sum of their falls, with the net variation of the brand), merged with "Caída de venta" into ONE signal and ONE action when the sales fall against their comparable period; the overall health is Riesgo (sales in red or two reds), Atención (one red that is not sales or two amber) or Estable; the outlook is "alta / posible / improbable"; the manufacturer is also excluded from the "bajan" filter of Clientes.
+- `server/scripts/simulateBrandIntelligence.js` (now with AJAX and KIDDE) and `server/scripts/explainBrandIntelligenceQueries.js`. No screen change yet (3B).
 
 # 0.57.0-MB-002B cleanup
 

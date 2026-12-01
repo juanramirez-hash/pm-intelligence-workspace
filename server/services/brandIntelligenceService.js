@@ -28,6 +28,7 @@ import {
   buildSummary,
   healthWindows,
   lastClosedPeriod,
+  netRevenueWindows,
   recoveryRate,
   recoveryWindows,
 } from './brandIntelligenceRules.js'
@@ -240,6 +241,79 @@ export async function loadFallingCustomerSignal(pool, brandKey, comparison, mini
     count: toCount(row?.falling),
     amount: toCount(row?.amount),
     belowMinimum: toCount(row?.below_minimum),
+    rows: listResult.rows.map((item) => ({
+      customerId: item.customer_id === '' ? null : item.customer_id,
+      customerName: item.customer_name ?? null,
+      decline: toCount(item.decline),
+      revenue: toCount(item.revenue),
+      previousRevenue: toCount(item.previous_revenue),
+    })),
+  }
+}
+
+/**
+ * Customers whose purchases of the last 3 closed months fall more than the
+ * threshold (-15 %, the red band) against the 3 before: count, sum of their falls,
+ * how many are below the minimum and how much of the fall is from customers that
+ * bought nothing at all in the last 3 months. The manufacturer of the brand is
+ * excluded.
+ */
+function decliningWindow(windows) {
+  return [
+    `${windows.current.from}-01`,
+    monthEnd(windows.current.to),
+    `${windows.previous.from}-01`,
+    monthEnd(windows.previous.to),
+  ]
+}
+
+const FALLEN_CUSTOMERS = `fallen AS (
+            SELECT * FROM per_customer
+             WHERE ${NOT_MANUFACTURER}
+               AND previous_revenue > 0
+               AND revenue < previous_revenue * (1 + $6::NUMERIC))`
+
+export function decliningCustomersTotalsQuery(brandKey, windows, threshold, minimum) {
+  return {
+    sql: `WITH per_customer AS (${CUSTOMER_PER_CUSTOMER}),
+               ${FALLEN_CUSTOMERS}
+          SELECT COUNT(*) AS falling,
+                 COALESCE(SUM(previous_revenue - revenue), 0) AS amount,
+                 COUNT(*) FILTER (WHERE previous_revenue - revenue < $7) AS below_minimum,
+                 COALESCE(SUM(previous_revenue - revenue) FILTER (WHERE revenue <= 0), 0) AS stopped_amount
+            FROM fallen`,
+    params: [brandKey, ...decliningWindow(windows), threshold, minimum],
+  }
+}
+
+export function decliningCustomersListQuery(brandKey, windows, threshold, minimum, limit) {
+  return {
+    sql: `WITH per_customer AS (${CUSTOMER_PER_CUSTOMER}),
+               ${FALLEN_CUSTOMERS}
+          SELECT customer_id, customer_name, revenue, previous_revenue,
+                 previous_revenue - revenue AS decline
+            FROM fallen
+           WHERE previous_revenue - revenue >= $7
+           ORDER BY decline DESC, customer_id
+           LIMIT $8`,
+    params: [brandKey, ...decliningWindow(windows), threshold, minimum, limit],
+  }
+}
+
+export async function loadDecliningCustomerSignal(pool, brandKey, windows, threshold, minimum, limit) {
+  const totals = decliningCustomersTotalsQuery(brandKey, windows, threshold, minimum)
+  const list = decliningCustomersListQuery(brandKey, windows, threshold, minimum, limit)
+  const [totalsResult, listResult] = await Promise.all([
+    pool.query(totals.sql, totals.params),
+    pool.query(list.sql, list.params),
+  ])
+  const [row] = totalsResult.rows
+
+  return {
+    count: toCount(row?.falling),
+    amount: toCount(row?.amount),
+    belowMinimum: toCount(row?.below_minimum),
+    stoppedAmount: toCount(row?.stopped_amount),
     rows: listResult.rows.map((item) => ({
       customerId: item.customer_id === '' ? null : item.customer_id,
       customerName: item.customer_name ?? null,
@@ -556,14 +630,16 @@ export async function computeBrandIntelligence({
     MY_DAY_RULES.lostCustomers.basePeriods,
   )
 
-  const [forecast, series, distinct, lostCustomers, lostProducts, falling, outOfStock, rates, metrics, targets, manufacturers] =
+  const [forecast, series, distinct, lostCustomers, lostProducts, falling, declining, outOfStock, rates, metrics, targets, manufacturers] =
     await Promise.all([
       computeForecast({ pool, period, dataCutoff, calendar, brandKeys: [brandKey], costScope, now }),
       loadMonthlySeriesRows(pool, brandKey, shiftMonth(last, -14), last),
       loadActiveDistinct(pool, brandKey, windows),
       lossWindow ? loadLostCustomerSignal(pool, brandKey, lossWindow, minimum, limit) : null,
       lossWindow ? loadLostProductSignal(pool, brandKey, lossWindow, minimum, limit) : null,
-      window.comparison ? loadFallingCustomerSignal(pool, brandKey, window.comparison, minimum, limit) : null,
+      // The customers that explain a sales fall are the ones that fell the most in the SAME comparison window.
+      window.comparison ? loadFallingCustomerSignal(pool, brandKey, window.comparison, minimum, rules.decline.explainRows) : null,
+      loadDecliningCustomerSignal(pool, brandKey, windows, rules.decline.customerFallBelow, minimum, limit),
       loadOutOfStockSignal(pool, brandKey, dataCutoff, minimum, limit),
       loadRecoveryRates(pool, brandKey, last),
       window.comparison ? loadWindowMetrics(pool, [brandKey], window.comparison) : null,
@@ -585,7 +661,10 @@ export async function computeBrandIntelligence({
     lostProducts,
     outOfStock: outOfStock.signal,
     revenueChange: current && previous ? { current: current.revenue, previous: previous.revenue } : null,
+    windows,
     fallingCustomers: falling,
+    decliningCustomers: declining,
+    netVariation: netRevenueWindows(series, last, rules.health.windowMonths),
     opportunity: opportunitySignal(forecast.projects, minimum, limit),
     margin: costVisible && current && current.revenue > 0 && typeof targetMargin === 'number'
       ? { actual: current.grossProfit / current.revenue, target: targetMargin, revenue: current.revenue }

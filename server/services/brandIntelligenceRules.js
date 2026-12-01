@@ -44,8 +44,22 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
     // -15 % is "needs attention".
     greenFrom: -MY_DAY_RULES.stableVariationThreshold,
     amberFrom: MY_DAY_RULES.attentionDeclineThreshold,
-    // Overall: any red = risk; two or more amber = attention; otherwise stable.
+    // Overall (decided by the manager): Riesgo = sales in red, or two components
+    // in red; Atención = one red that is not sales, or two amber; otherwise
+    // Estable.
+    riskFromReds: 2,
     attentionFromAmbers: 2,
+  }),
+
+  // Customers that fall: those whose purchases of the last 3 closed months fall
+  // more than 15 % against the 3 before (the approved red band). The impact is
+  // the sum of their falls and the net variation of the brand in the same
+  // period is shown next to it. When the brand sales fall against their
+  // comparable period (the red band too) it is ONE signal, "Caída de venta",
+  // explained by the customers that fell the most in that same window.
+  decline: Object.freeze({
+    customerFallBelow: MY_DAY_RULES.attentionDeclineThreshold,
+    explainRows: 10,
   }),
 
   // Probability of an action = the rate observed in the last 12 months of the
@@ -76,11 +90,13 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
 
   notes: Object.freeze({
     health:
-      'Salud = cuatro semáforos de fondo sobre meses cerrados: venta y margen contra los mismos 3 meses del año anterior; clientes y productos activos contra los 3 meses previos. ≥ −5 % verde, −5 % a −15 % ámbar, < −15 % rojo. Algún rojo = Riesgo; dos o más ámbar = Atención; si no, Estable. No usa el cumplimiento del mes.',
+      'Salud = cuatro semáforos de fondo sobre meses cerrados: venta y margen contra los mismos 3 meses del año anterior; clientes y productos activos contra los 3 meses previos. ≥ −5 % verde, −5 % a −15 % ámbar, < −15 % rojo. Riesgo = venta en rojo o dos componentes en rojo; Atención = un rojo que no sea venta o dos ámbar; si no, Estable. No usa el cumplimiento del mes.',
     month:
       'El cumplimiento del mes es el cierre de Pronóstico (venta real, ritmo sin proyectos y proyectos 05–06 ponderados). Con el mes cerrado solo se dice a cuánto de la cuota cerró.',
     outlook:
       'Probabilidad del mes abierto por escenarios: la cuota cae en el escenario conservador (alta), entre el conservador y el acelerado (posible) o arriba del acelerado (improbable).',
+    decline:
+      'Clientes que bajan = clientes con caída de más de 15 % en los últimos 3 meses cerrados contra los 3 anteriores; el impacto es la suma de sus caídas y se muestra la variación neta de la marca en el mismo periodo. Si la venta de la marca cae contra su periodo comparable es una sola señal, "Caída de venta", con los 10 clientes que más la explican.',
     recovery:
       'Probabilidad de recuperar clientes y productos = tasa observada en la marca en los últimos 12 meses (clientes o productos que cayeron en "por recuperar" y volvieron a comprar el mes siguiente). Con menos de 20 observaciones no hay tasa.',
     manufacturer:
@@ -122,6 +138,11 @@ export function percentText(value) {
   return isNumber(value) ? `${(value * 100).toFixed(1)} %` : '—'
 }
 
+/** 0.013 -> "+1.3 %", -0.05 -> "-5.0 %". */
+export function signedPercentText(value) {
+  return isNumber(value) ? `${value > 0 ? '+' : ''}${(value * 100).toFixed(1)} %` : '—'
+}
+
 // -- Periods -----------------------------------------------------------------------
 
 /**
@@ -134,6 +155,23 @@ export function lastClosedPeriod(period, cutoff) {
   const completed = cutoff >= monthEnd(dataMonth) ? dataMonth : shiftMonth(dataMonth, -1)
 
   return period < completed ? period : completed
+}
+
+/**
+ * Revenue of the brand in the last 3 closed months and in the 3 before (the net
+ * variation shown next to the customers that fall). null without a previous base.
+ */
+export function netRevenueWindows(series, last, months = BRAND_INTELLIGENCE_RULES.health.windowMonths) {
+  const windows = healthWindows(last, months)
+  const inRange = (range) => {
+    const rows = series.filter((row) => row.periodId >= range.from && row.periodId <= range.to)
+
+    return rows.length === 0 ? null : rows.reduce((total, row) => total + (row.revenue ?? 0), 0)
+  }
+  const current = inRange(windows.current)
+  const previous = inRange(windows.previous)
+
+  return current === null || previous === null ? null : { current, previous }
 }
 
 /** The three windows of the health, as month ranges (inclusive). */
@@ -252,9 +290,15 @@ export function buildHealth({ series, distinct, costVisible, last }, rules = BRA
   let state = null
 
   if (evaluated.length > 0) {
-    state = reds > 0
-      ? 'risk'
-      : ambers >= rules.health.attentionFromAmbers ? 'attention' : 'stable'
+    const revenueRed = evaluated.some((item) => item.key === 'revenue' && item.band === 'red')
+
+    if (revenueRed || reds >= rules.health.riskFromReds) {
+      state = 'risk'
+    } else if (reds >= 1 || ambers >= rules.health.attentionFromAmbers) {
+      state = 'attention'
+    } else {
+      state = 'stable'
+    }
   }
 
   return {
@@ -271,8 +315,8 @@ export function buildHealth({ series, distinct, costVisible, last }, rules = BRA
 
 /**
  * Where the quota falls among the scenarios of the close (open month only).
- * high: the quota is within the conservative scenario; possible: within the
- * accelerated one; unlikely: above it. No quota or no close: null.
+ * alta: the quota is within the conservative scenario; posible: within the
+ * accelerated one; improbable: above it. No quota or no close: null.
  */
 export function outlookOf(target, scenarios) {
   const conservative = scenarios?.conservative?.revenue
@@ -283,16 +327,16 @@ export function outlookOf(target, scenarios) {
   }
 
   if (target <= conservative) {
-    return 'high'
+    return 'alta'
   }
 
-  return target <= accelerated ? 'possible' : 'unlikely'
+  return target <= accelerated ? 'posible' : 'improbable'
 }
 
 export const OUTLOOK_LABELS = Object.freeze({
-  high: 'Alta',
-  possible: 'Posible',
-  unlikely: 'Improbable',
+  alta: 'Alta',
+  posible: 'Posible',
+  improbable: 'Improbable',
 })
 
 /**
@@ -332,6 +376,7 @@ export function buildMonthStatus({ periodStatus, forecast }) {
     gap: forecast?.gap ?? null,
     neededDaily: forecast?.neededDaily ?? null,
     outlook: outlookOf(target, forecast?.scenarios),
+    outlookLabel: OUTLOOK_LABELS[outlookOf(target, forecast?.scenarios)] ?? null,
     scenarios: forecast?.scenarios ?? null,
     text: target === null
       ? 'Mes abierto. Sin cuota registrada.'
@@ -420,8 +465,14 @@ function signal(code, type, title, data, amount, extra = {}) {
  *   lostCustomers   { count, revenue, belowMinimum, rows }
  *   lostProducts    { count, revenue, belowMinimum, rows }
  *   outOfStock      { count, monthlyRevenue, belowMinimum, rows } | null
+ *   windows         healthWindows(last)
  *   revenueChange   { current, previous } (comparison windows of MB-001)
- *   fallingCustomers{ count, amount, belowMinimum, rows }
+ *   fallingCustomers{ count, amount, belowMinimum, rows } the customers that fell
+ *                   the most in the SAME comparison window (explain the sales fall)
+ *   decliningCustomers { count, amount, belowMinimum, rows, stoppedAmount }
+ *                   customers with a fall of more than 15 % in the last 3 closed
+ *                   months against the 3 before
+ *   netVariation    { current, previous } revenue of the brand in those two windows
  *   opportunity     { count, amount, belowMinimum, rows } (projects 03-04)
  *   margin          { actual, target, revenue } | null (only with costs)
  */
@@ -471,31 +522,51 @@ export function buildSignals(input, rules = BRAND_INTELLIGENCE_RULES) {
     ))
   }
 
+  // Sales fall against the comparable period (red band): ONE signal, explained by
+  // the customers that fell the most. Otherwise the customers that fall alone.
   const change = input.revenueChange
   const variation = change && isNumber(change.previous) && change.previous > 0
     ? (change.current - change.previous) / change.previous
     : null
+  const falling = input.fallingCustomers
+  const declining = input.decliningCustomers
+  const net = input.netVariation && isNumber(input.netVariation.previous) && input.netVariation.previous > 0
+    ? (input.netVariation.current - input.netVariation.previous) / input.netVariation.previous
+    : null
+  const netText = net === null ? '' : ` La venta neta de la marca en el mismo periodo es ${signedPercentText(net)}.`
 
-  if (variation !== null && variation < MY_DAY_RULES.attentionDeclineThreshold) {
+  if (variation !== null && variation < rules.decline.customerFallBelow) {
     signals.push(signal(
       'caida-de-venta',
       'risk',
       'Caída de venta',
-      `La venta del periodo (${moneyText(change.current)}) cae ${percentText(-variation)} contra su periodo comparable (${moneyText(change.previous)}).`,
+      `La venta del periodo (${moneyText(change.current)}) cae ${percentText(-variation)} contra su periodo comparable (${moneyText(change.previous)}).${falling && falling.count > 0 ? ` ${falling.count} ${plural(falling.count, 'cliente compra', 'clientes compran')} menos; los que más la explican están en la lista.` : ''}`,
       change.previous - change.current,
+      {
+        count: falling?.count ?? null,
+        rows: falling?.rows ?? [],
+        moreNote: falling ? moreNote(falling.belowMinimum, minimum) : null,
+      },
     ))
-  }
+  } else if (declining && hasAmount(declining.amount)) {
+    const windows = input.windows
+    const period = windows
+      ? ` (${monthLabel(windows.current.from)} a ${monthLabel(windows.current.to)}) contra los 3 anteriores`
+      : ' contra los 3 anteriores'
 
-  const falling = input.fallingCustomers
-
-  if (falling && hasAmount(falling.amount)) {
     signals.push(signal(
       'clientes-que-bajan',
       'risk',
       'Clientes que bajan',
-      `${falling.count} ${plural(falling.count, 'cliente compra', 'clientes compran')} menos que en el periodo comparable.`,
-      falling.amount,
-      { count: falling.count, rows: falling.rows, moreNote: moreNote(falling.belowMinimum, minimum) },
+      `${declining.count} ${plural(declining.count, 'cliente cae', 'clientes caen')} más de 15 % en los últimos 3 meses cerrados${period}.${netText}`,
+      declining.amount,
+      {
+        count: declining.count,
+        rows: declining.rows,
+        moreNote: moreNote(declining.belowMinimum, minimum),
+        netVariation: net,
+        stoppedAmount: declining.stoppedAmount ?? null,
+      },
     ))
   }
 
@@ -577,8 +648,10 @@ export function buildPlan({ signals, rates, month, brandKey, brandLabel, period 
       ? rates?.customers ?? null
       : item.code === 'productos-por-recuperar' ? rates?.products ?? null : null
     const outlook = item.code === 'brecha-del-mes' ? month?.outlook ?? null : null
-    const names = item.rows.length > 0 ? namesText(item.rows) : ''
-    const detail = [item.data, names ? `Principales: ${names}.` : null, item.moreNote ? `${item.moreNote[0].toUpperCase()}${item.moreNote.slice(1)}.` : null]
+    const names = item.rows.length > 0
+      ? namesText(item.rows, item.code === 'caida-de-venta' ? rules.decline.explainRows : 3)
+      : ''
+    const detail = [item.data, names ? `${item.code === 'caida-de-venta' ? 'Los que más la explican' : 'Principales'}: ${names}.` : null, item.moreNote ? `${item.moreNote[0].toUpperCase()}${item.moreNote.slice(1)}.` : null]
       .filter(Boolean)
       .join(' ')
 

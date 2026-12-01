@@ -33,6 +33,8 @@ import {
 import {
   activeDistinctQuery,
   customerRecoveryQuery,
+  decliningCustomersListQuery,
+  decliningCustomersTotalsQuery,
   fallingCustomersListQuery,
   fallingCustomersTotalsQuery,
   itemRevenueQuery,
@@ -156,9 +158,12 @@ if (lossWindow) {
 }
 
 if (window.comparison) {
-  measure('clientes que bajan: totales', fallingCustomersTotalsQuery(brandKey, window.comparison, minimum))
-  measure('clientes que bajan: lista', fallingCustomersListQuery(brandKey, window.comparison, minimum, limit))
+  measure('caída de venta: clientes que más la explican, totales', fallingCustomersTotalsQuery(brandKey, window.comparison, minimum))
+  measure('caída de venta: clientes que más la explican, lista', fallingCustomersListQuery(brandKey, window.comparison, minimum, BRAND_INTELLIGENCE_RULES.decline.explainRows))
 }
+
+measure('clientes que bajan (3 meses contra 3): totales', decliningCustomersTotalsQuery(brandKey, health, BRAND_INTELLIGENCE_RULES.decline.customerFallBelow, minimum))
+measure('clientes que bajan (3 meses contra 3): lista', decliningCustomersListQuery(brandKey, health, BRAND_INTELLIGENCE_RULES.decline.customerFallBelow, minimum, limit))
 
 if (salesWindow) {
   measure('agotados con demanda: venta de los artículos', itemRevenueQuery(psqlArray('item_keys'), salesWindow))

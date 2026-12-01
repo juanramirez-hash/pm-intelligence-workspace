@@ -124,26 +124,43 @@ describe('MB-003 block 1: health (no 0-100 number)', () => {
     expect(health.stateLabel).toBe('Atención')
   })
 
-  it('any red = Riesgo; the overall state is stable only without red and with at most one amber', () => {
-    const red = buildHealth({
-      series,
-      distinct: { current: { customers: 50, products: 50 }, previous: { customers: 100, products: 50 } },
-      costVisible: true,
-      last: '2026-10',
-    })
+  it('Riesgo = sales in red or two reds; Atención = one red that is not sales or two amber; otherwise Estable', () => {
+    const flat = [...months([100, 100, 100], [20, 20, 20], '2025-08'), ...months([100, 100, 100], [20, 20, 20], '2026-08')]
+    const stableDistinct = { current: { customers: 100, products: 50 }, previous: { customers: 100, products: 50 } }
+    const state = (input: { series?: typeof series, distinct?: typeof distinct, costVisible?: boolean }) =>
+      buildHealth({ series: input.series ?? flat, distinct: input.distinct ?? stableDistinct, costVisible: input.costVisible ?? true, last: '2026-10' }).state
 
-    expect(red.state).toBe('risk')
-    expect(red.stateLabel).toBe('Riesgo')
+    // Sales in red (-30 %) with everything else green: Riesgo.
+    expect(state({ series: [...months([100, 100, 100], [20, 20, 20], '2025-08'), ...months([70, 70, 70], [14, 14, 14], '2026-08')] })).toBe('risk')
+    // Two reds that are not sales (customers and products): Riesgo.
+    expect(state({ distinct: { current: { customers: 50, products: 40 }, previous: { customers: 100, products: 100 } } })).toBe('risk')
+    // One red that is not sales (customers): Atención.
+    const oneRed = buildHealth({ series: flat, distinct: { current: { customers: 50, products: 50 }, previous: { customers: 100, products: 50 } }, costVisible: true, last: '2026-10' })
 
-    const stable = buildHealth({
-      series: [...months([100, 100, 100], [20, 20, 20], '2025-08'), ...months([100, 100, 100], [20, 20, 20], '2026-08')],
+    expect(oneRed.components.find((item) => item.key === 'customers')?.band).toBe('red')
+    expect(oneRed.state).toBe('attention')
+    expect(oneRed.stateLabel).toBe('Atención')
+    // Two amber: Atención. One amber: Estable.
+    expect(state({ distinct: { current: { customers: 90, products: 90 }, previous: { customers: 100, products: 100 } } })).toBe('attention')
+    expect(state({ distinct: { current: { customers: 90, products: 50 }, previous: { customers: 100, products: 50 } } })).toBe('stable')
+
+    const stable = buildHealth({ series: flat, distinct: stableDistinct, costVisible: true, last: '2026-10' })
+
+    expect(stable.state).toBe('stable')
+    expect(stable.stateLabel).toBe('Estable')
+  })
+
+  it('a margin in red alone is Atención (it is not sales); sales in red alone is Riesgo', () => {
+    // Revenue equal, gross profit 20 % lower: margin -20 % (red), sales green.
+    const marginRed = buildHealth({
+      series: [...months([100, 100, 100], [20, 20, 20], '2025-08'), ...months([100, 100, 100], [16, 16, 16], '2026-08')],
       distinct: { current: { customers: 100, products: 50 }, previous: { customers: 100, products: 50 } },
       costVisible: true,
       last: '2026-10',
     })
 
-    expect(stable.state).toBe('stable')
-    expect(stable.stateLabel).toBe('Estable')
+    expect(marginRed.components.find((item) => item.key === 'margin')?.band).toBe('red')
+    expect(marginRed.state).toBe('attention')
   })
 
   it('without cost access the margin is hidden (no value, no band) and does not count', () => {
@@ -182,12 +199,12 @@ describe('MB-003 block 1: health (no 0-100 number)', () => {
 })
 
 describe('MB-003 block 1: compliance of the month', () => {
-  it('outlook by scenarios: high / possible / unlikely, no percentage', () => {
-    expect(outlookOf(800, SCENARIOS)).toBe('high')
-    expect(outlookOf(900, SCENARIOS)).toBe('high')
-    expect(outlookOf(1000, SCENARIOS)).toBe('possible')
-    expect(outlookOf(1100, SCENARIOS)).toBe('possible')
-    expect(outlookOf(1101, SCENARIOS)).toBe('unlikely')
+  it('outlook by scenarios: alta / posible / improbable (in Spanish), no percentage', () => {
+    expect(outlookOf(800, SCENARIOS)).toBe('alta')
+    expect(outlookOf(900, SCENARIOS)).toBe('alta')
+    expect(outlookOf(1000, SCENARIOS)).toBe('posible')
+    expect(outlookOf(1100, SCENARIOS)).toBe('posible')
+    expect(outlookOf(1101, SCENARIOS)).toBe('improbable')
     expect(outlookOf(null, SCENARIOS)).toBeNull()
     expect(outlookOf(1000, { conservative: { revenue: null }, accelerated: { revenue: null } })).toBeNull()
   })
@@ -211,7 +228,7 @@ describe('MB-003 block 1: compliance of the month', () => {
       forecast: { revenue: 600, target: 1000, close: 950, attainment: 0.95, gap: 50, neededDaily: 25, scenarios: SCENARIOS },
     })
 
-    expect(month).toMatchObject({ state: 'open', close: 950, gap: 50, neededDaily: 25, outlook: 'possible' })
+    expect(month).toMatchObject({ state: 'open', close: 950, gap: 50, neededDaily: 25, outlook: 'posible', outlookLabel: 'Posible' })
     expect(month.text).toBe('Cierre del mes $950 (95.0 % de la cuota de $1,000).')
   })
 
@@ -238,13 +255,16 @@ const ROWS = [{ customerId: 'C1', customerName: 'Cliente Uno', baseRevenue: 4000
 const baseInput = () => ({
   periodStatus: 'open',
   costVisible: true,
-  month: { gap: 50000, neededDaily: 2500, outlook: 'possible' },
+  month: { gap: 50000, neededDaily: 2500, outlook: 'posible' },
   lossWindow: { baseFrom: '2026-08', baseTo: '2026-08', inactiveFrom: '2026-09', inactiveTo: '2026-10' },
   lostCustomers: { count: 12, revenue: 90000, belowMinimum: 3, rows: ROWS },
   lostProducts: { count: 4, revenue: 20000, belowMinimum: 0, rows: [{ itemCode: 'P-1', model: 'M-1', baseRevenue: 12000 }] },
   outOfStock: { count: 2, monthlyRevenue: 15000, belowMinimum: 1, rows: [{ itemKey: 'A', itemCode: 'A', monthlyRevenue: 14000 }] },
   revenueChange: { current: 700000, previous: 1000000 },
+  windows: healthWindows('2026-10'),
+  netVariation: { current: 1013, previous: 1000 },
   fallingCustomers: { count: 30, amount: 120000, belowMinimum: 10, rows: [{ customerId: 'C9', customerName: 'Cliente Nueve', decline: 30000 }] },
+  decliningCustomers: { count: 6, amount: 400000, belowMinimum: 2, stoppedAmount: 150000, rows: [{ customerId: 'C7', customerName: 'Cliente Siete', decline: 90000 }] },
   opportunity: { count: 2, amount: 800000, belowMinimum: 0, rows: [{ projectId: 'P-1', name: 'Proyecto', amount: 500000 }] },
   margin: { actual: 0.2, target: 0.25, revenue: 700000 },
 })
@@ -256,7 +276,6 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     expect(signals.map((item) => item.code)).toEqual([
       'proyectos-03-04',
       'caida-de-venta',
-      'clientes-que-bajan',
       'clientes-por-recuperar',
       'productos-por-recuperar',
       'agotados-con-demanda',
@@ -274,7 +293,6 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     expect(byCode['clientes-por-recuperar']).toMatchObject({ type: 'risk', amount: 90000, count: 12, link: { tab: 'clientes', filter: 'por-recuperar' } })
     expect(byCode['productos-por-recuperar'].link).toEqual({ tab: 'productos', filter: 'por-recuperar' })
     expect(byCode['agotados-con-demanda'].link).toEqual({ tab: 'productos', filter: 'agotados' })
-    expect(byCode['clientes-que-bajan'].link).toEqual({ tab: 'clientes', filter: 'bajan' })
     expect(byCode['caida-de-venta']).toMatchObject({ amount: 300000, link: { tab: 'ventas', filter: null } })
     expect(byCode['margen-bajo-objetivo'].amount).toBe(35000)
     expect(byCode['brecha-del-mes']).toMatchObject({ amount: 50000, link: { tab: 'pronostico', filter: null } })
@@ -298,12 +316,47 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
       outOfStock: null,
       revenueChange: { current: 990000, previous: 1000000 },
       fallingCustomers: { count: 0, amount: 0, belowMinimum: 0, rows: [] },
+      decliningCustomers: { count: 0, amount: 0, belowMinimum: 0, rows: [] },
       opportunity: null,
       margin: { actual: 0.3, target: 0.25, revenue: 700000 },
       month: { gap: 0, neededDaily: 0 },
     })
 
     expect(signals).toEqual([])
+  })
+
+  it('the customers that fall: > 15 % in the last 3 closed months against the 3 before, the sum of their falls and the NET variation of the brand next to it', () => {
+    const quiet = { ...baseInput(), revenueChange: { current: 1000, previous: 1000 } }
+    const signals = buildSignals(quiet)
+    const falling = signals.find((item) => item.code === 'clientes-que-bajan')
+
+    expect(falling).toMatchObject({ type: 'risk', amount: 400000, count: 6, netVariation: 0.013, stoppedAmount: 150000, link: { tab: 'clientes', filter: 'bajan' } })
+    expect(falling?.data).toContain('6 clientes caen más de 15 % en los últimos 3 meses cerrados (ago 2026 a oct 2026) contra los 3 anteriores.')
+    expect(falling?.data).toContain('La venta neta de la marca en el mismo periodo es +1.3 %.')
+    expect(falling?.moreNote).toBe('y 2 más menores a $1,000')
+    expect(falling?.rows).toHaveLength(1)
+  })
+
+  it('a sales fall against the comparable period is ONE signal with the customers that explain it: never two signals of the same phenomenon', () => {
+    const signals = buildSignals(baseInput())
+    const codes = signals.map((item) => item.code)
+
+    expect(codes).toContain('caida-de-venta')
+    expect(codes).not.toContain('clientes-que-bajan')
+
+    const fall = signals.find((item) => item.code === 'caida-de-venta')
+
+    expect(fall).toMatchObject({ amount: 300000, count: 30, link: { tab: 'ventas', filter: null } })
+    expect(fall?.rows).toEqual([{ customerId: 'C9', customerName: 'Cliente Nueve', decline: 30000 }])
+    expect(fall?.data).toContain('cae 30.0 %')
+    expect(fall?.data).toContain('los que más la explican')
+
+    // The plan: one action "Revisar la caída de venta" with the 10 customers.
+    const plan = buildPlan({ signals, rates: null, month: {}, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' })
+
+    expect(plan.filter((item) => item.code === 'caida-de-venta' || item.code === 'clientes-que-bajan')).toHaveLength(1)
+    expect(plan.find((item) => item.code === 'caida-de-venta')?.title).toBe('Revisar la caída de venta')
+    expect(plan.find((item) => item.code === 'caida-de-venta')?.detail).toContain('Los que más la explican: Cliente Nueve ($30,000)')
   })
 
   it('the sale decline needs more than -15 % (the threshold of Mi día)', () => {
@@ -340,7 +393,7 @@ describe('MB-003 block 4: plan of action', () => {
     buildPlan({
       signals: buildSignals(input),
       rates,
-      month: { outlook: 'possible' },
+      month: { outlook: 'posible' },
       brandKey: 'BELDEN',
       brandLabel: 'BELDEN',
       period: '2026-11',
@@ -368,7 +421,7 @@ describe('MB-003 block 4: plan of action', () => {
     expect(byCode['clientes-por-recuperar'].probability).toEqual({ kind: 'historical', rate: 0.4, observations: 50 })
     expect(byCode['clientes-por-recuperar'].expectedAmount).toBe(36000)
     expect(byCode['productos-por-recuperar']?.probability ?? null).toBeNull()
-    expect(items.find((item) => item.code === 'clientes-que-bajan')?.probability).toBeNull()
+    expect(items.find((item) => item.code === 'caida-de-venta')?.probability ?? null).toBeNull()
   })
 
   it('"Crear acción": the payload of the existing Actions API (rule origin, brand entity, no duplicate code per signal)', () => {
@@ -415,7 +468,7 @@ describe('MB-003 block 2: summary in 3 lines', () => {
 
   it('what happens, why it matters and what to do today, each with its figure', () => {
     const signals = buildSignals(baseInput())
-    const plan = buildPlan({ signals, rates: null, month: { outlook: 'possible' }, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' })
+    const plan = buildPlan({ signals, rates: null, month: { outlook: 'posible' }, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' })
     const summary = buildSummary({
       health,
       month: { state: 'open', text: 'Cierre del mes $950 (95.0 % de la cuota de $1,000).' },

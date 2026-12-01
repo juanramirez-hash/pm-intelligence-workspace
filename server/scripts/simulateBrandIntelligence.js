@@ -5,7 +5,7 @@
 // Usage (from server/, as the application user):
 //   node scripts/simulateBrandIntelligence.js
 //   node scripts/simulateBrandIntelligence.js --cutoff=2026-11-26,2026-11-30 \
-//     --brands="BELDEN,UNV (UNIVIEW),STREAMAX - MERIVA,ZKTECO" [--from-db]
+//     --brands="BELDEN,UNV (UNIVIEW),STREAMAX - MERIVA,ZKTECO,AJAX,KIDDE" [--from-db]
 //
 // For each brand and cutoff it prints, side by side:
 //   NEW  the four blocks of MB-003 (health with its four traffic lights, the
@@ -34,6 +34,7 @@ import {
   moneyText,
   monthLabel,
   percentText,
+  signedPercentText,
 } from '../services/brandIntelligenceRules.js'
 
 import {
@@ -353,7 +354,17 @@ export function formatNew(result) {
   }
 
   for (const item of result.signals) {
-    lines.push(`       - ${item.type === 'risk' ? 'Riesgo' : 'Oportunidad'} · ${item.title} · impacto ${moneyText(item.amount)} · ${item.data} → pestaña ${item.link.tab}${item.link.filter ? ` (${item.link.filter})` : ''}${item.moreNote ? ` · ${item.moreNote}` : ''}`)
+    const extra = item.code === 'clientes-que-bajan'
+      ? ` · venta neta de la marca en el mismo periodo ${signedPercentText(item.netVariation)}${item.stoppedAmount ? ` · ${moneyText(item.stoppedAmount)} de la caída son clientes sin ninguna compra en esos 3 meses` : ''}`
+      : ''
+
+    lines.push(`       - ${item.type === 'risk' ? 'Riesgo' : 'Oportunidad'} · ${item.title} · impacto ${moneyText(item.amount)} · ${item.data} → pestaña ${item.link.tab}${item.link.filter ? ` (${item.link.filter})` : ''}${item.moreNote ? ` · ${item.moreNote}` : ''}${extra}`)
+
+    if (item.code === 'caida-de-venta' || item.code === 'clientes-que-bajan') {
+      for (const row of item.rows.slice(0, 10)) {
+        lines.push(`           · ${row.customerName ?? row.customerId ?? '—'} ${moneyText(row.decline)}`)
+      }
+    }
   }
 
   lines.push('    4. Plan de acción')
@@ -397,7 +408,7 @@ async function main() {
   const args = process.argv.slice(2)
   const option = (name, fallback) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
   const cutoffs = option('cutoff', '2026-11-26,2026-11-30').split(',').map((value) => value.trim()).filter(Boolean)
-  const names = option('brands', 'BELDEN,UNV (UNIVIEW),STREAMAX - MERIVA,ZKTECO').split(',').map((value) => value.trim()).filter(Boolean)
+  const names = option('brands', 'BELDEN,UNV (UNIVIEW),STREAMAX - MERIVA,ZKTECO,AJAX,KIDDE').split(',').map((value) => value.trim()).filter(Boolean)
 
   if (cutoffs.some((value) => !/^\d{4}-\d{2}-\d{2}$/.test(value)) || names.length === 0) {
     console.error('Uso: node scripts/simulateBrandIntelligence.js [--cutoff=YYYY-MM-DD,YYYY-MM-DD] [--brands="A,B"] [--from-db]')

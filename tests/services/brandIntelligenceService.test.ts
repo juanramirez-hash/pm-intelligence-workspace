@@ -41,6 +41,8 @@ import {
   activeDistinctQuery,
   computeBrandIntelligence,
   customerRecoveryQuery,
+  decliningCustomersListQuery,
+  decliningCustomersTotalsQuery,
   fallingCustomersListQuery,
   fallingCustomersTotalsQuery,
   itemRevenueQuery,
@@ -67,6 +69,7 @@ import {
 
 const flat = (sql: string) => sql.replace(/\s+/g, ' ').trim()
 const WINDOW = { baseFrom: '2026-08', baseTo: '2026-08', inactiveFrom: '2026-09', inactiveTo: '2026-10' }
+const HEALTH = { current: { from: '2026-08', to: '2026-10' }, previous: { from: '2026-05', to: '2026-07' } }
 const COMPARISON = { currentFrom: '2026-11-01', currentTo: '2026-11-26', previousFrom: '2026-10-01', previousTo: '2026-10-27' }
 
 describe('MB-003 SQL: the manufacturer of the brand is excluded everywhere', () => {
@@ -87,6 +90,8 @@ describe('MB-003 SQL: the manufacturer of the brand is excluded everywhere', () 
       activeDistinctQuery('BELDEN', { current: { from: '2026-08', to: '2026-10' }, previous: { from: '2026-05', to: '2026-07' } }),
       fallingCustomersTotalsQuery('BELDEN', COMPARISON, 1000),
       fallingCustomersListQuery('BELDEN', COMPARISON, 1000, 5),
+      decliningCustomersTotalsQuery('BELDEN', HEALTH, -0.15, 1000),
+      decliningCustomersListQuery('BELDEN', HEALTH, -0.15, 1000, 5),
       customerRecoveryQuery('BELDEN', recoveryWindows('2026-10')),
       productRecoveryQuery('BELDEN', recoveryWindows('2026-10'), '2025-08', '2026-10'),
     ]
@@ -132,6 +137,22 @@ describe('MB-003 SQL: builders', () => {
     expect(totals.params).toEqual(['BELDEN', '2026-11-01', '2026-11-26', '2026-10-01', '2026-10-27', 1000])
     expect(flat(list.sql)).toContain('ORDER BY decline DESC, customer_id LIMIT $7')
     expect(flat(list.sql)).toContain('previous_revenue - revenue >= $6')
+  })
+
+  it('customers that fall: last 3 closed months against the 3 before, only a fall of more than 15 %, the impact is the sum of their falls', () => {
+    const totals = decliningCustomersTotalsQuery('BELDEN', HEALTH, -0.15, 1000)
+    const list = decliningCustomersListQuery('BELDEN', HEALTH, -0.15, 1000, 5)
+
+    expect(totals.params).toEqual(['BELDEN', '2026-08-01', '2026-10-31', '2026-05-01', '2026-07-31', -0.15, 1000])
+    expect(list.params).toEqual(['BELDEN', '2026-08-01', '2026-10-31', '2026-05-01', '2026-07-31', -0.15, 1000, 5])
+    expect(flat(totals.sql)).toContain('previous_revenue > 0 AND revenue < previous_revenue * (1 + $6::NUMERIC)')
+    expect(flat(totals.sql)).toContain('COALESCE(SUM(previous_revenue - revenue), 0) AS amount')
+    // The minimum is only for the list rows; the totals keep everything.
+    expect(flat(totals.sql)).toContain('COUNT(*) FILTER (WHERE previous_revenue - revenue < $7) AS below_minimum')
+    expect(flat(totals.sql)).not.toContain('WHERE previous_revenue - revenue >=')
+    expect(flat(list.sql)).toContain('WHERE previous_revenue - revenue >= $7 ORDER BY decline DESC, customer_id LIMIT $8')
+    // The part of the fall that is from customers with no purchase at all (overlap with "por recuperar").
+    expect(flat(totals.sql)).toContain('FILTER (WHERE revenue <= 0), 0) AS stopped_amount')
   })
 
   it('active customers and products: the windows of 3 months, with the definition of the brand page', () => {
@@ -198,6 +219,10 @@ function fakePool(overrides: { rows?: (sql: string) => Row[] | undefined } = {})
 
     if (sql.includes('below_minimum') && sql.includes('FROM (') && sql.includes('base_revenue')) {
       return { rows: [{ total: '12', base_revenue: '90000', below_minimum: '3' }] }
+    }
+
+    if (sql.includes('AS stopped_amount')) {
+      return { rows: [{ falling: '6', amount: '400000', below_minimum: '2', stopped_amount: '150000' }] }
     }
 
     if (sql.includes('COUNT(*) FILTER (WHERE revenue < previous_revenue) AS falling')) {
@@ -294,6 +319,38 @@ describe('MB-003 computeBrandIntelligence', () => {
     expect(open.lossWindow).toEqual({ baseFrom: '2026-08', baseTo: '2026-08', inactiveFrom: '2026-09', inactiveTo: '2026-10' })
   })
 
+  it('the customers that fall come with the NET variation of the brand in the same 3 months', async () => {
+    mocks.loadWindowMetrics.mockResolvedValue({
+      current: new Map([['BELDEN', { revenue: 1000, grossProfit: 250, quantity: 1, documents: 1, customers: 1, products: 1 }]]),
+      previous: new Map([['BELDEN', { revenue: 1000, grossProfit: 250, quantity: 1, documents: 1, customers: 1, products: 1 }]]),
+    })
+    mocks.loadMonthlySeriesRows.mockResolvedValue([
+      { periodId: '2026-06', revenue: 1000, grossProfit: 0 }, { periodId: '2026-07', revenue: 1000, grossProfit: 0 }, { periodId: '2026-08', revenue: 1000, grossProfit: 0 },
+      { periodId: '2026-09', revenue: 1013, grossProfit: 0 }, { periodId: '2026-10', revenue: 1013, grossProfit: 0 }, { periodId: '2026-11', revenue: 1013, grossProfit: 0 },
+    ])
+
+    const result = await run('2026-11', '2026-11-30')
+    const falling = result.signals.find((item: { code: string }) => item.code === 'clientes-que-bajan')
+
+    expect(falling).toMatchObject({ amount: 400000, count: 6, netVariation: 0.013, stoppedAmount: 150000 })
+    expect(falling?.data).toContain('La venta neta de la marca en el mismo periodo es +1.3 %.')
+    expect(result.signals.map((item: { code: string }) => item.code)).not.toContain('caida-de-venta')
+  })
+
+  it('when the sales of the period fall (red band) the falling customers are NOT a second signal', async () => {
+    mocks.loadWindowMetrics.mockResolvedValue({
+      current: new Map([['BELDEN', { revenue: 700, grossProfit: 100, quantity: 1, documents: 1, customers: 1, products: 1 }]]),
+      previous: new Map([['BELDEN', { revenue: 1000, grossProfit: 250, quantity: 1, documents: 1, customers: 1, products: 1 }]]),
+    })
+
+    const result = await run('2026-11', '2026-11-30')
+    const codes = result.signals.map((item: { code: string }) => item.code)
+
+    expect(codes).toContain('caida-de-venta')
+    expect(codes).not.toContain('clientes-que-bajan')
+    expect(result.plan.filter((item: { code: string }) => ['caida-de-venta', 'clientes-que-bajan'].includes(item.code))).toHaveLength(1)
+  })
+
   it('an open month: the close of MB-002, the gap and the outlook by scenarios', async () => {
     mocks.computeForecast.mockResolvedValue({
       byBrand: new Map([['BELDEN', {
@@ -310,7 +367,7 @@ describe('MB-003 computeBrandIntelligence', () => {
 
     const result = await run('2026-11', '2026-11-26')
 
-    expect(result.month).toMatchObject({ state: 'open', close: 950, gap: 50, outlook: 'possible' })
+    expect(result.month).toMatchObject({ state: 'open', close: 950, gap: 50, outlook: 'posible' })
     expect(result.signals.map((item: { code: string }) => item.code)).toContain('brecha-del-mes')
   })
 

@@ -14,6 +14,8 @@ import {
 import {
   activeDistinctQuery,
   customerRecoveryQuery,
+  decliningCustomersListQuery,
+  decliningCustomersTotalsQuery,
   fallingCustomersListQuery,
   fallingCustomersTotalsQuery,
   itemRevenueQuery,
@@ -60,10 +62,10 @@ describe('MB-003 EXPLAIN script', () => {
   it('is read only and one block per query, each inside its own savepoint', () => {
     expect(script.startsWith('\\set ON_ERROR_STOP off\nBEGIN READ ONLY;')).toBe(true)
     expect(script.trimEnd().endsWith('ROLLBACK;')).toBe(true)
-    expect(prepared.size).toBe(11)
-    expect(executes).toHaveLength(11)
+    expect(prepared.size).toBe(13)
+    expect(executes).toHaveLength(13)
 
-    for (let block = 1; block <= 11; block += 1) {
+    for (let block = 1; block <= 13; block += 1) {
       const start = lines.indexOf(`SAVEPOINT s${block};`)
 
       expect(start, `block ${block}`).toBeGreaterThan(-1)
@@ -98,7 +100,9 @@ describe('MB-003 EXPLAIN script', () => {
       lostProductsTotalsQuery('BELDEN', loss, minimum),
       lostProductsListQuery('BELDEN', loss, minimum, limit),
       fallingCustomersTotalsQuery('BELDEN', window.comparison!, minimum),
-      fallingCustomersListQuery('BELDEN', window.comparison!, minimum, limit),
+      fallingCustomersListQuery('BELDEN', window.comparison!, minimum, BRAND_INTELLIGENCE_RULES.decline.explainRows),
+      decliningCustomersTotalsQuery('BELDEN', healthWindows(last), BRAND_INTELLIGENCE_RULES.decline.customerFallBelow, minimum),
+      decliningCustomersListQuery('BELDEN', healthWindows(last), BRAND_INTELLIGENCE_RULES.decline.customerFallBelow, minimum, limit),
       itemRevenueQuery(['x'], resolveSalesWindow('2026-11-26')!),
       customerRecoveryQuery('BELDEN', recovery),
       productRecoveryQuery('BELDEN', recovery, recovery.base[0]!, last),
@@ -115,7 +119,9 @@ describe('MB-003 EXPLAIN script', () => {
     expect(executes[1]).toContain("q2(ARRAY['BELDEN']::TEXT[], '2026-08', '2026-08', '2026-09', '2026-10', 1000)")
     expect(executes[2]).toContain("'2026-10', 1000, 5)")
     expect(executes[5]).toContain("q6('BELDEN', '2026-11-01', '2026-11-26', '2026-10-01', '2026-10-27', 1000)")
-    expect(executes[7]).toContain("q8('2026-08-27', '2026-11-26', :'item_keys'::TEXT[])")
+    expect(executes[6]).toContain("'2026-10-27', 1000, 10)")
+    expect(executes[7]).toContain("q8('BELDEN', '2026-08-01', '2026-10-31', '2026-05-01', '2026-07-31', -0.15, 1000)")
+    expect(executes[9]).toContain("q10('2026-08-27', '2026-11-26', :'item_keys'::TEXT[])")
   })
 
   it('a query without parameters would be executed without parentheses', () => {

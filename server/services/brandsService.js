@@ -512,8 +512,17 @@ export const CUSTOMER_PER_CUSTOMER = `
 const CUSTOMER_FILTERS = Object.freeze({
   activos: { where: 'current_rows > 0', order: 'revenue DESC, customer_id' },
   suben: { where: 'revenue - previous_revenue > 0', order: '(revenue - previous_revenue) DESC, customer_id' },
-  bajan: { where: 'revenue - previous_revenue < 0', order: '(revenue - previous_revenue) ASC, customer_id' },
+  // MB-003: the manufacturer of the brand (brand_manufacturer_customers) is not a
+  // customer that falls: same as the "Clientes que bajan" of Inteligencia.
+  bajan: { where: 'revenue - previous_revenue < 0 AND NOT is_manufacturer', order: '(revenue - previous_revenue) ASC, customer_id' },
 })
+
+// per_customer plus whether the customer is the manufacturer of the brand ($1).
+const CUSTOMER_FLAGGED = `
+  SELECT pc.*,
+         pc.customer_id IN (
+           SELECT x.customer_id FROM brand_manufacturer_customers x WHERE x.brand_key = $1) AS is_manufacturer
+    FROM per_customer pc`
 
 export function customerRowsQuery(brandKey, comparison, filter, limit, offset) {
   const selected = CUSTOMER_FILTERS[filter]
@@ -524,12 +533,13 @@ export function customerRowsQuery(brandKey, comparison, filter, limit, offset) {
 
   return {
     sql: `WITH per_customer AS (${CUSTOMER_PER_CUSTOMER}),
+               flagged AS (${CUSTOMER_FLAGGED}),
                counted AS (
                  SELECT pc.*,
                         COUNT(*) FILTER (WHERE current_rows > 0) OVER () AS active_total,
                         COUNT(*) FILTER (WHERE revenue - previous_revenue > 0) OVER () AS rising_total,
-                        COUNT(*) FILTER (WHERE revenue - previous_revenue < 0) OVER () AS falling_total
-                   FROM per_customer pc)
+                        COUNT(*) FILTER (WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer) OVER () AS falling_total
+                   FROM flagged pc)
           SELECT * FROM counted
            WHERE ${selected.where}
            ORDER BY ${selected.order}
@@ -549,11 +559,12 @@ export function customerRowsQuery(brandKey, comparison, filter, limit, offset) {
 /** Counts of every filter, also when the selected filter has no rows. */
 export function customerCountsQuery(brandKey, comparison) {
   return {
-    sql: `WITH per_customer AS (${CUSTOMER_PER_CUSTOMER})
+    sql: `WITH per_customer AS (${CUSTOMER_PER_CUSTOMER}),
+               flagged AS (${CUSTOMER_FLAGGED})
           SELECT COUNT(*) FILTER (WHERE current_rows > 0) AS active,
                  COUNT(*) FILTER (WHERE revenue - previous_revenue > 0) AS rising,
-                 COUNT(*) FILTER (WHERE revenue - previous_revenue < 0) AS falling
-            FROM per_customer`,
+                 COUNT(*) FILTER (WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer) AS falling
+            FROM flagged`,
     params: [
       brandKey,
       comparison.currentFrom,

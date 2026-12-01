@@ -10,7 +10,11 @@ import { REQUIRED_SCHEMA, buildMissingSchemaSql } from '../../server/db/schemaCh
 
 import { LOST_CUSTOMERS_SQL } from '../../server/services/myDayService.js'
 
-import { lostProductsQuery } from '../../server/services/brandsService.js'
+import {
+  customerCountsQuery,
+  customerRowsQuery,
+  lostProductsQuery,
+} from '../../server/services/brandsService.js'
 
 const migration = readFileSync('server/migrations/044_brand_manufacturer_customers.sql', 'utf8')
 const rollback = readFileSync('server/migrations/rollback/044_brand_manufacturer_customers.rollback.sql', 'utf8')
@@ -58,6 +62,20 @@ describe('MB-003 the manufacturer is not a customer to recover anywhere', () => 
     const { sql } = lostProductsQuery('BELDEN', { baseFrom: '2026-09', baseTo: '2026-09', inactiveFrom: '2026-10', inactiveTo: '2026-11' }, 50, 0)
 
     expect(flat(sql)).toContain('FROM brand_manufacturer_customers x WHERE x.brand_key = $1 AND x.customer_id = f.customer_id')
+  })
+
+  it('the "bajan" filter of the Clientes tab skips it too (same as Inteligencia); the other filters keep it', () => {
+    const comparison = { currentFrom: '2026-11-01', currentTo: '2026-11-26', previousFrom: '2026-10-01', previousTo: '2026-10-27' }
+    const bajan = flat(customerRowsQuery('BELDEN', comparison, 'bajan', 50, 0).sql)
+    const activos = flat(customerRowsQuery('BELDEN', comparison, 'activos', 50, 0).sql)
+
+    expect(bajan).toContain('pc.customer_id IN ( SELECT x.customer_id FROM brand_manufacturer_customers x WHERE x.brand_key = $1) AS is_manufacturer')
+    expect(bajan).toContain('WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer ORDER BY')
+    // The total of "bajan" does not count it either.
+    expect(bajan).toContain('COUNT(*) FILTER (WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer) OVER () AS falling_total')
+    expect(flat(customerCountsQuery('BELDEN', comparison).sql)).toContain('COUNT(*) FILTER (WHERE revenue - previous_revenue < 0 AND NOT is_manufacturer) AS falling')
+    expect(activos).toContain('WHERE current_rows > 0 ORDER BY')
+    expect(activos).not.toContain('AND NOT is_manufacturer ORDER BY')
   })
 
   it('the legacy metrics endpoint agrees with them', () => {
