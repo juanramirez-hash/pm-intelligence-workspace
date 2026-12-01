@@ -263,6 +263,43 @@ export function quotaPace(revenue, targetRevenue, workingDays, periodStatus) {
   }
 }
 
+/**
+ * MB-002: quota progress with the single close of the month (forecastRules.js)
+ * instead of the pace of the total sales.
+ * - attainment: real sales / quota.
+ * - projectedRevenue / projectedAttainment: the close and the close / quota.
+ * - gap: quota - close (0 when the quota is reached).
+ * - dailyGap: daily sales still needed = (quota - real sales - weighted
+ *   pipeline) / business days remaining.
+ * forecast: the brand (or portfolio) result of computeClose.
+ */
+export function closePace(revenue, targetRevenue, forecast) {
+  const hasTarget = targetRevenue !== null && targetRevenue !== undefined
+
+  return {
+    attainment: hasTarget && targetRevenue > 0 ? revenue / targetRevenue : null,
+    gap: hasTarget ? forecast.gap : null,
+    projectedRevenue: forecast.close,
+    projectedAttainment: hasTarget ? forecast.attainment : null,
+    dailyGap: hasTarget ? forecast.neededDaily : null,
+  }
+}
+
+/** What a row shows of the close: its composition and its scenarios. */
+function forecastSummary(forecast) {
+  return {
+    transactional: forecast.transactional,
+    project: forecast.project,
+    dailyPace: forecast.dailyPace,
+    paceRemaining: forecast.paceRemaining,
+    pipelineRaw: forecast.pipelineRaw,
+    pipelineWeighted: forecast.pipelineWeighted,
+    close: forecast.close,
+    scenarios: forecast.scenarios,
+    spread: forecast.spread,
+  }
+}
+
 /** Revenue share inside the user's brands (0 when they sold nothing). */
 export function participation(revenue, portfolioRevenue) {
   return portfolioRevenue === 0 ? 0 : revenue / portfolioRevenue
@@ -292,6 +329,8 @@ function toTarget(target) {
  * @param {Map<string, object>} input.targets target by brand key
  * @param {Set<string>} input.activeBeforePrevious brand keys
  * @param {Map<string, number>} input.lostCustomers count by brand key
+ * @param {Map<string, object>} [input.forecasts] MB-002: the close of each brand
+ *   (forecastService); without it the old pace of the total sales is used.
  */
 export function buildMyDayBrands({
   window,
@@ -301,6 +340,7 @@ export function buildMyDayBrands({
   targets,
   activeBeforePrevious,
   lostCustomers,
+  forecasts = null,
   rules = MY_DAY_RULES,
 }) {
   const portfolioRevenue = brands.reduce(
@@ -312,6 +352,7 @@ export function buildMyDayBrands({
     .map(({ brandKey, brandLabel }) => {
       const now = current.get(brandKey) ?? emptyMetrics()
       const before = previous.get(brandKey) ?? emptyMetrics()
+      const forecast = forecasts?.get(brandKey) ?? null
       const target = toTarget(targets.get(brandKey))
       const lifecycle = lifecycleStatus(now, before, activeBeforePrevious.has(brandKey))
       const trend = trendStatus(now.revenue, before.revenue, rules.stableVariationThreshold)
@@ -331,7 +372,10 @@ export function buildMyDayBrands({
 
         revenue: now.revenue,
         target,
-        ...quotaPace(now.revenue, target?.revenue ?? null, window.workingDays, window.periodStatus),
+        ...(forecast
+          ? closePace(now.revenue, target?.revenue ?? null, forecast)
+          : quotaPace(now.revenue, target?.revenue ?? null, window.workingDays, window.periodStatus)),
+        forecast: forecast ? forecastSummary(forecast) : null,
 
         previousRevenue: before.revenue,
         revenueVariation: now.revenue - before.revenue,
@@ -381,7 +425,12 @@ export function buildMyDayBrands({
  * (revenueWithTarget, projectedRevenueWithTarget, brandsWithTarget). Each
  * brand keeps its own rule: a brand without target has attainment null.
  */
-export function buildMyDayPortfolio(brands, window) {
+/**
+ * MB-002: forecast = the portfolio result of forecastService (the close of the
+ * portfolio is the sum of its brands plus the pipeline of projects without a
+ * brand in the "Todas" view). Without it the old pace is used.
+ */
+export function buildMyDayPortfolio(brands, window, forecast = null) {
   const sum = (items, pick) => items.reduce((total, item) => total + pick(item), 0)
   const withTarget = brands.filter((brand) => brand.target?.revenue !== null && brand.target?.revenue !== undefined)
   const revenue = sum(brands, (brand) => brand.revenue)
@@ -391,7 +440,9 @@ export function buildMyDayPortfolio(brands, window) {
     ? sum(withTarget, (brand) => brand.target.revenue)
     : null
   const revenueWithTarget = sum(withTarget, (brand) => brand.revenue)
-  const pace = quotaPace(revenue, target, window.workingDays, window.periodStatus)
+  const pace = forecast
+    ? closePace(revenue, target, forecast)
+    : quotaPace(revenue, target, window.workingDays, window.periodStatus)
 
   return {
     brands: brands.length,
@@ -400,7 +451,12 @@ export function buildMyDayPortfolio(brands, window) {
     revenueWithTarget,
     target,
     ...pace,
-    projectedRevenueWithTarget: quotaPace(revenueWithTarget, null, window.workingDays, window.periodStatus).projectedRevenue,
+    projectedRevenueWithTarget: forecast
+      ? (withTarget.some((brand) => brand.projectedRevenue === null)
+        ? null
+        : sum(withTarget, (brand) => brand.projectedRevenue))
+      : quotaPace(revenueWithTarget, null, window.workingDays, window.periodStatus).projectedRevenue,
+    forecast: forecast ? forecastSummary(forecast) : null,
     previousRevenue,
     revenueVariation: revenue - previousRevenue,
     revenueVariationPercentage: variationPercentage(revenue, previousRevenue),

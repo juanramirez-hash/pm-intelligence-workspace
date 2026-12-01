@@ -314,6 +314,11 @@ app.use(
   createApiRateLimit(),
 )
 
+app.use(
+  '/api/forecast',
+  createApiRateLimit(),
+)
+
 registerBusinessRoutes(app, pool)
 
 app.use(

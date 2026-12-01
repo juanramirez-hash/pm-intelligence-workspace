@@ -41,6 +41,16 @@ vi.mock('../../server/services/myDayAvailabilityService.js', async (importOrigin
   ...availability,
 }))
 
+// MB-002: the close of the month is mocked as "not available" (no forecast): the
+// rows keep the pace of the total sales these tests were written for. The close
+// itself is tested in forecastService.test.ts and forecastRoutes.test.ts.
+const forecastMock = vi.hoisted(() => ({ computeForecast: vi.fn() }))
+
+vi.mock('../../server/services/forecastService.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...forecastMock,
+}))
+
 const calendarMock = vi.hoisted(() => ({ loadBusinessCalendar: vi.fn() }))
 
 vi.mock('../../server/services/businessCalendar.js', async (importOriginal) => ({
@@ -109,6 +119,7 @@ const body = (res: ReturnType<typeof buildResponse>) =>
 beforeEach(() => {
   vi.clearAllMocks()
   calendarMock.loadBusinessCalendar.mockResolvedValue(EMPTY_CALENDAR)
+  forecastMock.computeForecast.mockResolvedValue({ byBrand: new Map(), portfolio: null })
   mocks.loadDataCutoff.mockResolvedValue('2026-11-20')
   mocks.loadActiveBrandKeys.mockResolvedValue(['HIKVISION', 'UNV'])
   mocks.loadBrandLabels.mockResolvedValue(new Map([['UNV', 'UNV']]))

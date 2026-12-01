@@ -560,6 +560,24 @@ Los contadores de límite viven en memoria: se reinician con el backend y supone
 - Simulación de solo lectura antes de aplicar la migración: `node server/scripts/simulateBusinessCalendar.js --cutoff=2026-11-26` (con el calendario dentro del script; `--no-db` solo días y cortes; `--from-db` después de migrar para comparar).
 - Cancelada la fase B (cliente): Panorama ejecutivo se retira en EX-001; Pronóstico e Inteligencia usarán el calendario del servidor al reescribirse (MB-002 y MB-003). No se tocaron `dateAnalytics.ts`, `forecastCalendar.ts` ni los motores del cliente. La prueba de paridad Mi día ↔ tabla del Panorama ejecutivo (`tests/server/myDayParity.test.ts`) compara con calendario vacío (lunes a viernes); con calendario, Mi día difiere de esa tabla por diseño.
 
+## Pronóstico — MB-002 (entrega 2A, servidor)
+
+| Entrega | Alcance | Estado |
+|---|---|---|
+| MB-002 · 2A | Regla única de cierre del mes en el servidor, conciliación por marca, `GET /api/forecast`, `GET /api/brands/:brand/forecast` y Mi día con el cierre nuevo | Implementada · pendiente de correr la simulación y los tiempos en producción |
+| MB-002 · 2B | Pantallas (`/forecast` y pestaña Pronóstico de la ficha) y exportación | Pendiente de confirmación de la 2A |
+
+- Regla: cierre = venta real del mes (transaccional + proyectos facturados) + ritmo diario transaccional × días hábiles restantes (`businessCalendar.js`) + pipeline maduro ponderado. Mes cerrado o sin días restantes: cierre = venta real. Sin días transcurridos no hay ritmo: el cierre es faltante (null).
+- La facturación de proyectos ya está dentro de `sales_facts`: se etiqueta con la regla de conciliación (documentos de proyecto activos, un solo documento activo por número; los conflictos quedan como transaccional) por marca de cada línea vendida. Prueba de paridad contra la conciliación del cliente (`projectSplitParity.test.ts`).
+- Pipeline: proyectos 05–06 con fecha estimada de facturación en el mes, Monto por cerrar × tipo de cambio del mes, menos lo facturado del proyecto (documentos conciliados) con fecha posterior a la última carga de proyectos (mínimo 0), × probabilidad fija por etapa (06 = 80 %, 05 = 60 %, `FORECAST_RULES.stageProbabilities`). Sin tipo de cambio o moneda no se suma y se avisa. 03–04: oportunidad fuera del cierre, con monto y `closing_probability`.
+- Escenarios: spread de confianza (5/10/15 %) y volatilidad, acotado a 5–20 %, solo sobre lo no realizado (ritmo restante + pipeline ponderado); la venta real no se escala.
+- Brecha = cuota − cierre (0 si se alcanza); venta diaria necesaria = (cuota − venta real − pipeline ponderado) ÷ días hábiles restantes. Utilidad bruta proyectada = real + ritmo transaccional, solo con acceso a costos (null + `costHidden`); el pipeline no estima utilidad.
+- Línea de calidad: carga de proyectos de más de 7 días, proyectos 05–06 sin tipo de cambio o moneda, y facturas de proyecto sin conciliar o en conflicto (solo aviso).
+- "Agotados con demanda" por marca: definición de Mi día (DE LINEA, En Mano 0) con venta neta > 0 en los últimos 3 meses.
+- Mi día, el encabezado de la ficha y el directorio usan el cierre nuevo: `projectedRevenue` y `projectedAttainment` son el cierre y su cumplimiento, `gap` = cuota − cierre, `dailyGap` = venta diaria necesaria, y cada fila trae `forecast` con la composición y los escenarios. Las etiquetas ("Cierre del mes") se cambian en la 2B.
+- Scripts de solo lectura: `server/scripts/simulateForecast.js` (por marca y cartera: Mi día hoy, Pronóstico viejo aproximado y cierre nuevo con su composición, y verificación del desglose contra la conciliación existente) y `server/scripts/explainForecastQueries.js` (EXPLAIN ANALYZE de las consultas nuevas).
+- Sin migraciones. Pendiente MB-002B: borrar el Pronóstico viejo (`src/features/forecast-workspace/` y sus motores del cliente).
+
 ## Pendientes de seguridad
 
 - S8 — Separar usuarios de PostgreSQL: la app usa pm_intelligence, dueño de casi todos los objetos (excepto app_users, app_roles y app_user_brand_assignments, que son de postgres). Crear un usuario de aplicación con solo SELECT/INSERT/UPDATE/DELETE/EXECUTE y dejar la propiedad y las migraciones a otro usuario.

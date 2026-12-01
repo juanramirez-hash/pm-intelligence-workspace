@@ -33,6 +33,10 @@ import {
 } from '../services/businessCalendar.js'
 
 import {
+  computeForecast,
+} from '../services/forecastService.js'
+
+import {
   MY_DAY_RULES,
   buildMyDayBrands,
   buildMyDayPortfolio,
@@ -353,7 +357,7 @@ export function createMyDayRouter(pool) {
         MY_DAY_RULES.lostCustomers.basePeriods,
       )
 
-      const [labels, metrics, targets, activeBeforePrevious, lostCustomers] =
+      const [labels, metrics, targets, activeBeforePrevious, lostCustomers, forecast] =
         await Promise.all([
           loadBrandLabels(pool, brandKeys),
           loadWindowMetrics(pool, brandKeys, window.comparison),
@@ -362,6 +366,17 @@ export function createMyDayRouter(pool) {
           lossWindow
             ? countLostCustomers(pool, brandKeys, lossWindow)
             : new Map(),
+          // MB-002: the single close of the month (forecastService).
+          computeForecast({
+            pool,
+            period,
+            dataCutoff,
+            calendar,
+            brandKeys,
+            includeUnattributed: source.mode === 'all-brands',
+            allBrands: source.mode === 'all-brands',
+            costScope: resolveCostScope(req.authUser),
+          }),
         ])
 
       const brands = buildMyDayBrands({
@@ -372,6 +387,7 @@ export function createMyDayRouter(pool) {
         targets,
         activeBeforePrevious,
         lostCustomers,
+        forecasts: forecast.byBrand,
       })
 
       return res.json({
@@ -389,7 +405,7 @@ export function createMyDayRouter(pool) {
         comparison: window.comparison,
         lostCustomersWindow: lossWindow,
         rules: MY_DAY_RULES,
-        portfolio: buildMyDayPortfolio(brands, window),
+        portfolio: buildMyDayPortfolio(brands, window, forecast.portfolio),
         brands,
       })
     } catch (error) {

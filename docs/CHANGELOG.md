@@ -1,3 +1,11 @@
+# 0.57.0-MB-002A
+
+- Adds the single month close rule on the server (`forecastRules.js`, `forecastService.js`): real sales (transactional + billed projects) + transactional daily pace x remaining business days + mature pipeline (projects 05-06 billing in the month) weighted by a fixed stage probability (06 = 80 %, 05 = 60 %, explicit constants; the file closing_probability is informative only). A closed month, or one with no business days remaining, closes at the real sales.
+- Project sales are split by brand on the server with the reconciliation rules (parity test against the client reconciliation); the project invoices are already inside `sales_facts`. The pipeline of a project is its pending Monto por cerrar in MXN minus what it billed after the last projects import (minimum 0). Without exchange rate or currency it is not added and the quality line says so; opportunity 03-04 stays outside the close.
+- Scenarios use the confidence + volatility spread (5-20 %) only on what has not happened yet. Gap = quota - close; daily sales needed = (quota - real sales - weighted pipeline) / remaining business days. Gross profit projection only with cost access (null + `costHidden`).
+- New `GET /api/forecast?view=mine|all&period=` (portfolio close, brands, projects, quality line; `view=all` only for scope `all`) and `GET /api/brands/:brand/forecast`. Mi día, the brand header and the directory show the same close (`projectedRevenue`, `projectedAttainment`, `gap`, `dailyGap` and a `forecast` object with the composition). "Agotados con demanda" per brand reuses the Mi día definition.
+- `server/scripts/simulateForecast.js` (read-only comparison today / old Pronóstico approximated / new close) and `server/scripts/explainForecastQueries.js`. No migrations; screens and export come in 2B; the old Pronóstico is not touched (MB-002B).
+
 # 0.57.0-CAL-001A
 
 - Adds the business calendar: business days = Monday to Friday minus official holidays and company days (`business_calendar`, migration 043, with 35 initial dates for 2024-2026, rollback and `REQUIRED_SCHEMA`; no `data_cache_version` bump). Sales of non-working days are still summed; only the day count changes.

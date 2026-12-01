@@ -66,6 +66,10 @@ import {
 } from '../services/businessCalendar.js'
 
 import {
+  computeForecast,
+} from '../services/forecastService.js'
+
+import {
   MY_DAY_RULES,
   buildMyDayBrands,
   resolvePeriodWindow,
@@ -218,7 +222,7 @@ const BRAND_COST_FIELDS = [
 ]
 
 /** One MD-001 brand row for each brand, without the portfolio-only share. */
-function buildBrandRows({ window, brands, metrics, targets, activeBeforePrevious, lostCustomers }) {
+function buildBrandRows({ window, brands, metrics, targets, activeBeforePrevious, lostCustomers, forecasts = null }) {
   return buildMyDayBrands({
     window,
     brands,
@@ -227,6 +231,7 @@ function buildBrandRows({ window, brands, metrics, targets, activeBeforePrevious
     targets,
     activeBeforePrevious,
     lostCustomers,
+    forecasts,
   }).map(({ participation: _participation, ...row }) => row)
 }
 
@@ -298,7 +303,8 @@ export function createBrandsRouter(pool) {
         MY_DAY_RULES.lostCustomers.inactivePeriods,
         MY_DAY_RULES.lostCustomers.basePeriods,
       )
-      const [labels, metrics, targets, activeBeforePrevious, lostCustomers, salesDates] =
+      const costScope = resolveCostScope(req.authUser)
+      const [labels, metrics, targets, activeBeforePrevious, lostCustomers, salesDates, forecast] =
         await Promise.all([
           loadBrandLabels(pool, brandKeys),
           loadWindowMetrics(pool, brandKeys, window.comparison),
@@ -306,8 +312,18 @@ export function createBrandsRouter(pool) {
           loadActiveBeforePrevious(pool, brandKeys, window.previousPeriod),
           lossWindow ? countLostCustomers(pool, brandKeys, lossWindow) : new Map(),
           loadBrandSalesDates(pool, brandKeys),
+          // MB-002: the single close of the month.
+          computeForecast({
+            pool,
+            period,
+            dataCutoff,
+            calendar,
+            brandKeys,
+            includeUnattributed: source.mode === 'all-brands',
+            allBrands: source.mode === 'all-brands',
+            costScope,
+          }),
         ])
-      const costScope = resolveCostScope(req.authUser)
       const all = buildBrandRows({
         window,
         brands: labelBrands(brandKeys, labels, req.authUser.brandIds),
@@ -315,6 +331,7 @@ export function createBrandsRouter(pool) {
         targets,
         activeBeforePrevious,
         lostCustomers,
+        forecasts: forecast.byBrand,
       }).map((row) => ({
         ...withoutCost(row, BRAND_COST_FIELDS, costVisibleForBrand(costScope, row.brandKey)),
         hasSalesInPeriod: hasSalesIn(metrics.current.get(row.brandKey)),
@@ -390,7 +407,7 @@ export function createBrandsRouter(pool) {
         MY_DAY_RULES.lostCustomers.inactivePeriods,
         MY_DAY_RULES.lostCustomers.basePeriods,
       )
-      const [metrics, targets, activeBeforePrevious, lostCustomers, team, actions] =
+      const [metrics, targets, activeBeforePrevious, lostCustomers, team, actions, forecast] =
         await Promise.all([
           loadWindowMetrics(pool, [brandKey], window.comparison),
           loadTargets(pool, [brandKey], context.period),
@@ -403,6 +420,15 @@ export function createBrandsRouter(pool) {
             { brandKey, statuses: OPEN_ACTION_STATUSES },
             { limit: HEADER_ACTIONS },
           ),
+          // MB-002: the single close of the month, the same as Mi día.
+          computeForecast({
+            pool,
+            period: context.period,
+            dataCutoff: context.dataCutoff,
+            calendar: context.calendar,
+            brandKeys: [brandKey],
+            costScope: resolveCostScope(req.authUser),
+          }),
         ])
       const [row] = buildBrandRows({
         window,
@@ -411,6 +437,7 @@ export function createBrandsRouter(pool) {
         targets,
         activeBeforePrevious,
         lostCustomers,
+        forecasts: forecast.byBrand,
       })
       const current = metrics.current.get(brandKey)
 
@@ -447,6 +474,44 @@ export function createBrandsRouter(pool) {
       })
     } catch (error) {
       return handleRouteError(res, error, 'No se pudo consultar la marca')
+    }
+  })
+
+  // Forecast (MB-002) -----------------------------------------------------------
+  // The month close of one brand: composition, scenarios, attainment, gap, the
+  // projects that enter it and the quality line (blocks a, c and d of /forecast).
+  router.get('/:brand/forecast', async (req, res) => {
+    try {
+      const context = await loadContext(pool, req)
+      const base = baseOf(context)
+
+      if (!context.period) {
+        return res.json({ ...base, reason: 'no-sales-data', forecast: null })
+      }
+
+      const result = await computeForecast({
+        pool,
+        period: context.period,
+        dataCutoff: context.dataCutoff,
+        calendar: context.calendar,
+        brandKeys: [context.brandKey],
+        costScope: resolveCostScope(req.authUser),
+      })
+
+      return res.json({
+        ...base,
+        periodStatus: result.periodStatus,
+        workingDays: result.workingDays,
+        calendarMissingYears: result.calendarMissingYears,
+        methodology: result.methodology,
+        forecast: result.byBrand.get(context.brandKey) ?? null,
+        projects: result.projects,
+        outOfStock: result.outOfStock,
+        quality: result.quality,
+        rules: result.rules,
+      })
+    } catch (error) {
+      return handleRouteError(res, error, 'No se pudo consultar el pronóstico de la marca')
     }
   })
 

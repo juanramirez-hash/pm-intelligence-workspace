@@ -8,6 +8,7 @@ import { createActionsRouter } from './routes/actions.js'
 import { createMetricsRouter } from './routes/metrics.js'
 import { createBrandPortfolioRouter } from './routes/brandPortfolio.js'
 import { createBusinessCalendarRouter } from './routes/businessCalendar.js'
+import { createForecastRouter } from './routes/forecast.js'
 import { createBrandsRouter } from './routes/brands.js'
 import { createMyDayRouter } from './routes/myDay.js'
 import { createDataStatusRouter } from './routes/dataStatus.js'
@@ -105,6 +106,14 @@ export function registerBusinessRoutes(app, pool) {
     requireAuth,
     authenticatedUser,
     createBrandPortfolioRouter(pool),
+  )
+
+  // MB-002: the month close (Pronóstico). Rate limited in index.js.
+  app.use(
+    '/api/forecast',
+    requireAuth,
+    authenticatedUser,
+    createForecastRouter(pool),
   )
 
   // CAL-001: calendar of non-working days. Any signed-in user can read it
