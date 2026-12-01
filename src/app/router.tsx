@@ -132,17 +132,19 @@ const loadBrandForecastTab = async () => {
   }
 }
 
-// MB-001: Inteligencia keeps the browser calculation (Decision Core), so its
-// route stays inside DataHydrationGate.
+// MB-003: Inteligencia is served by /api/brands/:brand/intelligence, so it is
+// outside DataHydrationGate like the other tabs. The old browser calculation
+// (features/brand-intelligence, core/decision/brands) has no route any more; its
+// code stays until MB-003C.
 const loadBrandIntelligenceTab = async () => {
   const module =
     await import(
-      '../features/brands/pages/BrandIntelligenceRoute'
+      '../features/brands/pages/BrandPages'
     )
 
   return {
     Component:
-      module.BrandIntelligenceRoute,
+      module.BrandIntelligencePage,
   }
 }
 
@@ -319,22 +321,6 @@ const workspaceRoutes: RouteObject[] =
                 'executive/attention/:domain',
               lazy:
                 loadExecutiveAttentionQueue,
-            },
-          ],
-        },
-
-        {
-          element: (
-            <WorkspaceRouteGuard
-              workspaceId="brands"
-            />
-          ),
-          children: [
-            {
-              path:
-                'brands/:brandId/inteligencia',
-              lazy:
-                loadBrandIntelligenceTab,
             },
           ],
         },
@@ -551,6 +537,12 @@ const brandsRoute: RouteObject = {
           path: 'pronostico',
           lazy:
             loadBrandForecastTab,
+        },
+        {
+          // MB-003: the intelligence of the brand.
+          path: 'inteligencia',
+          lazy:
+            loadBrandIntelligenceTab,
         },
       ],
     },

@@ -32,7 +32,7 @@ describe('MB-001 brand routes', () => {
     }
   })
 
-  it.each(['ventas', 'clientes', 'productos'])('opens the %s tab under the brand layout, outside the gate', (tab) => {
+  it.each(['ventas', 'clientes', 'productos', 'pronostico', 'inteligencia'])('opens the %s tab under the brand layout, outside the gate', (tab) => {
     const matched = paths(`/brands/UNV%20(UNIVIEW)/${tab}`)
 
     expect(matched).toContain('brands/:brandId')
@@ -45,8 +45,11 @@ describe('MB-001 brand routes', () => {
     expect(gated).toBe(false)
   })
 
-  it('opens Inteligencia as its own route (inside the gate, see dataHydrationGate.test)', () => {
-    expect(leaf('/brands/UNV%20(UNIVIEW)/inteligencia')?.path).toBe('brands/:brandId/inteligencia')
+  // MB-003: Inteligencia is served by the server like the other tabs, so the whole
+  // brand page is outside the gate.
+  it('opens Inteligencia as a tab of the brand layout (MB-003), not as a route of its own inside the gate', () => {
+    expect(leaf('/brands/UNV%20(UNIVIEW)/inteligencia')?.path).toBe('inteligencia')
+    expect(paths('/brands/UNV%20(UNIVIEW)/inteligencia')).toContain('brands/:brandId')
   })
 
   it('/brands is the directory and /sales redirects to it', () => {

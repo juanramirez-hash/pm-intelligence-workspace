@@ -6,6 +6,10 @@ import {
   useState,
 } from 'react'
 
+import {
+  useSearchParams,
+} from 'react-router-dom'
+
 import type {
   BrandCustomerFilter,
   BrandCustomerRow,
@@ -22,8 +26,11 @@ import {
 
 import {
   COST_HIDDEN_NOTE,
+  CUSTOMER_FILTER_IDS,
+  PRODUCT_FILTER_IDS,
   brandReasonMessage,
   describeDates,
+  readFilterParam,
   variationText,
 } from '../format/brandsFormat'
 
@@ -183,7 +190,11 @@ export function CustomersTable({
 
 export function BrandCustomersTab() {
   const { routeBrand, period, header } = useBrandContext()
-  const [filter, setFilter] = useState<BrandCustomerFilter>('activos')
+  // MB-003: Inteligencia links here with ?filter=por-recuperar.
+  const [searchParams] = useSearchParams()
+  const [filter, setFilter] = useState<BrandCustomerFilter>(
+    readFilterParam(searchParams.get('filter'), CUSTOMER_FILTER_IDS, 'activos'),
+  )
   const [offset, setOffset] = useState(0)
   const block = useMyDayBlock<BrandCustomersResponse>(
     `${routeBrand}|${period ?? ''}|customers|${filter}|${offset}`,
@@ -348,7 +359,10 @@ export function ProductsTable({
 
 export function BrandProductsTab() {
   const { routeBrand, period, header } = useBrandContext()
-  const [filter, setFilter] = useState<BrandProductFilter>('vendidos')
+  const [searchParams] = useSearchParams()
+  const [filter, setFilter] = useState<BrandProductFilter>(
+    readFilterParam(searchParams.get('filter'), PRODUCT_FILTER_IDS, 'vendidos'),
+  )
   const [offset, setOffset] = useState(0)
   const block = useMyDayBlock<BrandProductsResponse>(
     `${routeBrand}|${period ?? ''}|products|${filter}|${offset}`,

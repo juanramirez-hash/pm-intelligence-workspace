@@ -54,6 +54,7 @@ const BRANDS_OUTSIDE_GATE = [
   '/brands/:brandId/clientes',
   '/brands/:brandId/productos',
   '/brands/:brandId/pronostico',
+  '/brands/:brandId/inteligencia',
 ]
 
 // MB-002: Pronóstico reads only /api/forecast: outside the gate.
@@ -79,12 +80,13 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
 
     expect([...new Set(brands.map((route) => route.path))]).toEqual(BRANDS_OUTSIDE_GATE)
     expect(brands.every((route) => !route.gated && route.workspaceId === 'brands')).toBe(true)
-    // Inteligencia keeps the browser calculation, so it needs the datasets.
+    // MB-003: Inteligencia is served by the server too: the whole brand page is outside the gate.
     expect(routes.find((route) => route.path === '/brands/:brandId/inteligencia')).toEqual({
       path: '/brands/:brandId/inteligencia',
-      gated: true,
+      gated: false,
       workspaceId: 'brands',
     })
+    expect(routes.filter((route) => route.path.startsWith('/brands') && route.gated)).toEqual([])
   })
 
   it('keeps Pronóstico (/forecast) and the brand tab Pronóstico outside the gate (MB-002)', () => {
@@ -104,7 +106,6 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
     expect(others.map((route) => route.path)).toEqual([
       '/executive',
       '/executive/attention/:domain',
-      '/brands/:brandId/inteligencia',
       '/customers',
       '/customers/:customerId',
       '/products',

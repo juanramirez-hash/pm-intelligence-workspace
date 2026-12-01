@@ -1,7 +1,7 @@
-// MB-001: route elements of the brand page. The tabs of Ventas, Clientes and
-// Productos live under one BrandFrame (an Outlet) outside DataHydrationGate.
-// Inteligencia is BrandIntelligenceRoute.tsx, its own chunk, so these tabs do
-// not load the Decision Core code.
+// MB-001: route elements of the brand page. Every tab (Ventas, Clientes,
+// Productos, Pronóstico and, since MB-003, Inteligencia) lives under one
+// BrandFrame (an Outlet) outside DataHydrationGate: the whole brand page reads
+// only /api/brands/*.
 
 import {
   BrandFrame,
@@ -19,6 +19,10 @@ import {
 import {
   BrandForecastTab,
 } from '../../forecast/pages/BrandForecastTab'
+
+import {
+  BrandIntelligenceTab,
+} from '../../brand-insights/pages/BrandIntelligenceTab'
 
 export function BrandTabsLayout() {
   return <BrandFrame />
@@ -39,4 +43,9 @@ export function BrandProductsPage() {
 // MB-002: the close of the month of the brand (reads /api/brands/:brand/forecast).
 export function BrandForecastPage() {
   return <BrandForecastTab />
+}
+
+// MB-003: the intelligence of the brand (reads /api/brands/:brand/intelligence).
+export function BrandIntelligencePage() {
+  return <BrandIntelligenceTab />
 }

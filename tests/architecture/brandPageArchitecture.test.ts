@@ -28,11 +28,20 @@ describe('MB-001 architecture', () => {
     }
   })
 
-  it('only the Inteligencia route imports the page that needs the datasets', () => {
+  // MB-003: the old Inteligencia page (browser calculation over the datasets) has no
+  // route any more; only the unused route file imports it until MB-003C removes it.
+  it('no live brand page imports the old Inteligencia page that needs the datasets', () => {
     const importers = sources('src/features/brands').filter((file) =>
       readFileSync(file, 'utf8').includes('brand-intelligence/pages/BrandIntelligencePage'))
 
     expect(importers.map((file) => file.replace(/\\/g, '/'))).toEqual(['src/features/brands/pages/BrandIntelligenceRoute.tsx'])
+
+    const live = readFileSync('src/features/brands/pages/BrandPages.tsx', 'utf8')
+    const router = readFileSync('src/app/router.tsx', 'utf8')
+
+    expect(live).not.toContain('BrandIntelligenceRoute')
+    expect(router).not.toContain('BrandIntelligenceRoute')
+    expect(router).toContain('module.BrandIntelligencePage')
   })
 })
 

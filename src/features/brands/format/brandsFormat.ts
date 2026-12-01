@@ -100,10 +100,35 @@ export function brandTabPath(
   brandLabel: string | null | undefined,
   tab: BrandTabId,
   period?: string | null,
+  // MB-003: the filter the tab opens with (Inteligencia links to "por recuperar").
+  filter?: string | null,
 ): string {
   const base = `/brands/${encodeURIComponent(brandSegment(routeBrand, brandLabel))}/${tab}`
+  const params = new URLSearchParams()
 
-  return period ? `${base}?period=${encodeURIComponent(period)}` : base
+  if (period) {
+    params.set('period', period)
+  }
+
+  if (filter) {
+    params.set('filter', filter)
+  }
+
+  const query = params.toString()
+
+  return query ? `${base}?${query}` : base
+}
+
+export const CUSTOMER_FILTER_IDS = ['activos', 'por-recuperar', 'suben', 'bajan'] as const
+export const PRODUCT_FILTER_IDS = ['vendidos', 'por-recuperar', 'agotados'] as const
+
+/** The filter of ?filter=, only when it is one of the tab's filters. */
+export function readFilterParam<T extends string>(
+  value: string | null,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  return allowed.find((item) => item === value) ?? fallback
 }
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/

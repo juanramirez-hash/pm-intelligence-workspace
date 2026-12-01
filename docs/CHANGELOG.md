@@ -1,3 +1,10 @@
+# 0.57.0-MB-003B brand intelligence (screens)
+
+- The tab Inteligencia (`/brands/:brandId/inteligencia`) is served by `GET /api/brands/:brand/intelligence` and sits outside `DataHydrationGate` like the other tabs: the whole brand page no longer downloads the datasets. Four blocks (state with the health traffic lights and the compliance of the month, summary, risks and opportunities, plan of action with "Crear acción" on `/api/actions`).
+- The list tabs Clientes and Productos open with the filter of `?filter=` so Inteligencia can link to "por recuperar", "agotados".
+- Configuración > Cuentas excluidas (administrators): `/api/settings/excluded-accounts` (list, add, edit, remove, search of a customer) for manufacturers by brand and generic accounts for every brand.
+- The old browser calculation of Inteligencia has no route but is NOT deleted (MB-003C).
+
 # 0.57.0-MB-003A brand intelligence (server)
 
 - After the second production simulation: "Clientes que bajan" is removed from Inteligencia (signal, summary and plan; it stays only as the "bajan" filter of the Clientes tab). The sales fall against the comparable period is the only signal of that phenomenon, with its 10 customers.

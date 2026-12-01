@@ -6,6 +6,7 @@ import {
   Database,
   Settings2,
   ShieldCheck,
+  UserX,
   Users,
 } from 'lucide-react'
 
@@ -43,6 +44,10 @@ import {
 } from './CalendarSettings'
 
 import {
+  ExcludedAccountsSettings,
+} from './ExcludedAccountsSettings'
+
+import {
   useWorkspaceContext,
 } from '../workspaces/shared/hooks/useWorkspaceContext'
 
@@ -58,6 +63,7 @@ type SettingsSection =
   | 'users'
   | 'roles'
   | 'calendar'
+  | 'excluded'
   | 'system'
 
 const sections: Array<{
@@ -95,6 +101,14 @@ const sections: Array<{
     description:
       'Días no laborables y días hábiles por mes.',
     icon: CalendarDays,
+  },
+  {
+    // MB-003: manufacturers of a brand and generic accounts are not customers to recover.
+    id: 'excluded',
+    label: 'Cuentas excluidas',
+    description:
+      'Fabricantes y cuentas genéricas que no son clientes por recuperar.',
+    icon: UserX,
   },
   {
     id: 'system',
@@ -1924,6 +1938,10 @@ export function SettingsPage() {
 
       {activeSection === 'calendar' && (
         <CalendarSettings />
+      )}
+
+      {activeSection === 'excluded' && (
+        <ExcludedAccountsSettings />
       )}
 
       {activeSection === 'system' && (

@@ -24,6 +24,8 @@ import {
 import {
   annualTargetNote,
   brandReasonMessage,
+  CUSTOMER_FILTER_IDS,
+  PRODUCT_FILTER_IDS,
   brandSegment,
   brandTabPath,
   describeDates,
@@ -32,6 +34,7 @@ import {
   marginPointsText,
   portfolioRequestKey,
   portfolioSubtitle,
+  readFilterParam,
   readPeriodParam,
   shortMonthLabel,
   variationText,
@@ -231,5 +234,22 @@ describe('MB-001 server calls', () => {
     expect(error).toBeInstanceOf(BrandsApiError)
     expect((error as BrandsApiError).status).toBe(404)
     expect((error as BrandsApiError).message).toBe('Marca no encontrada')
+  })
+})
+
+// MB-003: Inteligencia links to the tabs with their filter.
+describe('MB-003 tab links with a filter', () => {
+  it('brandTabPath adds ?filter= next to the period', () => {
+    expect(brandTabPath('BELDEN', 'BELDEN', 'clientes', '2026-11', 'por-recuperar')).toBe('/brands/BELDEN/clientes?period=2026-11&filter=por-recuperar')
+    expect(brandTabPath('BELDEN', 'BELDEN', 'productos', null, 'agotados')).toBe('/brands/BELDEN/productos?filter=agotados')
+    expect(brandTabPath('BELDEN', 'BELDEN', 'pronostico', '2026-11', null)).toBe('/brands/BELDEN/pronostico?period=2026-11')
+  })
+
+  it('only a filter of the tab is read from the address; anything else is the default', () => {
+    expect(readFilterParam('por-recuperar', CUSTOMER_FILTER_IDS, 'activos')).toBe('por-recuperar')
+    expect(readFilterParam('bajan', CUSTOMER_FILTER_IDS, 'activos')).toBe('bajan')
+    expect(readFilterParam('agotados', CUSTOMER_FILTER_IDS, 'activos')).toBe('activos')
+    expect(readFilterParam(null, PRODUCT_FILTER_IDS, 'vendidos')).toBe('vendidos')
+    expect(readFilterParam('agotados', PRODUCT_FILTER_IDS, 'vendidos')).toBe('agotados')
   })
 })

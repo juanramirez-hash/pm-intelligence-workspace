@@ -31,6 +31,7 @@ import { createCustomersRouter } from './routes/customers.js'
 import { createSettingsUsersRouter } from './routes/settingsUsers.js'
 import { createSettingsRolesRouter } from './routes/settingsRoles.js'
 import { createSettingsBusinessCalendarRouter } from './routes/businessCalendar.js'
+import { createSettingsExcludedAccountsRouter } from './routes/excludedAccounts.js'
 import {
   loadAuthenticatedUser,
 } from './middleware/loadAuthenticatedUser.js'
@@ -421,6 +422,15 @@ app.use(
   authenticatedUser,
   requireAdmin,
   createSettingsBusinessCalendarRouter(pool),
+)
+
+// MB-003: accounts that are not customers to recover (administrators only).
+app.use(
+  '/api/settings/excluded-accounts',
+  requireAuth,
+  authenticatedUser,
+  requireAdmin,
+  createSettingsExcludedAccountsRouter(pool),
 )
 
 app.use(payloadTooLargeHandler)
