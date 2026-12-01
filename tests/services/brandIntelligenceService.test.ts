@@ -154,6 +154,13 @@ describe('MB-003 SQL: builders', () => {
     expect(flat(query.sql)).toContain('COUNT(*) FILTER (WHERE recovered)')
   })
 
+  it('the out-of-stock items read their model from the sales (sales_facts.model), with the revenue', () => {
+    const { sql } = itemRevenueQuery(['A'], { from: '2026-08-27', to: '2026-11-26' })
+
+    expect(flat(sql)).toContain("MAX(NULLIF(BTRIM(model), '')) AS model")
+    expect(flat(sql)).toContain('FROM sales_facts')
+  })
+
   it('the revenue of the out-of-stock items and the open actions of the brand', () => {
     const revenue = itemRevenueQuery(['A', 'B'], { from: '2026-08-27', to: '2026-11-26' })
     const actions = openRuleActionsQuery('BELDEN', ['inteligencia.brecha-del-mes'])

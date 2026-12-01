@@ -33,6 +33,7 @@ const availability = vi.hoisted(() => ({
   loadInventoryItemRecords: vi.fn(),
   loadInventoryItems: vi.fn(),
   loadItemSales: vi.fn(),
+  attachItemModels: vi.fn(),
   loadPendingPurchaseOrderLines: vi.fn(),
 }))
 
@@ -157,6 +158,9 @@ beforeEach(() => {
   ])
   // Window 2026-08-21..2026-11-20 = 92 days.
   availability.loadItemSales.mockResolvedValue(new Map([['OUT', 46], ['LOW', 92]]))
+  // MB-003-HOTFIX1: the model of each row (sales_facts.model), key alone without one.
+  availability.attachItemModels.mockImplementation(async (_pool: unknown, rows: Array<{ itemKey: string }>) =>
+    rows.map((row) => ({ ...row, model: row.itemKey === 'OUT' ? '5302UE 008U1000' : null })))
   availability.loadPendingPurchaseOrderLines.mockResolvedValue([
     {
       itemKey: 'OUT', purchaseOrderNumber: 'PO-7', supplierName: 'Proveedor', status: 'Pending Receipt',
@@ -402,17 +406,19 @@ describe('MD-002 GET /api/my-day/stock-alerts', () => {
         total: 1,
         hasMore: false,
         rows: [{
-          itemCode: 'OUT', onHand: 0, pendingReceiptUnits: 10, avgMonthlyUnits: 15.33,
+          itemCode: 'OUT', model: '5302UE 008U1000', onHand: 0, pendingReceiptUnits: 10, avgMonthlyUnits: 15.33,
           lastSaleDate: '2026-11-18', arrivalStatus: 'scheduled',
           nextArrival: { date: '2026-11-28', purchaseOrderNumber: 'PO-7', shipmentStatus: 'EN ADUANA' },
         }],
       },
       lowStock: {
         total: 1,
-        rows: [{ itemCode: 'LOW', onHand: 9, coverageDays: 9, arrivalStatus: 'no-po' }],
+        rows: [{ itemCode: 'LOW', model: null, onHand: 9, coverageDays: 9, arrivalStatus: 'no-po' }],
       },
       dataQuality: { items: 3, itemsWithoutCatalogStatus: 0 },
     })
+    // The model is read for the rows of the page, from the cutoff and the inventory import of the page.
+    expect(availability.attachItemModels).toHaveBeenCalledWith(expect.anything(), expect.any(Array), '2026-11-20', 41)
     expect(JSON.stringify(body(res))).not.toContain('"amount"')
   })
 

@@ -15,10 +15,6 @@ import {
 
 import {
   MyDayBlock,
-  MyDayTable,
-  TD,
-  TD_NUMBER,
-  TH,
 } from '../../my-day/components/MyDayBlock'
 
 import {
@@ -107,6 +103,89 @@ export function CreateActionControl({ action, canCreate, create }: CreateActionC
   )
 }
 
+/** One action of the plan: its sentence, its figures and, unfolded, the main rows. */
+export function ActionCard({
+  action,
+  canCreate,
+  linkTo,
+  create,
+}: {
+  action: PlanAction
+  canCreate: boolean
+  linkTo: (link: InsightSignal['link']) => string
+  create?: (body: CreateActionBody) => Promise<CreateActionResult>
+}) {
+  return (
+    <li
+      data-plan-action={action.code}
+      className="rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-slate-950">
+            {action.rank}. {action.title}
+          </h3>
+
+          <p data-plan-detail="true" className="mt-1 text-sm text-slate-700">
+            {action.detail}
+          </p>
+        </div>
+
+        <CreateActionControl action={action} canCreate={canCreate} create={create} />
+      </div>
+
+      <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div>
+          <dt className="text-xs text-slate-500">Impacto</dt>
+          <dd className="text-sm font-semibold tabular-nums text-slate-950">{formatMoney(action.amount)}</dd>
+        </div>
+
+        <div>
+          <dt className="text-xs text-slate-500">Recuperable esperado</dt>
+          <dd className="text-sm tabular-nums text-slate-900">{formatMoney(action.expectedAmount)}</dd>
+        </div>
+
+        <div>
+          <dt className="text-xs text-slate-500">Probabilidad</dt>
+          <dd className="text-sm text-slate-900">{probabilityText(action.probability)}</dd>
+        </div>
+      </dl>
+
+      <div className="mt-3 flex flex-col gap-2 text-sm">
+        <p>
+          <span className="text-xs text-slate-500">Dónde verlo: </span>
+          <Link to={linkTo(action.link)} className="text-blue-700 hover:underline">
+            {TAB_LABELS[action.link.tab] ?? action.link.tab}
+          </Link>
+        </p>
+
+        {action.featured.length > 0 ? (
+          <details data-plan-featured={action.code} className="text-sm text-slate-700">
+            <summary className="cursor-pointer font-medium text-blue-700">
+              {action.featuredLabel}
+            </summary>
+
+            <ul className="mt-2 flex flex-col gap-1">
+              {action.featured.map((row, index) => (
+                <li key={`${row.name}-${index}`} className="flex justify-between gap-4">
+                  <span className="min-w-0 break-words">{row.name}</span>
+                  <span className="shrink-0 tabular-nums">{formatMoney(row.amount)}</span>
+                </li>
+              ))}
+            </ul>
+
+            {action.featuredNote ? (
+              <p data-plan-featured-note={action.code} className="mt-1 text-xs text-slate-500">
+                {action.featuredNote}
+              </p>
+            ) : null}
+          </details>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
 export function ActionPlanBlock({
   plan,
   canCreateActions,
@@ -131,41 +210,11 @@ export function ActionPlanBlock({
         </p>
       ) : undefined}
     >
-      <MyDayTable minWidth="min-w-[980px]">
-        <thead>
-          <tr>
-            <th className={TH}>Acción</th>
-            <th className={TH}>Detalle</th>
-            <th className={`${TH} text-right`}>Impacto</th>
-            <th className={`${TH} text-right`}>Recuperable esperado</th>
-            <th className={TH}>Probabilidad</th>
-            <th className={TH}>Dónde verlo</th>
-            <th className={TH}>Acción del PM</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {plan.map((action) => (
-            <tr key={action.code} data-plan-action={action.code}>
-              <td className={`${TD} font-medium text-slate-900`}>
-                {action.rank}. {action.title}
-              </td>
-              <td className={`${TD} max-w-[360px] whitespace-normal`}>{action.detail}</td>
-              <td className={`${TD_NUMBER} font-semibold text-slate-900`}>{formatMoney(action.amount)}</td>
-              <td className={TD_NUMBER}>{formatMoney(action.expectedAmount)}</td>
-              <td className={`${TD} whitespace-normal`}>{probabilityText(action.probability)}</td>
-              <td className={TD}>
-                <Link to={linkTo(action.link)} className="text-blue-700 hover:underline">
-                  {TAB_LABELS[action.link.tab] ?? action.link.tab}
-                </Link>
-              </td>
-              <td className={`${TD} whitespace-normal`}>
-                <CreateActionControl action={action} canCreate={canCreateActions} create={create} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </MyDayTable>
+      <ul data-brand-plan="true" className="flex flex-col gap-3">
+        {plan.map((action) => (
+          <ActionCard key={action.code} action={action} canCreate={canCreateActions} linkTo={linkTo} create={create} />
+        ))}
+      </ul>
     </MyDayBlock>
   )
 }

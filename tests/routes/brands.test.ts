@@ -51,6 +51,7 @@ const availability = vi.hoisted(() => ({
   loadInventoryItemRecords: vi.fn(),
   loadInventoryItems: vi.fn(),
   loadItemSales: vi.fn(),
+  attachItemModels: vi.fn(),
   loadPendingPurchaseOrderLines: vi.fn(),
 }))
 
@@ -406,6 +407,30 @@ describe('MB-001 validation', () => {
 
     expect(body(res).reason).toBe('no-inventory-data')
     expect(body(res).rows[0]).toMatchObject({ onHand: null, catalogStatus: null, pendingReceiptUnits: null })
+  })
+})
+
+// MB-003-HOTFIX1: the out-of-stock list of the Productos tab says key AND model.
+describe('MB-003-HOTFIX1 products out of stock with their model', () => {
+  it('each row carries the model of the item (null when it has none: the key alone)', async () => {
+    availability.loadLatestImports.mockResolvedValue(new Map([['inventory', { importId: 41, uploadedAt: '2026-11-21T15:00:00.000Z' }]]))
+    availability.loadInventoryCoverage.mockResolvedValue({
+      itemRecords: 0, itemRecordsWithPositions: 0, itemRecordsWithStatus: 0, positionArticles: 2, positionsHaveStatus: true,
+    })
+    availability.loadInventoryItems.mockResolvedValue([
+      { itemKey: 'CB02BBEL03', itemCode: 'CB02BBEL03', brand: 'UNV', brandKey: 'UNVUNIVIEW', catalogStatus: 'DE LINEA', onHand: 0, pendingReceiptUnits: 0, lastSaleDate: '2026-11-18' },
+      { itemKey: 'SINMODELO', itemCode: 'SINMODELO', brand: 'UNV', brandKey: 'UNVUNIVIEW', catalogStatus: 'DE LINEA', onHand: 0, pendingReceiptUnits: 0, lastSaleDate: '2026-11-10' },
+    ])
+    availability.loadItemSales.mockResolvedValue(new Map([['CB02BBEL03', 30], ['SINMODELO', 3]]))
+    availability.loadPendingPurchaseOrderLines.mockResolvedValue([])
+    availability.attachItemModels.mockImplementation(async (_pool: unknown, rows: Array<{ itemKey: string }>) =>
+      rows.map((row) => ({ ...row, model: row.itemKey === 'CB02BBEL03' ? '5302UE 008U1000' : null })))
+
+    const res = await invoke('/:brand/products', PM, { brand: 'UNVUNIVIEW' }, { filter: 'agotados' })
+    const rows = body(res).rows as Array<{ itemCode: string, model: string | null }>
+
+    expect(rows.map((row) => [row.itemCode, row.model])).toEqual([['CB02BBEL03', '5302UE 008U1000'], ['SINMODELO', null]])
+    expect(availability.attachItemModels).toHaveBeenCalledWith(expect.anything(), expect.any(Array), '2026-11-24', 41)
   })
 })
 

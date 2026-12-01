@@ -134,14 +134,41 @@ export function probabilityText(probability: ActionProbability | null | undefine
   return OUTLOOK_LABELS[probability.state] ?? EMPTY_VALUE
 }
 
-/** Name of a listed row (customer, product, project or item). */
+/**
+ * "KEY · MODEL" of a product ("CB02BBEL03 · 5302UE 008U1000"); only the key when it
+ * has no model (or the model is the key); only the model without a key; "—" with none.
+ */
+export function productLabel(code: string | null | undefined, model: string | null | undefined): string {
+  const key = (code ?? '').trim()
+  const name = (model ?? '').trim()
+
+  if (key && name && name.toUpperCase() !== key.toUpperCase()) {
+    return `${key} · ${name}`
+  }
+
+  return key || name || EMPTY_VALUE
+}
+
+/** Name of a listed row (customer, product with key and model, project or item). */
 export function rowName(row: SignalRow): string {
-  return row.customerName ?? row.model ?? row.itemCode ?? row.name ?? row.projectId ?? row.customerId ?? row.itemKey ?? EMPTY_VALUE
+  if (row.label) {
+    return row.label
+  }
+
+  if (row.customerName) {
+    return row.customerName
+  }
+
+  if (row.itemCode || row.model) {
+    return productLabel(row.itemCode, row.model)
+  }
+
+  return row.name ?? row.projectId ?? row.customerId ?? row.itemKey ?? EMPTY_VALUE
 }
 
 /** Amount of a listed row, whatever the signal calls it. */
 export function rowAmount(row: SignalRow): number | null {
-  return row.baseRevenue ?? row.decline ?? row.monthlyRevenue ?? row.amount ?? null
+  return row.value ?? row.baseRevenue ?? row.decline ?? row.monthlyRevenue ?? row.amount ?? null
 }
 
 /** The message of the error of "Crear acción", in plain words. */

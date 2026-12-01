@@ -104,6 +104,7 @@ import {
 } from '../services/myDayAvailabilityRules.js'
 
 import {
+  attachItemModels,
   groupLinesByItem,
   loadInventoryCoverage,
   loadInventoryItemRecords,
@@ -924,9 +925,13 @@ async function loadOutOfStock(pool, brandKey, inventoryImport, dataCutoff, { lim
     cutoff: dataCutoff,
   })
 
+  const page = pageRows(alerts.outOfStock, limit, offset)
+
   return {
     inventoryCoverage: coverage,
     salesWindow,
-    ...pageRows(alerts.outOfStock, limit, offset),
+    ...page,
+    // The model of each item (sales_facts.model; the key alone when it has none).
+    rows: await attachItemModels(pool, page.rows, dataCutoff, inventoryImport.importId),
   }
 }

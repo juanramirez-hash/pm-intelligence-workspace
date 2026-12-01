@@ -416,7 +416,44 @@ function moreNote(belowMinimum, minimum) {
 
 const hasAmount = (value) => isNumber(value) && value > 0
 
+/**
+ * "KEY · MODEL" of a product ("CB02BBEL03 · 5302UE 008U1000"); only the key when it
+ * has no model (or the model is the key itself); only the model when there is no
+ * key; null when it has neither. The model is the one of the sales (sales_facts.model,
+ * the same the Productos tab and the sales queries use).
+ */
+export function productLabel(code, model) {
+  const key = typeof code === 'string' ? code.trim() : ''
+  const name = typeof model === 'string' ? model.trim() : ''
+
+  if (key && name && name.toUpperCase() !== key.toUpperCase()) {
+    return `${key} · ${name}`
+  }
+
+  return key || name || null
+}
+
+/** The name a listed row shows: the customer, the product (key and model), the project or the id. */
+export function rowName(row) {
+  return row.customerName
+    ?? productLabel(row.itemCode, row.model)
+    ?? row.name
+    ?? row.projectId
+    ?? row.customerId
+    ?? row.itemKey
+    ?? '—'
+}
+
+/** The amount of a listed row, whatever the signal calls it. */
+export function rowAmount(row) {
+  const value = row.baseRevenue ?? row.decline ?? row.monthlyRevenue ?? row.amount
+
+  return isNumber(value) ? value : null
+}
+
 function signal(code, type, title, data, amount, extra = {}) {
+  const rows = extra.rows ?? []
+
   return {
     code,
     type,
@@ -425,9 +462,10 @@ function signal(code, type, title, data, amount, extra = {}) {
     amount: Math.round(amount),
     link: SIGNAL_TABS[code],
     horizon: BRAND_INTELLIGENCE_RULES.horizons[code],
-    rows: [],
     moreNote: null,
     ...extra,
+    // Every row says its name and its amount, ready to show.
+    rows: rows.map((row) => ({ ...row, label: rowName(row), value: rowAmount(row) })),
   }
 }
 
@@ -506,7 +544,7 @@ export function buildSignals(input, rules = BRAND_INTELLIGENCE_RULES) {
       'caida-de-venta',
       'risk',
       'Caída de venta',
-      `La venta del periodo (${moneyText(change.current)}) cae ${percentText(-variation)} contra su periodo comparable (${moneyText(change.previous)}).${falling && falling.count > 0 ? ` ${falling.count} ${plural(falling.count, 'cliente compra', 'clientes compran')} menos; los que más la explican están en la lista.` : ''}`,
+      `La venta del periodo (${moneyText(change.current)}) cae ${percentText(-variation)} contra su periodo comparable (${moneyText(change.previous)}).${falling && falling.count > 0 ? ` ${falling.count} ${plural(falling.count, 'cliente compra', 'clientes compran')} menos (ver los que más la explican).` : ''}`,
       change.previous - change.current,
       {
         count: falling?.count ?? null,
@@ -570,13 +608,11 @@ const ACTION_TITLES = Object.freeze({
   'proyectos-03-04': 'Dar seguimiento a los proyectos 03–04',
 })
 
-const rowName = (row) => row.customerName ?? row.model ?? row.itemCode ?? row.name ?? row.projectId ?? row.customerId ?? row.itemKey ?? '—'
-
-/** "Nombre ($1,234), Nombre ($900)" for the listed rows. */
+/** "Nombre ($1,234), Nombre ($900)" for the listed rows (the text of the action sent to Acciones). */
 export function namesText(rows, limit = 3) {
   return rows
     .slice(0, limit)
-    .map((row) => `${rowName(row)} (${moneyText(row.baseRevenue ?? row.decline ?? row.monthlyRevenue ?? row.amount)})`)
+    .map((row) => `${row.label ?? rowName(row)} (${moneyText(row.value ?? rowAmount(row))})`)
     .join(', ')
 }
 
@@ -593,18 +629,30 @@ export function buildPlan({ signals, rates, month, brandKey, brandLabel, period 
       ? rates?.customers ?? null
       : item.code === 'productos-por-recuperar' ? rates?.products ?? null : null
     const outlook = item.code === 'brecha-del-mes' ? month?.outlook ?? null : null
-    const names = item.rows.length > 0
-      ? namesText(item.rows, item.code === 'caida-de-venta' ? rules.decline.explainRows : 3)
-      : ''
-    const detail = [item.data, names ? `${item.code === 'caida-de-venta' ? 'Los que más la explican' : 'Principales'}: ${names}.` : null, item.moreNote ? `${item.moreNote[0].toUpperCase()}${item.moreNote.slice(1)}.` : null]
-      .filter(Boolean)
-      .join(' ')
+    // The detail is ONE short line: the main sentence. The main rows go apart
+    // (featured) so the screen shows them in a list under the action.
+    const featuredLimit = item.code === 'caida-de-venta' ? rules.decline.explainRows : rules.rowsPerList
+    const featured = item.rows.slice(0, featuredLimit).map((row) => ({
+      name: row.label ?? rowName(row),
+      amount: row.value ?? rowAmount(row),
+    }))
+    const detail = item.data
+    const names = featured.length > 0 ? namesText(item.rows, featuredLimit) : ''
+    // The action that goes to Acciones keeps the whole story.
+    const description = [
+      detail,
+      names ? `${item.code === 'caida-de-venta' ? 'Los que más la explican' : 'Principales'}: ${names}.` : null,
+      item.moreNote ? `${item.moreNote[0].toUpperCase()}${item.moreNote.slice(1)}.` : null,
+    ].filter(Boolean).join(' ')
 
     return {
       rank: index + 1,
       code: item.code,
       title: ACTION_TITLES[item.code],
       detail,
+      featured,
+      featuredLabel: item.code === 'caida-de-venta' ? 'Ver los clientes que más la explican' : 'Ver principales',
+      featuredNote: item.moreNote,
       amount: item.amount,
       // What the observed rate says could come back (customers and products).
       expectedAmount: rate ? Math.round(item.amount * rate.rate) : null,
@@ -619,7 +667,7 @@ export function buildPlan({ signals, rates, month, brandKey, brandLabel, period 
         brandId: brandKey,
         periodId: period,
         title: `${ACTION_TITLES[item.code]} · ${brandLabel}`,
-        description: detail,
+        description,
         horizon: item.horizon,
         origin: 'rule',
         originRuleCode: `inteligencia.${item.code}`,

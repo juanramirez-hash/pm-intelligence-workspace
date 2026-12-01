@@ -473,6 +473,26 @@ describe('MB-001 customers and products', () => {
     expect(text(html)).not.toContain('$0')
   })
 
+  // MB-003-HOTFIX1: key and model in the three product filters.
+  it('the three product filters show the key and the model side by side; without model, only the key ("—" in its column)', () => {
+    const rows = [
+      { itemKey: 'CB02BBEL03', itemCode: 'CB02BBEL03', model: '5302UE 008U1000', quantity: 3, revenue: 300, previousRevenue: 100, baseRevenue: 900, baseQuantity: 9, onHand: 0, pendingReceiptUnits: 0, catalogStatus: 'DE LINEA', avgMonthlyUnits: 4, lastSaleDate: '2026-11-02' },
+      { itemKey: 'SINMODELO', itemCode: 'SINMODELO', model: null, quantity: 1, revenue: 10, previousRevenue: 0, baseRevenue: 50, baseQuantity: 1, onHand: 0, pendingReceiptUnits: 0, catalogStatus: 'DE LINEA', avgMonthlyUnits: 1, lastSaleDate: '2026-11-01' },
+    ]
+
+    for (const filter of ['vendidos', 'por-recuperar', 'agotados'] as const) {
+      const html = render(<ProductsTable filter={filter} hidden={false} rows={rows} />)
+      const head = text(html.slice(0, html.indexOf('</thead>')))
+      const first = text(html.split('CB02BBEL03')[1]?.split('</tr>')[0] ?? '')
+      const second = text(html.split('SINMODELO')[1]?.split('</tr>')[0] ?? '')
+
+      expect(head, filter).toMatch(/Clave\s+Modelo/)
+      expect(head, filter).not.toContain('Producto')
+      expect(first, filter).toMatch(/^\s*5302UE 008U1000/)
+      expect(second, filter).toMatch(/^\s*—/)
+    }
+  })
+
   it('out of stock products show the average and the last sale', () => {
     const content = text(render(
       <ProductsTable

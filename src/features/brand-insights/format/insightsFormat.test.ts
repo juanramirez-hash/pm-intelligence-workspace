@@ -13,6 +13,7 @@ import {
   createActionErrorMessage,
   percentText,
   pointsText,
+  productLabel,
   probabilityText,
   rowAmount,
   rowName,
@@ -79,9 +80,21 @@ describe('MB-003 figures', () => {
     expect(probabilityText(null)).toBe('—')
   })
 
+  it('a product is "KEY · MODEL"; the key alone without a model; the model alone without a key', () => {
+    expect(productLabel('CB02BBEL03', '5302UE 008U1000')).toBe('CB02BBEL03 · 5302UE 008U1000')
+    expect(productLabel('CB02BBEL03', null)).toBe('CB02BBEL03')
+    expect(productLabel('FDSD012P9', 'FDSD012P9')).toBe('FDSD012P9')
+    expect(productLabel(null, 'FDSD012P9')).toBe('FDSD012P9')
+    expect(productLabel(null, null)).toBe('—')
+    expect(rowName({ itemCode: 'CB02BBEL03', model: '5302UE 008U1000', monthlyRevenue: 900 })).toBe('CB02BBEL03 · 5302UE 008U1000')
+    expect(rowName({ label: 'Lo que dijo el servidor', itemCode: 'X' })).toBe('Lo que dijo el servidor')
+    expect(rowAmount({ value: 12, baseRevenue: 99 })).toBe(12)
+  })
+
   it('rows: the name and the amount of whatever the signal lists', () => {
     expect(rowName({ customerName: 'Cliente Uno', baseRevenue: 1500 })).toBe('Cliente Uno')
     expect(rowName({ itemCode: 'P-1', model: null, monthlyRevenue: 900 })).toBe('P-1')
+    expect(rowName({ itemCode: 'P-1', model: 'M-1', monthlyRevenue: 900 })).toBe('P-1 · M-1')
     expect(rowName({ projectId: 'P-0301', name: null })).toBe('P-0301')
     expect(rowName({})).toBe('—')
     expect(rowAmount({ baseRevenue: 1500 })).toBe(1500)

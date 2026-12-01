@@ -75,6 +75,7 @@ import {
 
 import {
   AVAILABILITY_SOURCES,
+  attachItemModels,
   groupLinesByItem,
   loadInventoryCoverage,
   loadInventoryItemRecords,
@@ -298,7 +299,14 @@ async function loadStockAlerts(pool, req) {
       window: salesWindow,
       cutoff: dataCutoff,
     }),
+    // Where the model of the rows shown is read (key and model on the screens).
+    models: { cutoff: dataCutoff, importId: inventoryImport.importId },
   }
+}
+
+/** A page of alerts with the model of each item (null: only the key is shown). */
+async function withModels(pool, page, models) {
+  return { ...page, rows: await attachItemModels(pool, page.rows, models.cutoff, models.importId) }
 }
 
 export function createMyDayRouter(pool) {
@@ -508,7 +516,7 @@ export function createMyDayRouter(pool) {
         100,
         1,
       )
-      const { base, reason, alerts } = await loadStockAlerts(pool, req)
+      const { base, reason, alerts, models } = await loadStockAlerts(pool, req)
 
       if (!alerts) {
         return res.json({
@@ -526,8 +534,8 @@ export function createMyDayRouter(pool) {
       return res.json({
         ...base,
         limit,
-        outOfStock: { ...pageRows(alerts.outOfStock, limit), complete },
-        lowStock: { ...pageRows(alerts.lowStock, limit), complete },
+        outOfStock: { ...(await withModels(pool, pageRows(alerts.outOfStock, limit), models)), complete },
+        lowStock: { ...(await withModels(pool, pageRows(alerts.lowStock, limit), models)), complete },
         dataQuality: alerts.dataQuality,
       })
     } catch (error) {
@@ -545,7 +553,7 @@ export function createMyDayRouter(pool) {
 
       const limit = pageInteger(req.query.limit, 50, 500, 1)
       const offset = pageInteger(req.query.offset, 0, 1000000)
-      const { base, reason, alerts } = await loadStockAlerts(pool, req)
+      const { base, reason, alerts, models } = await loadStockAlerts(pool, req)
 
       if (!alerts) {
         return res.json({
@@ -564,11 +572,15 @@ export function createMyDayRouter(pool) {
         kind,
         limit,
         offset,
-        ...pageRows(
-          kind === 'out-of-stock' ? alerts.outOfStock : alerts.lowStock,
-          limit,
-          offset,
-        ),
+        ...(await withModels(
+          pool,
+          pageRows(
+            kind === 'out-of-stock' ? alerts.outOfStock : alerts.lowStock,
+            limit,
+            offset,
+          ),
+          models,
+        )),
         complete: base.inventoryCoverage.complete,
         dataQuality: alerts.dataQuality,
       })

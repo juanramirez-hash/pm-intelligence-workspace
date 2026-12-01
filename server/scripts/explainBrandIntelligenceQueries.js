@@ -59,8 +59,15 @@ import {
   resolveSalesWindow,
 } from '../services/myDayAvailabilityRules.js'
 
+import {
+  itemModelsQuery,
+} from '../services/myDayAvailabilityService.js'
+
 /** A psql variable written as a constant: :'name'::TEXT[] */
 const psqlArray = (name) => ({ psql: name })
+
+/** A psql variable that holds a number: :name */
+const psqlNumber = (name) => ({ psqlNumber: name })
 
 /** A value written as a SQL constant. */
 function literal(value) {
@@ -70,6 +77,10 @@ function literal(value) {
 
   if (typeof value === 'object' && !Array.isArray(value) && 'psql' in value) {
     return `:'${value.psql}'::TEXT[]`
+  }
+
+  if (typeof value === 'object' && !Array.isArray(value) && 'psqlNumber' in value) {
+    return `:${value.psqlNumber}`
   }
 
   if (Array.isArray(value)) {
@@ -146,6 +157,14 @@ readList(
        AND NULLIF(BTRIM(product_name), '') IS NOT NULL`,
 )
 
+// The latest inventory import (the models of the positions are read from it).
+output.push(
+  'SAVEPOINT g_inventory_import;',
+  "SELECT COALESCE((SELECT id FROM data_imports WHERE dataset_type = 'inventory' ORDER BY uploaded_at DESC LIMIT 1), 0) AS inventory_import \\gset",
+  'ROLLBACK TO SAVEPOINT g_inventory_import;',
+  'RELEASE SAVEPOINT g_inventory_import;',
+)
+
 measure('salud: clientes y productos activos (3 contra 3 meses)', activeDistinctQuery(brandKey, health))
 
 if (lossWindow) {
@@ -166,6 +185,7 @@ if (salesWindow) {
 
 measure('tasa de recuperación de clientes (12 meses)', customerRecoveryQuery(brandKey, recovery))
 measure('tasa de recuperación de productos (12 meses)', productRecoveryQuery(brandKey, recovery, recovery.base[0], last))
+measure('modelos de los artículos de una página (Mi día y Productos)', itemModelsQuery(psqlArray('item_keys'), cutoff, psqlNumber('inventory_import')))
 measure('acciones abiertas de la marca', openRuleActionsQuery(brandKey, ['inteligencia.clientes-por-recuperar', 'inteligencia.brecha-del-mes']))
 
 output.push('ROLLBACK;')

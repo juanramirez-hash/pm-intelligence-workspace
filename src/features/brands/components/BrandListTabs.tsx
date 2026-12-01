@@ -157,7 +157,7 @@ export function CustomersTable({
   }
 
   return (
-    <MyDayTable minWidth="min-w-[860px]">
+    <MyDayTable minWidth="min-w-[940px]">
       <thead>
         <tr>
           <th className={TH}>Cliente</th>
@@ -278,7 +278,7 @@ export function ProductsTable({
       <MyDayTable minWidth="min-w-[1100px]">
         <thead>
           <tr>
-            <th className={TH}>Producto</th>
+            <th className={TH}>Clave</th>
             <th className={TH}>Modelo</th>
             <th className={`${TH} text-right`}>Unidades</th>
             <th className={`${TH} text-right`}>Venta</th>
@@ -311,7 +311,7 @@ export function ProductsTable({
       <MyDayTable minWidth="min-w-[960px]">
         <thead>
           <tr>
-            <th className={TH}>Producto</th>
+            <th className={TH}>Clave</th>
             <th className={TH}>Modelo</th>
             <th className={`${TH} text-right`}>Venta del mes base</th>
             <th className={`${TH} text-right`}>Unidades base</th>
@@ -337,7 +337,8 @@ export function ProductsTable({
     <MyDayTable minWidth="min-w-[860px]">
       <thead>
         <tr>
-          <th className={TH}>Producto</th>
+          <th className={TH}>Clave</th>
+          <th className={TH}>Modelo</th>
           {stockHead}
           <th className={`${TH} text-right`}>Promedio mensual</th>
           <th className={TH}>Última venta</th>
@@ -347,6 +348,7 @@ export function ProductsTable({
         {rows.map((row) => (
           <tr key={row.itemKey}>
             <td className={`${TD} font-medium text-slate-900`}>{row.itemCode ?? row.itemKey}</td>
+            <td className={TD}>{row.model ?? EMPTY_VALUE}</td>
             {stockCells(row)}
             <td className={TD_NUMBER}>{stockText(row.avgMonthlyUnits)}</td>
             <td className={TD}>{formatDate(row.lastSaleDate)}</td>

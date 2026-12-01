@@ -86,6 +86,9 @@ export interface SignalRow {
   monthlyRevenue?: number
   amount?: number
   closingProbability?: number | null
+  // The server says the name (a product is "KEY · MODEL") and the amount of each row.
+  label?: string
+  value?: number | null
 }
 
 export interface InsightSignal {
@@ -125,7 +128,12 @@ export interface PlanAction {
   rank: number
   code: string
   title: string
+  // ONE short line: the main sentence.
   detail: string
+  // The main rows (customers: key and name; products: key and model) and their amount.
+  featured: Array<{ name: string, amount: number | null }>
+  featuredLabel: string
+  featuredNote: string | null
   amount: number
   expectedAmount: number | null
   probability: ActionProbability | null

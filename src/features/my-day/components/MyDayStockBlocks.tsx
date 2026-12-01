@@ -79,9 +79,10 @@ export function NextArrivalCell({ row }: { row: Pick<MyDayStockAlertRow, 'arriva
 
 function LowStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
   return (
-    <MyDayTable minWidth="min-w-[640px]">
+    <MyDayTable minWidth="min-w-[760px]">
       <thead>
         <tr>
+          <th className={TH}>Clave</th>
           <th className={TH}>Modelo</th>
           <th className={TH}>Marca</th>
           <th className={`${TH} text-right`}>Existencia</th>
@@ -94,6 +95,7 @@ function LowStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
         {rows.map((row) => (
           <tr key={row.itemKey}>
             <td className={`${TD} font-medium text-slate-900`}>{row.itemCode}</td>
+            <td className={TD}>{row.model ?? '—'}</td>
             <td className={TD}>{row.brandLabel ?? '—'}</td>
             <td className={TD_NUMBER}>{formatInteger(row.onHand)}</td>
             <td className={TD_NUMBER}>{formatDays(row.coverageDays)}</td>
@@ -108,9 +110,10 @@ function LowStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
 
 function OutOfStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
   return (
-    <MyDayTable minWidth="min-w-[640px]">
+    <MyDayTable minWidth="min-w-[760px]">
       <thead>
         <tr>
+          <th className={TH}>Clave</th>
           <th className={TH}>Modelo</th>
           <th className={TH}>Marca</th>
           <th className={`${TH} text-right`}>Venta prom. mensual</th>
@@ -123,6 +126,7 @@ function OutOfStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
         {rows.map((row) => (
           <tr key={row.itemKey} data-my-day-out-of-stock={row.itemKey}>
             <td className={`${TD} font-medium text-slate-900`}>{row.itemCode}</td>
+            <td className={TD}>{row.model ?? '—'}</td>
             <td className={TD}>{row.brandLabel ?? '—'}</td>
             <td className={TD_NUMBER}>{formatUnits(row.avgMonthlyUnits)}</td>
             <td className={TD}>{formatDate(row.lastSaleDate)}</td>

@@ -1,3 +1,8 @@
+# 0.57.0-MB-003-HOTFIX1 product model and plan cards
+
+- Every product list shows KEY and MODEL ("CB02BBEL03 · 5302UE 008U1000", only the key without a model): Inteligencia (signals, summary, plan), the Productos tab (Clave and Modelo in the three filters), Mi día (agotados and por agotarse) and the out-of-stock list of the brand page. Model source: `sales_facts.model` (the sales queries), falling back to `inventory_snapshots.model`.
+- The plan of action is one card per action: a one-line detail, the main rows in "Ver principales" (key and model, or key and name, and amount); no table, no horizontal bar.
+
 # 0.57.0-MB-003B brand intelligence (screens)
 
 - The tab Inteligencia (`/brands/:brandId/inteligencia`) is served by `GET /api/brands/:brand/intelligence` and sits outside `DataHydrationGate` like the other tabs: the whole brand page no longer downloads the datasets. Four blocks (state with the health traffic lights and the compliance of the month, summary, risks and opportunities, plan of action with "Crear acción" on `/api/actions`).

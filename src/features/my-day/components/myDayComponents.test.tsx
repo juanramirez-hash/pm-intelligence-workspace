@@ -428,6 +428,29 @@ describe('MD-003 side blocks', () => {
     expect(content).toContain("Datos de compras al 26 ago 2026: pueden faltar PO's")
   })
 
+  // MB-003-HOTFIX1: the lists of Mi día say the key AND the model of the article.
+  it('low stock and out of stock list the key and the model in their own columns (the key alone shows "—" as model)', () => {
+    const data = stockAlerts()
+    const withModel = {
+      ...data,
+      outOfStock: { ...data.outOfStock, rows: data.outOfStock.rows.map((row, index) => ({ ...row, model: index === 0 ? '5302UE 008U1000' : null })) },
+      lowStock: { ...data.lowStock, rows: data.lowStock.rows.map((row) => ({ ...row, model: 'DS-2CD 5326' })) },
+    }
+    const out = render(<MyDayOutOfStock state={ready(withModel)} view="mine" />)
+    const low = render(<MyDayLowStock state={ready(withModel)} view="mine" />)
+
+    for (const html of [out, low]) {
+      expect(text(html.slice(0, html.indexOf('</thead>')))).toMatch(/Clave\s+Modelo\s+Marca/)
+    }
+
+    const firstOut = text(out.slice(out.indexOf('data-my-day-out-of-stock="OUT"'), out.indexOf('</tr>', out.indexOf('data-my-day-out-of-stock="OUT"'))))
+
+    expect(firstOut).toContain('OUT 5302UE 008U1000')
+    expect(text(low)).toContain('DS-2CD 5326')
+    // An article without model: only the key, "—" in the model column.
+    expect(text(out)).toMatch(/MISSING —/)
+  })
+
   it('shows every out-of-stock total, "Sin PO" and "Ver todos"', () => {
     const content = text(render(<MyDayOutOfStock state={ready(stockAlerts())} view="mine" />))
 

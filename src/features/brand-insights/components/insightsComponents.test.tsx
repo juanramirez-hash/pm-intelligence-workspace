@@ -56,7 +56,10 @@ const action = (extra: Partial<PlanAction> = {}): PlanAction => ({
   rank: 1,
   code: 'clientes-por-recuperar',
   title: 'Recuperar clientes sin compra',
-  detail: '114 clientes compraron en sep 2026 y no han vuelto. Principales: Cliente Uno ($400,000).',
+  detail: '114 clientes compraron en sep 2026 y no han vuelto en los 2 meses siguientes.',
+  featured: [{ name: 'Cliente Uno', amount: 400_000 }],
+  featuredLabel: 'Ver principales',
+  featuredNote: 'y 30 más menores a $1,000',
   amount: 1_703_412,
   expectedAmount: 425_853,
   probability: { kind: 'historical', rate: 0.25, observations: 40 },
@@ -107,7 +110,7 @@ const data = (extra: Partial<BrandIntelligenceResponse> = {}): BrandIntelligence
       count: 114,
       link: { tab: 'clientes', filter: 'por-recuperar' },
       horizon: 'short',
-      rows: [{ customerId: 'C1', customerName: 'Cliente Uno', baseRevenue: 400_000 }],
+      rows: [{ customerId: 'C1', customerName: 'Cliente Uno', baseRevenue: 400_000, label: 'Cliente Uno', value: 400_000 }],
       moreNote: 'y 30 más menores a $1,000',
     },
     {
@@ -254,17 +257,72 @@ describe('MB-003 block d: plan of action and "Crear acción"', () => {
     const view = text(html)
 
     expect(view).toContain('1. Recuperar clientes sin compra')
-    expect(view).toContain('114 clientes compraron en sep 2026 y no han vuelto. Principales: Cliente Uno ($400,000).')
-    expect(view).toContain('$1,703,412 $425,853')
-    expect(view).toContain('25.0 % (tasa de 40 observaciones)')
+    expect(view).toContain('114 clientes compraron en sep 2026 y no han vuelto en los 2 meses siguientes.')
+    expect(view).toContain('Impacto $1,703,412 Recuperable esperado $425,853 Probabilidad 25.0 % (tasa de 40 observaciones)')
     expect(html).toContain('data-plan-create="clientes-por-recuperar"')
     expect(view).toContain('Crear acción')
+  })
+
+  it('the detail is ONE short line; the main rows are in a "Ver principales" list, with their amount and the note', () => {
+    const html = render(<IntelligenceContent data={data()} linkTo={linkTo} />)
+    const plan = html.slice(html.indexOf('data-brand-plan'))
+    const detail = text(plan.slice(plan.indexOf('data-plan-detail'), plan.indexOf('</p>', plan.indexOf('data-plan-detail'))))
+
+    expect(detail).not.toContain('Principales')
+    expect(detail).not.toContain('Cliente Uno')
+    expect(detail.length).toBeLessThan(140)
+    expect(plan).toContain('<details data-plan-featured="clientes-por-recuperar"')
+    expect(text(plan)).toContain('Ver principales Cliente Uno $400,000')
+    expect(text(plan)).toContain('y 30 más menores a $1,000')
+  })
+
+  it('the plan is one card per action: no table, so nothing overlaps and there is no horizontal bar', () => {
+    const html = render(<IntelligenceContent data={data({ plan: [action(), action({ rank: 2, code: 'agotados-con-demanda', title: 'Surtir productos agotados con demanda' })] })} linkTo={linkTo} />)
+    const plan = html.slice(html.indexOf('data-brand-plan'), html.indexOf('data-plan-read-only') > 0 ? html.indexOf('data-plan-read-only') : undefined)
+
+    expect(html.match(/data-plan-action="/g)).toHaveLength(2)
+    expect(plan).not.toContain('<table')
+    expect(plan).not.toContain('overflow-x-auto')
+    expect(plan).not.toMatch(/min-w-\[\d+px\]/)
+  })
+
+  it('the products of the plan and of the table say KEY and MODEL', () => {
+    const stock = action({
+      code: 'agotados-con-demanda',
+      title: 'Surtir productos agotados con demanda',
+      detail: '2 productos de línea agotados con venta en los últimos 3 meses.',
+      featured: [{ name: 'CB02BBEL03 · 5302UE 008U1000', amount: 14_000 }, { name: 'FDSD012P9', amount: 1_200 }],
+      link: { tab: 'productos', filter: 'agotados' },
+    })
+    const view = text(render(
+      <IntelligenceContent
+        linkTo={linkTo}
+        data={data({
+          plan: [stock],
+          signals: [{
+            code: 'agotados-con-demanda',
+            type: 'risk',
+            title: 'Agotados con demanda',
+            data: '2 productos de línea agotados con venta en los últimos 3 meses.',
+            amount: 15_200,
+            link: { tab: 'productos', filter: 'agotados' },
+            horizon: 'immediate',
+            rows: [{ itemKey: 'CB02BBEL03', itemCode: 'CB02BBEL03', model: '5302UE 008U1000', monthlyRevenue: 14_000, label: 'CB02BBEL03 · 5302UE 008U1000', value: 14_000 }, { itemKey: 'FDSD012P9', itemCode: 'FDSD012P9', model: null, monthlyRevenue: 1_200, label: 'FDSD012P9', value: 1_200 }],
+            moreNote: null,
+          }],
+        })}
+      />,
+    ))
+
+    expect(view).toContain('CB02BBEL03 · 5302UE 008U1000 $14,000')
+    expect(view).toContain('FDSD012P9 $1,200')
+    expect(view.match(/CB02BBEL03 · 5302UE 008U1000/g)?.length).toBeGreaterThanOrEqual(2)
   })
 
   it('a probability without enough observations is "—"', () => {
     const view = text(render(<IntelligenceContent data={data({ plan: [action({ probability: null, expectedAmount: null })] })} linkTo={linkTo} />))
 
-    expect(view).toContain('$1,703,412 — —')
+    expect(view).toContain('Recuperable esperado — Probabilidad —')
   })
 
   it('if an open action already exists it says so with its number and the link; no button', () => {

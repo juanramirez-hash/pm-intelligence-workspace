@@ -202,6 +202,49 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
   }))
 }
 
+/**
+ * The model of each item: sales_facts.model of the last 24 months (the column the
+ * sales queries use: Vendidos and Por recuperar of the Productos tab) and, for an
+ * item without sales, the model of the positions of the inventory import. null
+ * when neither has it: the screens then show only the key.
+ */
+export function itemModelsQuery(itemKeys, cutoff, importId) {
+  return {
+    sql: `SELECT item_key, MAX(model) AS model
+            FROM (
+              SELECT ${itemKeySql('product_name')} AS item_key, NULLIF(BTRIM(model), '') AS model
+                FROM sales_facts
+               WHERE sale_date >= ($2::DATE - INTERVAL '24 months')::DATE
+                 AND ${itemKeySql('product_name')} = ANY($1::TEXT[])
+              UNION ALL
+              SELECT ${itemKeySql('product_name')} AS item_key, NULLIF(BTRIM(model), '') AS model
+                FROM inventory_snapshots
+               WHERE import_id = $3::BIGINT
+                 AND ${itemKeySql('product_name')} = ANY($1::TEXT[])
+            ) models
+           WHERE model IS NOT NULL
+           GROUP BY 1`,
+    params: [itemKeys, cutoff, importId ?? null],
+  }
+}
+
+export async function loadItemModels(pool, itemKeys, cutoff, importId) {
+  if (itemKeys.length === 0 || !cutoff) {
+    return new Map()
+  }
+
+  const { sql, params } = itemModelsQuery(itemKeys, cutoff, importId)
+
+  return new Map((await pool.query(sql, params)).rows.map((row) => [row.item_key, row.model]))
+}
+
+/** The rows of a page with their model (null when the item has none). */
+export async function attachItemModels(pool, rows, cutoff, importId) {
+  const models = await loadItemModels(pool, rows.map((row) => row.itemKey), cutoff, importId)
+
+  return rows.map((row) => ({ ...row, model: models.get(row.itemKey) ?? null }))
+}
+
 /** Net units sold per item between two dates (both included). */
 export async function loadItemSales(pool, itemKeys, window) {
   if (itemKeys.length === 0 || !window) {

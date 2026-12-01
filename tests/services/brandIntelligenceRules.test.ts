@@ -17,7 +17,10 @@ import {
   monthLabel,
   outlookOf,
   percentText,
+  productLabel,
   recoveryRate,
+  rowAmount,
+  rowName,
   recoveryWindows,
 } from '../../server/services/brandIntelligenceRules.js'
 
@@ -299,7 +302,8 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     const lost = buildSignals(baseInput()).find((item) => item.code === 'clientes-por-recuperar')
 
     expect(lost?.amount).toBe(90000)
-    expect(lost?.rows).toEqual(ROWS)
+    // Every row says its name and its amount, ready to show.
+    expect(lost?.rows).toEqual([{ ...ROWS[0], label: 'Cliente Uno', value: 40000 }])
     expect(lost?.moreNote).toBe('y 3 más menores a $1,000')
     expect(buildSignals(baseInput()).find((item) => item.code === 'productos-por-recuperar')?.moreNote).toBeNull()
   })
@@ -340,9 +344,9 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     const fall = signals.find((item) => item.code === 'caida-de-venta')
 
     expect(fall).toMatchObject({ amount: 300000, count: 30, link: { tab: 'ventas', filter: null } })
-    expect(fall?.rows).toEqual([{ customerId: 'C9', customerName: 'Cliente Nueve', decline: 30000 }])
+    expect(fall?.rows).toEqual([{ customerId: 'C9', customerName: 'Cliente Nueve', decline: 30000, label: 'Cliente Nueve', value: 30000 }])
     expect(fall?.data).toContain('cae 30.0 %')
-    expect(fall?.data).toContain('los que más la explican')
+    expect(fall?.data).toContain('(ver los que más la explican)')
 
     // The plan: one action "Revisar la caída de venta" with the 10 customers.
     const plan = buildPlan({ signals, rates: null, month: {}, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' })
@@ -350,7 +354,11 @@ describe('MB-003 block 3: risks and opportunities (only with a number)', () => {
     expect(plan.filter((item) => item.code === 'caida-de-venta')).toHaveLength(1)
     expect(plan.map((item) => item.code)).not.toContain('clientes-que-bajan')
     expect(plan.find((item) => item.code === 'caida-de-venta')?.title).toBe('Revisar la caída de venta')
-    expect(plan.find((item) => item.code === 'caida-de-venta')?.detail).toContain('Los que más la explican: Cliente Nueve ($30,000)')
+    const action = plan.find((item) => item.code === 'caida-de-venta')
+
+    expect(action?.detail).not.toContain('Cliente Nueve')
+    expect(action?.featured).toEqual([{ name: 'Cliente Nueve', amount: 30000 }])
+    expect(action?.create.description).toContain('Los que más la explican: Cliente Nueve ($30,000)')
   })
 
   it('the sale decline needs more than -15 % (the threshold of Mi día)', () => {
@@ -436,11 +444,34 @@ describe('MB-003 block 4: plan of action', () => {
     expect(first?.create).not.toHaveProperty('ownerUserId')
   })
 
-  it('the detail names the main rows and the note of the smaller ones', () => {
+  it('the detail is ONE short line (the main sentence); the main rows go apart, with their amount', () => {
     const lost = plan().find((item) => item.code === 'clientes-por-recuperar')
 
-    expect(lost?.detail).toContain('Cliente Uno ($40,000)')
-    expect(lost?.detail).toContain('Y 3 más menores a $1,000.')
+    expect(lost?.detail).toBe('12 clientes compraron en ago 2026 y no han vuelto en los 2 meses siguientes.')
+    expect(lost?.detail).not.toContain('Principales')
+    expect(lost?.detail).not.toContain('Cliente Uno')
+    expect(lost?.detail.length).toBeLessThan(140)
+    expect(lost?.featured).toEqual([{ name: 'Cliente Uno', amount: 40000 }])
+    expect(lost?.featuredLabel).toBe('Ver principales')
+    expect(lost?.featuredNote).toBe('y 3 más menores a $1,000')
+  })
+
+  it('what goes to Acciones keeps the whole story: the sentence, the main rows and the note', () => {
+    const lost = plan().find((item) => item.code === 'clientes-por-recuperar')
+
+    expect(lost?.create.description).toContain('12 clientes compraron en ago 2026')
+    expect(lost?.create.description).toContain('Principales: Cliente Uno ($40,000).')
+    expect(lost?.create.description).toContain('Y 3 más menores a $1,000.')
+  })
+
+  it('the sales fall lists up to 10 customers under "Ver los clientes que más la explican"', () => {
+    const rows = Array.from({ length: 12 }, (_, index) => ({ customerId: `C${index}`, customerName: `Cliente ${index}`, decline: 50000 - index }))
+    const signals = buildSignals({ ...baseInput(), fallingCustomers: { count: 40, amount: 600000, belowMinimum: 0, rows } })
+    const fall = buildPlan({ signals, rates: null, month: {}, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' }).find((item) => item.code === 'caida-de-venta')
+
+    expect(fall?.featured).toHaveLength(10)
+    expect(fall?.featuredLabel).toBe('Ver los clientes que más la explican')
+    expect(fall?.detail).not.toContain('Cliente 0')
   })
 
   it('a closed month has no "cerrar la brecha" action', () => {
@@ -454,6 +485,63 @@ describe('MB-003 block 4: plan of action', () => {
     })
 
     expect(items.some((item) => item.code === 'brecha-del-mes')).toBe(false)
+  })
+})
+
+describe('MB-003-HOTFIX1 products show KEY and MODEL', () => {
+  it('"CLAVE · MODELO"; only the key without a model (or when the model is the key); only the model without a key', () => {
+    expect(productLabel('CB02BBEL03', '5302UE 008U1000')).toBe('CB02BBEL03 · 5302UE 008U1000')
+    expect(productLabel(' CB02BBEL03 ', '  5302UE 008U1000 ')).toBe('CB02BBEL03 · 5302UE 008U1000')
+    expect(productLabel('CB02BBEL03', null)).toBe('CB02BBEL03')
+    expect(productLabel('CB02BBEL03', '')).toBe('CB02BBEL03')
+    expect(productLabel('fdsd012p9', 'FDSD012P9')).toBe('fdsd012p9')
+    expect(productLabel(null, 'FDSD012P9')).toBe('FDSD012P9')
+    expect(productLabel(null, null)).toBeNull()
+  })
+
+  it('every product row of a signal (por recuperar, agotados) says key and model, with its amount', () => {
+    const signals = buildSignals({
+      ...baseInput(),
+      lostProducts: { count: 2, revenue: 20000, belowMinimum: 0, rows: [
+        { itemKey: 'FDSD012P9', itemCode: 'FDSD012P9', model: 'DS-2CD 5326', baseRevenue: 12000 },
+        { itemKey: 'SOLOCLAVE', itemCode: 'SOLOCLAVE', model: null, baseRevenue: 8000 },
+      ] },
+      outOfStock: { count: 2, monthlyRevenue: 15000, belowMinimum: 0, rows: [
+        { itemKey: 'CB02BBEL03', itemCode: 'CB02BBEL03', model: '5302UE 008U1000', monthlyRevenue: 14000 },
+        { itemKey: 'SINMODELO', itemCode: 'SINMODELO', model: null, monthlyRevenue: 1000 },
+      ] },
+    })
+    const byCode = Object.fromEntries(signals.map((item) => [item.code, item]))
+
+    expect(byCode['productos-por-recuperar'].rows.map((row: { label: string, value: number }) => [row.label, row.value])).toEqual([
+      ['FDSD012P9 · DS-2CD 5326', 12000],
+      ['SOLOCLAVE', 8000],
+    ])
+    expect(byCode['agotados-con-demanda'].rows.map((row: { label: string, value: number }) => [row.label, row.value])).toEqual([
+      ['CB02BBEL03 · 5302UE 008U1000', 14000],
+      ['SINMODELO', 1000],
+    ])
+  })
+
+  it('the plan lists the products with key and model and the text that goes to Acciones too', () => {
+    const signals = buildSignals({
+      periodStatus: 'closed',
+      costVisible: true,
+      outOfStock: { count: 1, monthlyRevenue: 14000, belowMinimum: 0, rows: [{ itemKey: 'CB02BBEL03', itemCode: 'CB02BBEL03', model: '5302UE 008U1000', monthlyRevenue: 14000 }] },
+    })
+    const stock = buildPlan({ signals, rates: null, month: {}, brandKey: 'BELDEN', brandLabel: 'BELDEN', period: '2026-11' }).find((item) => item.code === 'agotados-con-demanda')
+
+    expect(stock?.featured).toEqual([{ name: 'CB02BBEL03 · 5302UE 008U1000', amount: 14000 }])
+    expect(stock?.create.description).toContain('CB02BBEL03 · 5302UE 008U1000 ($14,000)')
+  })
+
+  it('the helpers of a row', () => {
+    expect(rowName({ customerName: 'Cliente Uno' })).toBe('Cliente Uno')
+    expect(rowName({ itemCode: 'A', model: 'B' })).toBe('A · B')
+    expect(rowName({ projectId: 'P-1', name: 'Proyecto' })).toBe('Proyecto')
+    expect(rowName({})).toBe('—')
+    expect(rowAmount({ monthlyRevenue: 900 })).toBe(900)
+    expect(rowAmount({})).toBeNull()
   })
 })
 

@@ -179,7 +179,10 @@ export interface MyDayNextArrival {
 
 export interface MyDayStockAlertRow {
   itemKey: string
+  // The key of the article (NetSuite item).
   itemCode: string
+  // sales_facts.model; null when the article has none (the key alone is shown).
+  model?: string | null
   brandKey: string | null
   brandLabel: string | null
   catalogStatus: string | null

@@ -252,10 +252,15 @@ export async function loadFallingCustomerSignal(pool, brandKey, comparison, mini
 
 // -- Out of stock with demand -----------------------------------------------------------------------
 
-/** Net revenue per item between two dates (the window of the sales of Mi día). */
+/**
+ * Net revenue per item between two dates (the window of the sales of Mi día) and
+ * its model: sales_facts.model, the same column the sales queries of the Productos
+ * tab use (the inventory items table has no model).
+ */
 export function itemRevenueQuery(itemKeys, window) {
   return {
     sql: `SELECT ${itemKeySql('product_name')} AS item_key,
+                 MAX(NULLIF(BTRIM(model), '')) AS model,
                  SUM(revenue) AS revenue
             FROM sales_facts
            WHERE sale_date BETWEEN $1::DATE AND $2::DATE
@@ -305,17 +310,19 @@ export async function loadOutOfStockSignal(pool, brandKey, cutoff, minimum, limi
   })
   const withDemand = outOfStock.filter((row) => row.netUnits > 0)
   const revenueQuery = itemRevenueQuery(withDemand.map((row) => row.itemKey), window)
-  const revenueByItem = withDemand.length > 0
+  const salesByKey = withDemand.length > 0
     ? new Map(
       (await pool.query(revenueQuery.sql, revenueQuery.params)).rows
-        .map((row) => [row.item_key, toCount(row.revenue)]),
+        .map((row) => [row.item_key, { revenue: toCount(row.revenue), model: row.model ?? null }]),
     )
     : new Map()
   const rows = withDemand.map((row) => ({
     itemKey: row.itemKey,
     itemCode: row.itemCode,
+    // Without a model in the sales the row is only the key.
+    model: salesByKey.get(row.itemKey)?.model ?? null,
     netUnits: row.netUnits,
-    monthlyRevenue: Math.max(revenueByItem.get(row.itemKey) ?? 0, 0) / window.months,
+    monthlyRevenue: Math.max(salesByKey.get(row.itemKey)?.revenue ?? 0, 0) / window.months,
   }))
 
   return {
