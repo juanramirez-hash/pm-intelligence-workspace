@@ -6,16 +6,23 @@ import {
   CLOSE_LABEL,
   CLOSE_RULE_NOTE,
   CONTRIBUTION_LABELS,
+  PACE_CLOSED,
+  PACE_NO_ELAPSED_DAYS,
+  PACE_NO_REMAINING_DAYS,
+  closeCalendar,
   compositionLines,
   compositionText,
   confidenceLabel,
   contributionLabel,
   exportFileName,
   forecastReasonMessage,
+  paceDetailText,
   probabilityText,
   spreadText,
   stageRuleNote,
 } from './forecastFormat'
+
+const OPEN = closeCalendar('open', { elapsed: 15, remaining: 6 })
 
 const PARTS = {
   transactional: 600000,
@@ -35,7 +42,7 @@ describe('MB-002 forecast texts', () => {
   })
 
   it('the composition adds up to the close', () => {
-    const lines = compositionLines(PARTS, 6)
+    const lines = compositionLines(PARTS, OPEN)
 
     expect(lines.map((line) => line.key)).toEqual(['real', 'pace', 'projects'])
     expect(lines.reduce((total, line) => total + line.value, 0)).toBe(PARTS.close)
@@ -43,10 +50,33 @@ describe('MB-002 forecast texts', () => {
     expect(lines[1]?.detail).toBe('$40,000 por día × 6 días hábiles restantes')
   })
 
-  it('without pace the composition says so (the pace is missing, not 0)', () => {
-    const [, pace] = compositionLines({ ...PARTS, dailyPace: null, paceRemaining: 0, close: null }, 0)
+  it('"Ritmo restante" says why there is no pace: closed month, no days left, none elapsed', () => {
+    const none = { ...PARTS, dailyPace: null, paceRemaining: 0 }
 
-    expect(pace?.detail).toContain('Sin ritmo')
+    expect(paceDetailText(none, closeCalendar('closed', { elapsed: 21, remaining: 0 }))).toBe('Mes cerrado')
+    expect(paceDetailText(PARTS, closeCalendar('closed', { elapsed: 21, remaining: 0 }))).toBe(PACE_CLOSED)
+    expect(paceDetailText(none, closeCalendar('open', { elapsed: 21, remaining: 0 }))).toBe('Sin días hábiles restantes')
+    expect(PACE_NO_REMAINING_DAYS).toBe('Sin días hábiles restantes')
+    expect(paceDetailText(none, closeCalendar('open', { elapsed: 0, remaining: 21 }))).toBe('Aún no hay días hábiles transcurridos')
+    expect(PACE_NO_ELAPSED_DAYS).toBe('Aún no hay días hábiles transcurridos')
+    // Without calendar and without pace it is not 0: no days elapsed.
+    expect(paceDetailText(none)).toBe('Aún no hay días hábiles transcurridos')
+    expect(paceDetailText(none, closeCalendar('after-cutoff', { elapsed: 0, remaining: 0 }))).toBe('Mes posterior al corte de datos')
+  })
+
+  it('with pace it keeps the current text', () => {
+    expect(paceDetailText(PARTS, OPEN)).toBe('$40,000 por día × 6 días hábiles restantes')
+    expect(paceDetailText(PARTS, closeCalendar('open', { elapsed: 20, remaining: 1 }))).toBe('$40,000 por día × 1 día hábil restante')
+    expect(paceDetailText(PARTS)).toBe('$40,000 por día hábil')
+  })
+
+  it('the pace line of the composition uses it', () => {
+    const closed = compositionLines({ ...PARTS, dailyPace: null, paceRemaining: 0 }, closeCalendar('closed', { elapsed: 21, remaining: 0 }))
+
+    expect(closed[1]?.detail).toBe('Mes cerrado')
+    expect(closed[1]?.value).toBe(0)
+    expect(compositionLines({ ...PARTS, dailyPace: null, paceRemaining: 0, close: null }, closeCalendar('open', { elapsed: 0, remaining: 21 }))[1]?.detail)
+      .toBe('Aún no hay días hábiles transcurridos')
   })
 
   it('the tooltip is one line with the parts; no close, no invented number', () => {
@@ -84,7 +114,7 @@ describe('MB-002 forecast texts', () => {
     const everything = [
       CLOSE_RULE_NOTE,
       ...Object.values(CONTRIBUTION_LABELS),
-      ...compositionLines(PARTS, 6).flatMap((line) => [line.label, line.detail]),
+      ...compositionLines(PARTS, OPEN).flatMap((line) => [line.label, line.detail]),
     ].join(' ')
 
     expect(everything).not.toMatch(/Project-Aware|Upside|Baseline|Pipeline|Superseded|MB-002/i)

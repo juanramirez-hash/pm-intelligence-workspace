@@ -9,26 +9,27 @@ import {
   CLOSE_LABEL,
   CLOSE_RULE_NOTE,
   compositionLines,
+  type CloseCalendar,
   type CloseParts,
 } from '../format/forecastFormat'
 
 interface ForecastCompositionProps {
   parts: CloseParts | null | undefined
-  remainingDays?: number | null
+  calendar?: CloseCalendar | null
 }
 
 /** The lines of the composition and the close: used inside the detail and the panel. */
 export function ForecastCompositionTable({
   parts,
-  remainingDays,
+  calendar,
 }: {
   parts: CloseParts
-  remainingDays?: number | null
+  calendar?: CloseCalendar | null
 }) {
   return (
     <table data-forecast-composition="true" className="w-full border-collapse text-left text-sm">
       <tbody>
-        {compositionLines(parts, remainingDays).map((line) => (
+        {compositionLines(parts, calendar).map((line) => (
           <tr key={line.key} data-forecast-composition-line={line.key}>
             <th scope="row" className="py-1.5 pr-3 align-top font-medium text-slate-700">
               {line.label}
@@ -56,7 +57,7 @@ export function ForecastCompositionTable({
 /** "Cómo se calcula" detail: the rule and the composition of the close. */
 export function ForecastCompositionDetail({
   parts,
-  remainingDays,
+  calendar,
   className = '',
 }: ForecastCompositionProps & { className?: string }) {
   return (
@@ -71,7 +72,7 @@ export function ForecastCompositionDetail({
         </p>
 
         {parts && parts.close !== null ? (
-          <ForecastCompositionTable parts={parts} remainingDays={remainingDays} />
+          <ForecastCompositionTable parts={parts} calendar={calendar} />
         ) : (
           <p className="text-sm text-slate-500">
             Sin cierre: no hay días hábiles transcurridos para calcular el ritmo.

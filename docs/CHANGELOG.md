@@ -1,3 +1,10 @@
+# 0.57.0-MB-002B cleanup
+
+- Deletes the old Pronóstico (`src/features/forecast-workspace/`, 28 files) and the client project-aware forecast (`projectAwareForecastEngine` + test, `projectAwareForecastContracts`, `buildTransactionalForecastSeries`).
+- `ForecastDataQueries` only keeps the inventory intelligence that Compras reads (`BusinessRepository.purchasingForecast`); it needs the baseline of the product series, so the foundation, the product series and the baseline engine stay. `getProjectAwareForecastReport()` is removed and the constructor no longer builds the portfolio, brand and customer series.
+- The SEC-003C missing-cost tests move to `getInventoryIntelligenceReport()` and the `forecast` section of `sec003cBaseline.json` becomes `inventoryIntelligence` (the other five sections are unchanged).
+- "Ritmo restante" says "Mes cerrado", "Sin días hábiles restantes" or "Aún no hay días hábiles transcurridos" when there is no pace.
+
 # 0.57.0-MB-002 screens (2B)
 
 - `/forecast` (Pronóstico) is rebuilt on the server close: outside `DataHydrationGate`, one call to `/api/forecast`, four blocks (close with composition, scenarios, attainment, gap and daily sales needed; brands by gap with "agotados con demanda"; projects 05–06 that enter and 03–04 opportunity by amount; one quality line linking to Centro de datos), Mis marcas / Todas and period selectors, and a single "Exportar" with two sheets (Por marca, Proyectos) that follows the cost rules (hidden cost = empty cell, never 0).

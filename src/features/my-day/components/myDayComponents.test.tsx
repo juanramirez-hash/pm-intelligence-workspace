@@ -267,6 +267,36 @@ describe('MD-003 header and indicators', () => {
     expect(html).not.toMatch(/Project-Aware|Upside|Baseline|Pipeline|Superseded/)
   })
 
+  it('"Ritmo restante" of Mi día: Mes cerrado, Sin días hábiles restantes, Aún no hay días hábiles transcurridos', () => {
+    const forecast = {
+      transactional: 600000,
+      project: 300000,
+      dailyPace: null,
+      paceRemaining: 0,
+      pipelineRaw: 0,
+      pipelineWeighted: 0,
+      close: 900000,
+      scenarios: {
+        conservative: { revenue: 900000, attainment: 0.9 },
+        expected: { revenue: 900000, attainment: 0.9 },
+        accelerated: { revenue: 900000, attainment: 0.9 },
+      },
+      spread: 0,
+    }
+    const detail = (periodStatus: 'open' | 'closed', workingDays: { elapsed: number, total: number, remaining: number, holidaysExcluded: boolean }, close: number | null = 900000) =>
+      text(render(
+        <MyDayKpis
+          portfolio={{ ...PORTFOLIO, forecast: { ...forecast, close } }}
+          workingDays={workingDays}
+          periodStatus={periodStatus}
+        />,
+      ))
+
+    expect(detail('closed', { elapsed: 21, total: 21, remaining: 0, holidaysExcluded: true })).toContain('Ritmo restante Mes cerrado')
+    expect(detail('open', { elapsed: 21, total: 21, remaining: 0, holidaysExcluded: true })).toContain('Ritmo restante Sin días hábiles restantes')
+    expect(detail('open', { elapsed: 0, total: 21, remaining: 21, holidaysExcluded: true })).toContain('Ritmo restante Aún no hay días hábiles transcurridos')
+  })
+
   it('without the composition the detail says there is no close, it does not invent one', () => {
     const html = text(render(
       <MyDayKpis

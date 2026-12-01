@@ -71,6 +71,7 @@ import {
 
 import {
   CLOSE_LABEL,
+  closeCalendar,
   compositionText,
 } from '../../forecast/format/forecastFormat'
 
@@ -206,7 +207,7 @@ export function BrandIndicators({ header }: { header: BrandHeaderResponse }) {
 
       <ForecastCompositionDetail
         parts={brand.forecast}
-        remainingDays={header.periodStatus === 'open' ? header.workingDays?.remaining : null}
+        calendar={closeCalendar(header.periodStatus, header.workingDays)}
       />
     </section>
   )

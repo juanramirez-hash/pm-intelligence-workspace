@@ -30,9 +30,6 @@ import type {
   NormalizedPurchaseOrderRow,
 } from '../../src/features/data-center/importers/purchases/purchaseOrderTypes'
 import {
-  buildForecastWorkspace,
-} from '../../src/features/forecast-workspace/engine/buildForecastWorkspace'
-import {
   buildInventoryCatalogSummary,
   enrichInventoryPositions,
 } from '../../src/features/inventory-workspace/engine/inventoryCatalogEnrichment'
@@ -93,7 +90,8 @@ function buildScenario(
     repository,
     analytics: repository.inventoryAnalytics.getReport(),
     risks: repository.inventoryRiskOpportunity.getReport(),
-    forecast: buildForecastWorkspace(repository),
+    // MB-002B: the live forecast data is the inventory intelligence (Compras).
+    inventoryIntelligence: repository.forecast.getInventoryIntelligenceReport(),
     catalog: buildInventoryCatalogSummary(
       enrichInventoryPositions(
         positions.filter(
@@ -219,22 +217,30 @@ describe('SEC-003C missing costs', () => {
     })
   })
 
-  describe('forecast workspace', () => {
-    it('sums the inventory value of products with value and counts the rest', () => {
-      const { forecast } = buildScenario(hideInventoryCosts(isHikvision))
+  describe('forecast inventory intelligence', () => {
+    it('sums the affected value only over products with value and leaves the rest NULL', () => {
+      const { inventoryIntelligence } = buildScenario(hideInventoryCosts(isHikvision))
+      const withoutValue = inventoryIntelligence.items.filter(
+        (item) => item.inventory.inventoryValue === null,
+      )
 
-      expect(forecast.inventory.inventoryValue).toBe(4000)
-      expect(forecast.inventory.productsWithoutValue).toBe(2)
+      expect(inventoryIntelligence.summary.affectedInventoryValue).toBe(4000)
+      expect(withoutValue.map((item) => item.productId).sort()).toEqual(['H-1', 'H-2'])
+      expect(
+        inventoryIntelligence.items
+          .filter((item) => item.inventory.inventoryValue !== null)
+          .every((item) => item.inventory.inventoryValue !== 0),
+      ).toBe(true)
     })
 
-    it('returns NULL inventory and affected values without any value', () => {
-      const { forecast } = buildScenario(hideInventoryCosts(always))
+    it('returns NULL (never 0) for the affected value and every product without any value', () => {
+      const { inventoryIntelligence } = buildScenario(hideInventoryCosts(always))
 
-      expect(forecast.inventory.inventoryValue).toBeNull()
-      expect(forecast.inventory.affectedInventoryValue).toBeNull()
+      expect(inventoryIntelligence.items.length).toBeGreaterThan(0)
+      expect(inventoryIntelligence.summary.affectedInventoryValue).toBeNull()
 
-      for (const item of forecast.riskRanking) {
-        expect(item.inventoryValue).toBeNull()
+      for (const item of inventoryIntelligence.items) {
+        expect(item.inventory.inventoryValue).toBeNull()
       }
     })
   })

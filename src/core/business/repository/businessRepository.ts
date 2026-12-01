@@ -367,10 +367,6 @@ export class BusinessRepository {
     return this.projectBillingReconciliation.getReport()
   }
 
-  getProjectAwareForecastReport() {
-    return this.forecast.getProjectAwareReport()
-  }
-
   getPrices() {
     return this.prices.getAll()
   }

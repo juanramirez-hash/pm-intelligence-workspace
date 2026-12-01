@@ -105,7 +105,24 @@ describe('MB-002 Pronóstico wiring', () => {
     }
   })
 
-  it('the old Pronóstico is kept (MB-002B decides its removal)', () => {
-    expect(existsSync(join(ROOT, 'src/features/forecast-workspace/pages/ForecastWorkspacePage.tsx'))).toBe(true)
+  it('the old Pronóstico and its project-aware engine are gone (MB-002B); Compras keeps the inventory intelligence', () => {
+    for (const gone of [
+      'src/features/forecast-workspace',
+      'src/core/business/forecast/projectAwareForecastEngine.ts',
+      'src/core/business/forecast/projectAwareForecastContracts.ts',
+      'src/core/business/forecast/buildTransactionalForecastSeries.ts',
+    ]) {
+      expect(existsSync(join(ROOT, gone)), gone).toBe(false)
+    }
+
+    // Live: Compras builds its forecast from these (baseline of the product series).
+    for (const kept of [
+      'src/core/business/forecast/forecastInventoryIntelligence.ts',
+      'src/core/business/forecast/forecastBaselineEngine.ts',
+      'src/core/business/forecast/forecastCalendar.ts',
+      'src/core/business/repository/forecastDataQueries.ts',
+    ]) {
+      expect(existsSync(join(ROOT, kept)), kept).toBe(true)
+    }
   })
 })

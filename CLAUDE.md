@@ -119,7 +119,7 @@ Estado verificado contra el código el 29 oct 2026: `package.json` en **0.56.0**
 | Customer Intelligence | `/customers` | Migrado a BusinessRepository / `customerPeriods` |
 | Product Workspace | `/products` | Operativo |
 | Pricing Laboratory | `/pricing` | PL-001 a PL-015 completados |
-| Forecast | `/forecast` | MB-002: Pronóstico del cierre del mes (`src/features/forecast/`), una llamada a `/api/forecast` fuera de `DataHydrationGate`. El Forecast Workspace viejo (FW-001 a FW-010, `src/features/forecast-workspace/`) ya no tiene ruta; se borrará en MB-002B |
+| Forecast | `/forecast` | MB-002: Pronóstico del cierre del mes (`src/features/forecast/`), una llamada a `/api/forecast` fuera de `DataHydrationGate`. El Forecast Workspace viejo (FW-001 a FW-010) se borró en MB-002B; `ForecastDataQueries` solo conserva la inteligencia de inventario que lee Compras |
 | Inventory Workspace | `/inventory` | Cerrado (IW-001 a IW-006.1) |
 | Purchasing Workspace | `/purchasing` | PVW-001 (foundation) completado; evolución consultiva sin definir |
 | Actions Workspace | `/actions` | Operativo (acciones por PM de marca) |

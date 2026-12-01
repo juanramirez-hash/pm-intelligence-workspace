@@ -43,6 +43,7 @@ import {
 
 import {
   CLOSE_LABEL,
+  closeCalendar,
 } from '../../forecast/format/forecastFormat'
 
 const PACE_KPI_TONES: Record<PaceTone, KpiCardTone> = {
@@ -110,7 +111,7 @@ export function MyDayKpis({
         {targetScopeNote(portfolio)}
       </p>
 
-      <ForecastCompositionDetail parts={portfolio.forecast} remainingDays={remaining} />
+      <ForecastCompositionDetail parts={portfolio.forecast} calendar={closeCalendar(periodStatus, workingDays)} />
     </section>
   )
 }

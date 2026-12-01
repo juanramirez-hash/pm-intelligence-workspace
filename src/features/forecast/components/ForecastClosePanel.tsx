@@ -45,6 +45,7 @@ import {
   COST_HIDDEN_PORTFOLIO_NOTE,
   CONFIDENCE_CLASSES,
   SCENARIO_LABELS,
+  closeCalendar,
   SCENARIOS_NOTE,
   confidenceLabel,
   neededDailyText,
@@ -160,7 +161,7 @@ export function ForecastClosePanel({
               Composición del cierre
             </h3>
 
-            <ForecastCompositionTable parts={close} remainingDays={remaining} />
+            <ForecastCompositionTable parts={close} calendar={closeCalendar(periodStatus, workingDays)} />
 
             <p className="mt-2 text-xs text-slate-500">
               {stageRuleNote(stageProbabilities)}

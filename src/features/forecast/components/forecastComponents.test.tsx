@@ -244,6 +244,7 @@ describe('MB-002 /forecast: quality, status and reasons', () => {
     ))
 
     expect(closed).toContain('Mes cerrado: el cierre es la venta real.')
+    expect(closed).toContain('Ritmo restante Mes cerrado')
     expect(closed).toContain('Sin días hábiles restantes')
 
     const none = text(render(
@@ -256,6 +257,7 @@ describe('MB-002 /forecast: quality, status and reasons', () => {
     expect(none).toContain('Sin cierre: aún no hay días hábiles transcurridos para calcular el ritmo.')
     expect(none).toContain('Cierre del mes —')
     expect(none).toContain('Brecha —')
+    expect(none).toContain('Ritmo restante Aún no hay días hábiles transcurridos')
   })
 
   it('without a portfolio it says why (Spanish reason), no empty tables', () => {
@@ -389,6 +391,22 @@ describe('MB-002 brand tab Pronóstico', () => {
     expect(markup).not.toContain('<th class="whitespace-nowrap border-b border-slate-200 px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Marca</th>')
     expect(html).not.toMatch(BANNED)
     expect(markup).not.toContain('/forecast?brand=')
+  })
+
+  it('the brand tab also says "Mes cerrado" and "Sin días hábiles restantes" in "Ritmo restante"', () => {
+    const closed = text(render(
+      <BrandForecastContent
+        data={data({ periodStatus: 'closed', workingDays: { elapsed: 21, total: 21, remaining: 0, holidaysExcluded: true } })}
+      />,
+    ))
+    const noDays = text(render(
+      <BrandForecastContent
+        data={data({ workingDays: { elapsed: 21, total: 21, remaining: 0, holidaysExcluded: true } })}
+      />,
+    ))
+
+    expect(closed).toContain('Ritmo restante Mes cerrado')
+    expect(noDays).toContain('Ritmo restante Sin días hábiles restantes')
   })
 
   it('a brand without sales says so', () => {

@@ -499,197 +499,53 @@
       }
     ]
   },
-  "forecast": {
-    "inventory": {
-      "reportStatus": "ready",
+  "inventoryIntelligence": {
+    "summary": {
       "productsAnalyzed": 6,
-      "filteredProducts": 6,
       "productsWithProjectedDemand": 4,
       "productsWithoutProjectedDemand": 2,
       "criticalItems": 1,
       "highPriorityItems": 3,
-      "availableUnits": 85,
-      "inboundUnits": 13,
-      "inventoryValue": 17500,
-      "expectedDemandUnits": 59.44,
-      "remainingDemandUnits": 15.44,
-      "projectedAvailableAfterDemand": 73.56,
-      "projectedSupplyAfterDemand": 83.56,
+      "stockoutRisks": 0,
+      "currentPeriodShortages": 1,
+      "lowCoverageProducts": 1,
+      "excessStockProducts": 0,
+      "noProjectedDemandProducts": 2,
       "supersededInventoryProducts": 1,
+      "inboundRecoveries": 0,
       "replacementRecoveries": 1,
-      "affectedInventoryValue": 4000,
-      "coverage": {
-        "unavailable": 0,
-        "noDemand": 2,
-        "stockout": 0,
-        "shortage": 1,
-        "low": 1,
-        "balanced": 2,
-        "excess": 0
-      }
+      "affectedInventoryValue": 4000
     },
-    "riskRanking": [
+    "items": [
       {
-        "id": "risk::P-OLD",
-        "category": "risk",
-        "signalType": "current-period-shortage",
+        "productId": "P-OLD",
         "priority": "critical",
-        "score": 90,
-        "title": "Cobertura insuficiente para el cierre",
-        "rationale": "La disponibilidad actual no cubre la demanda esperada restante del periodo.",
-        "recommendedAction": "Cubrir la brecha esperada del periodo y revisar entradas o sustitutos.",
-        "productId": "P-OLD",
-        "productName": "P-OLD",
-        "model": "P-OLD",
-        "brandId": "UNV",
-        "confidenceLevel": "low",
-        "expectedDemandUnits": 10,
-        "remainingDemandUnits": 8,
-        "availableUnits": 4,
-        "inboundUnits": 3,
-        "availableCoverageMonths": 0.4,
-        "supplyCoverageMonths": 0.7,
-        "inventoryValue": 400,
-        "isSuperseded": true,
-        "navigation": {
-          "entityType": "product",
-          "entityId": "P-OLD",
-          "label": "P-OLD",
-          "href": "/products/P-OLD"
-        },
-        "replacementNavigation": {
-          "entityType": "product",
-          "entityId": "P-NEW",
-          "label": "P-NEW",
-          "href": "/products/P-NEW"
-        }
+        "inventoryValue": 400
       },
       {
-        "id": "risk::P-1",
-        "category": "risk",
-        "signalType": "low-coverage",
-        "priority": "high",
-        "score": 77,
-        "title": "Cobertura baja",
-        "rationale": "La disponibilidad representa menos de un mes de demanda esperada.",
-        "recommendedAction": "Revisar reposición antes de que la cobertura caiga por debajo de la demanda esperada.",
         "productId": "P-1",
-        "productName": "P-1",
-        "model": "P-1",
-        "brandId": "UNV",
-        "confidenceLevel": "low",
-        "expectedDemandUnits": 12.13,
-        "remainingDemandUnits": 2.13,
-        "availableUnits": 5,
-        "inboundUnits": 10,
-        "availableCoverageMonths": 0.4122,
-        "supplyCoverageMonths": 1.2366,
-        "inventoryValue": 800,
-        "isSuperseded": false,
-        "navigation": {
-          "entityType": "product",
-          "entityId": "P-1",
-          "label": "P-1",
-          "href": "/products/P-1"
-        },
-        "replacementNavigation": null
+        "priority": "high",
+        "inventoryValue": 800
       },
       {
-        "id": "risk::P-IDLE",
-        "category": "risk",
-        "signalType": "no-projected-demand",
-        "priority": "high",
-        "score": 72,
-        "title": "Inventario sin demanda proyectada",
-        "rationale": "El producto tiene inventario o entradas, pero Forecast Baseline no dispone de una demanda mensual proyectada.",
-        "recommendedAction": "Revisar continuidad, promoción, sustitución o depuración del inventario sin forecast.",
         "productId": "P-IDLE",
-        "productName": "P-IDLE",
-        "model": "P-IDLE",
-        "brandId": "UNV",
-        "confidenceLevel": null,
-        "expectedDemandUnits": null,
-        "remainingDemandUnits": null,
-        "availableUnits": 20,
-        "inboundUnits": 0,
-        "availableCoverageMonths": null,
-        "supplyCoverageMonths": null,
-        "inventoryValue": 2000,
-        "isSuperseded": false,
-        "navigation": {
-          "entityType": "product",
-          "entityId": "P-IDLE",
-          "label": "P-IDLE",
-          "href": "/products/P-IDLE"
-        },
-        "replacementNavigation": null
+        "priority": "high",
+        "inventoryValue": 2000
       },
       {
-        "id": "risk::P-NEW",
-        "category": "risk",
-        "signalType": "no-projected-demand",
-        "priority": "high",
-        "score": 72,
-        "title": "Inventario sin demanda proyectada",
-        "rationale": "El producto tiene inventario o entradas, pero Forecast Baseline no dispone de una demanda mensual proyectada.",
-        "recommendedAction": "Revisar continuidad, promoción, sustitución o depuración del inventario sin forecast.",
         "productId": "P-NEW",
-        "productName": "P-NEW",
-        "model": "P-NEW",
-        "brandId": "UNV",
-        "confidenceLevel": null,
-        "expectedDemandUnits": null,
-        "remainingDemandUnits": null,
-        "availableUnits": 8,
-        "inboundUnits": 0,
-        "availableCoverageMonths": null,
-        "supplyCoverageMonths": null,
-        "inventoryValue": 800,
-        "isSuperseded": false,
-        "navigation": {
-          "entityType": "product",
-          "entityId": "P-NEW",
-          "label": "P-NEW",
-          "href": "/products/P-NEW"
-        },
-        "replacementNavigation": null
-      }
-    ],
-    "opportunityRanking": [
-      {
-        "id": "opportunity::P-OLD",
-        "category": "opportunity",
-        "signalType": "replacement-recovery",
         "priority": "high",
-        "score": 70,
-        "title": "Sustituto con inventario disponible",
-        "rationale": "La ruta de sustitución resuelta tiene unidades disponibles que pueden apoyar la continuidad comercial.",
-        "recommendedAction": "Cubrir la brecha esperada del periodo y revisar entradas o sustitutos.",
-        "productId": "P-OLD",
-        "productName": "P-OLD",
-        "model": "P-OLD",
-        "brandId": "UNV",
-        "confidenceLevel": "low",
-        "expectedDemandUnits": 10,
-        "remainingDemandUnits": 8,
-        "availableUnits": 4,
-        "inboundUnits": 3,
-        "availableCoverageMonths": 0.4,
-        "supplyCoverageMonths": 0.7,
-        "inventoryValue": 400,
-        "isSuperseded": true,
-        "navigation": {
-          "entityType": "product",
-          "entityId": "P-OLD",
-          "label": "P-OLD",
-          "href": "/products/P-OLD"
-        },
-        "replacementNavigation": {
-          "entityType": "product",
-          "entityId": "P-NEW",
-          "label": "P-NEW",
-          "href": "/products/P-NEW"
-        }
+        "inventoryValue": 800
+      },
+      {
+        "productId": "H-1",
+        "priority": "none",
+        "inventoryValue": 12600
+      },
+      {
+        "productId": "H-2",
+        "priority": "none",
+        "inventoryValue": 900
       }
     ]
   },

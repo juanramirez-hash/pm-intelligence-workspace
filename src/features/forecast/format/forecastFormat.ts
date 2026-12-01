@@ -10,6 +10,7 @@ import {
 import type {
   ForecastConfidenceLevel,
   ForecastContribution,
+  ForecastPeriodStatus,
   ForecastView,
 } from '../api/forecastTypes'
 
@@ -102,6 +103,64 @@ export interface CloseParts {
   close: number | null
 }
 
+/** The month of the close: its status and its business days. */
+export interface CloseCalendar {
+  periodStatus: ForecastPeriodStatus | null | undefined
+  remaining: number | null | undefined
+  elapsed: number | null | undefined
+}
+
+/** Builds the calendar of a close from a response (status and working days). */
+export function closeCalendar(
+  periodStatus: ForecastPeriodStatus | null | undefined,
+  workingDays: { remaining: number, elapsed: number } | null | undefined,
+): CloseCalendar {
+  return {
+    periodStatus,
+    remaining: workingDays?.remaining,
+    elapsed: workingDays?.elapsed,
+  }
+}
+
+export const PACE_CLOSED = 'Mes cerrado'
+export const PACE_NO_REMAINING_DAYS = 'Sin días hábiles restantes'
+export const PACE_NO_ELAPSED_DAYS = 'Aún no hay días hábiles transcurridos'
+
+/**
+ * Detail of "Ritmo restante": why there is no pace to project (closed month, no
+ * business days left, none elapsed yet) or the pace and the days it multiplies.
+ */
+export function paceDetailText(
+  parts: Pick<CloseParts, 'dailyPace'>,
+  calendar?: CloseCalendar | null,
+): string {
+  if (calendar?.periodStatus === 'closed') {
+    return PACE_CLOSED
+  }
+
+  if (calendar?.periodStatus === 'after-cutoff') {
+    return 'Mes posterior al corte de datos'
+  }
+
+  if (calendar?.periodStatus === 'open' && calendar.remaining === 0) {
+    return PACE_NO_REMAINING_DAYS
+  }
+
+  if (calendar?.periodStatus === 'open' && calendar.elapsed === 0) {
+    return PACE_NO_ELAPSED_DAYS
+  }
+
+  if (parts.dailyPace === null) {
+    return PACE_NO_ELAPSED_DAYS
+  }
+
+  const remaining = calendar?.remaining
+
+  return typeof remaining === 'number'
+    ? `${formatMoney(parts.dailyPace)} por día × ${formatInteger(remaining)} ${remaining === 1 ? 'día hábil restante' : 'días hábiles restantes'}`
+    : `${formatMoney(parts.dailyPace)} por día hábil`
+}
+
 export interface CompositionLine {
   key: 'real' | 'pace' | 'projects'
   label: string
@@ -117,13 +176,9 @@ export interface CompositionLine {
  */
 export function compositionLines(
   parts: CloseParts,
-  remainingDays?: number | null,
+  calendar?: CloseCalendar | null,
 ): CompositionLine[] {
-  const paceDetail = parts.dailyPace === null
-    ? 'Sin ritmo: no hay días hábiles transcurridos o ya no quedan'
-    : typeof remainingDays === 'number'
-      ? `${formatMoney(parts.dailyPace)} por día × ${formatInteger(remainingDays)} ${remainingDays === 1 ? 'día hábil restante' : 'días hábiles restantes'}`
-      : `${formatMoney(parts.dailyPace)} por día hábil`
+  const paceDetail = paceDetailText(parts, calendar)
 
   return [
     {

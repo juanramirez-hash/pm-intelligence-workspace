@@ -34,9 +34,6 @@ import {
   buildInventoryBusinessModel,
 } from '../../src/features/data-center/importers/inventory/inventoryBusinessModel'
 import {
-  buildForecastWorkspace,
-} from '../../src/features/forecast-workspace/engine/buildForecastWorkspace'
-import {
   buildInventoryCatalogSummary,
   enrichInventoryPositions,
 } from '../../src/features/inventory-workspace/engine/inventoryCatalogEnrichment'
@@ -103,7 +100,7 @@ function buildOutputs() {
         products.find((product) => product.code === code),
     },
   )
-  const forecast = buildForecastWorkspace(repository)
+  const inventoryIntelligence = repository.forecast.getInventoryIntelligenceReport()
 
   return serialize({
     inventoryAnalytics:
@@ -122,10 +119,15 @@ function buildOutputs() {
       requests: [],
       referenceDate: REFERENCE_DATE,
     }),
-    forecast: {
-      inventory: forecast.inventory,
-      riskRanking: forecast.riskRanking,
-      opportunityRanking: forecast.opportunityRanking,
+    // MB-002B: replaces the old "forecast" section (Pronóstico viejo). It is
+    // generated with the code of that day, not with pre-SEC-003C values.
+    inventoryIntelligence: {
+      summary: inventoryIntelligence.summary,
+      items: inventoryIntelligence.items.map((item) => ({
+        productId: item.productId,
+        priority: item.priority,
+        inventoryValue: item.inventory.inventoryValue,
+      })),
     },
     dataCenterInventorySummary:
       buildInventoryBusinessModel(
