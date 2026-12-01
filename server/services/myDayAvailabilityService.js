@@ -207,42 +207,71 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
  * sales queries use: Vendidos and Por recuperar of the Productos tab) and, for an
  * item without sales, the model of the positions of the inventory import. null
  * when neither has it: the screens then show only the key.
+ *
+ * MB-003-HOTFIX2: with brandKeys the sales are read through
+ * idx_sales_facts_brand_key_sale_date (brand_key(brand), sale_date) first and the
+ * key of the article is compared after: the page only has the articles of a few
+ * brands, so the 24 months of ALL the brands are no longer scanned. The key of the
+ * ARTICLE is normalized on the column exactly as before (itemKeySql): the result is
+ * the same, only fewer rows reach that comparison. The cheap test (the row has a
+ * model) goes before the regular expression. Without brandKeys (an article with
+ * no brand) it is the query of HOTFIX1.
  */
-export function itemModelsQuery(itemKeys, cutoff, importId) {
+export function itemModelsQuery(itemKeys, cutoff, importId, brandKeys = null) {
+  const byBrand = Array.isArray(brandKeys)
+  const salesBrand = byBrand ? 'brand_key(f.brand) = ANY($4::TEXT[]) AND ' : ''
+  const stockBrand = byBrand ? 'brand_key(brand) = ANY($4::TEXT[]) AND ' : ''
+
   return {
     sql: `SELECT item_key, MAX(model) AS model
             FROM (
-              SELECT ${itemKeySql('product_name')} AS item_key, NULLIF(BTRIM(model), '') AS model
-                FROM sales_facts
-               WHERE sale_date >= ($2::DATE - INTERVAL '24 months')::DATE
-                 AND ${itemKeySql('product_name')} = ANY($1::TEXT[])
+              SELECT ${itemKeySql('f.product_name')} AS item_key, NULLIF(BTRIM(f.model), '') AS model
+                FROM sales_facts f
+               WHERE ${salesBrand}f.sale_date >= ($2::DATE - INTERVAL '24 months')::DATE
+                 AND NULLIF(BTRIM(f.model), '') IS NOT NULL
+                 AND ${itemKeySql('f.product_name')} = ANY($1::TEXT[])
               UNION ALL
               SELECT ${itemKeySql('product_name')} AS item_key, NULLIF(BTRIM(model), '') AS model
                 FROM inventory_snapshots
-               WHERE import_id = $3::BIGINT
+               WHERE ${stockBrand}import_id = $3::BIGINT
                  AND ${itemKeySql('product_name')} = ANY($1::TEXT[])
             ) models
            WHERE model IS NOT NULL
            GROUP BY 1`,
-    params: [itemKeys, cutoff, importId ?? null],
+    params: byBrand
+      ? [itemKeys, cutoff, importId ?? null, brandKeys]
+      : [itemKeys, cutoff, importId ?? null],
   }
 }
 
-export async function loadItemModels(pool, itemKeys, cutoff, importId) {
-  if (itemKeys.length === 0 || !cutoff) {
+export async function loadItemModels(pool, itemKeys, cutoff, importId, brandKeys = null) {
+  if (itemKeys.length === 0 || !cutoff || (Array.isArray(brandKeys) && brandKeys.length === 0)) {
     return new Map()
   }
 
-  const { sql, params } = itemModelsQuery(itemKeys, cutoff, importId)
+  const { sql, params } = itemModelsQuery(itemKeys, cutoff, importId, brandKeys)
 
   return new Map((await pool.query(sql, params)).rows.map((row) => [row.item_key, row.model]))
 }
 
-/** The rows of a page with their model (null when the item has none). */
+/**
+ * The rows of a page with their model (null when the item has none). The rows
+ * say their brand (brandKey): the models are read for those brands only; the rows
+ * with no brand go in a query of their own (without the brand filter).
+ */
 export async function attachItemModels(pool, rows, cutoff, importId) {
-  const models = await loadItemModels(pool, rows.map((row) => row.itemKey), cutoff, importId)
+  const branded = rows.filter((row) => row.brandKey)
+  const unbranded = rows.filter((row) => !row.brandKey)
+  const brandKeys = [...new Set(branded.map((row) => row.brandKey))]
+  const [withBrand, withoutBrand] = await Promise.all([
+    loadItemModels(pool, branded.map((row) => row.itemKey), cutoff, importId, brandKeys),
+    loadItemModels(pool, unbranded.map((row) => row.itemKey), cutoff, importId, null),
+  ])
 
-  return rows.map((row) => ({ ...row, model: models.get(row.itemKey) ?? null }))
+  return rows.map((row) => ({
+    ...row,
+    model: (row.brandKey ? withBrand : withoutBrand).get(row.itemKey) ?? null,
+  }))
 }
 
 /** Net units sold per item between two dates (both included). */

@@ -1,3 +1,7 @@
+# 0.57.0-MB-003-HOTFIX2 models query
+
+- The query of the models of the articles of a page (Mi día and Productos) filters the sales by the brands of the page and the date range first (`idx_sales_facts_brand_key_sale_date`), with the cheap test (the row has a model) before the regular expression of the key; the key is still normalized on the article column, so the result is the same. The rows with no brand use the previous query. The EXPLAIN script measures both (13 blocks).
+
 # 0.57.0-MB-003-HOTFIX1 product model and plan cards
 
 - Every product list shows KEY and MODEL ("CB02BBEL03 · 5302UE 008U1000", only the key without a model): Inteligencia (signals, summary, plan), the Productos tab (Clave and Modelo in the three filters), Mi día (agotados and por agotarse) and the out-of-stock list of the brand page. Model source: `sales_facts.model` (the sales queries), falling back to `inventory_snapshots.model`.

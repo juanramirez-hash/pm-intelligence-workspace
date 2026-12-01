@@ -64,10 +64,10 @@ describe('MB-003 EXPLAIN script', () => {
   it('is read only and one block per query, each inside its own savepoint', () => {
     expect(script.startsWith('\\set ON_ERROR_STOP off\nBEGIN READ ONLY;')).toBe(true)
     expect(script.trimEnd().endsWith('ROLLBACK;')).toBe(true)
-    expect(prepared.size).toBe(12)
-    expect(executes).toHaveLength(12)
+    expect(prepared.size).toBe(13)
+    expect(executes).toHaveLength(13)
 
-    for (let block = 1; block <= 12; block += 1) {
+    for (let block = 1; block <= 13; block += 1) {
       const start = lines.indexOf(`SAVEPOINT s${block};`)
 
       expect(start, `block ${block}`).toBeGreaterThan(-1)
@@ -106,6 +106,7 @@ describe('MB-003 EXPLAIN script', () => {
       itemRevenueQuery(['x'], resolveSalesWindow('2026-11-26')!),
       customerRecoveryQuery('BELDEN', recovery),
       productRecoveryQuery('BELDEN', recovery, recovery.base[0]!, last),
+      itemModelsQuery(['x'], '2026-11-26', 1, ['BELDEN']),
       itemModelsQuery(['x'], '2026-11-26', 1),
       openRuleActionsQuery('BELDEN', ['x']),
     ]
@@ -123,7 +124,9 @@ describe('MB-003 EXPLAIN script', () => {
     expect(executes[6]).toContain("'2026-10-27', 1000, 10)")
     expect(executes[7]).toContain("q8('2026-08-27', '2026-11-26', :'item_keys'::TEXT[])")
     // The models of the articles of a page: the item keys and the latest inventory import.
-    expect(executes[10]).toContain("q11(:'item_keys'::TEXT[], '2026-11-26', :inventory_import)")
+    expect(executes[10]).toContain("q11(:'item_keys'::TEXT[], '2026-11-26', :inventory_import, ARRAY['BELDEN']::TEXT[])")
+    // The articles with no brand: the query without the brand filter.
+    expect(executes[11]).toContain("q12(:'item_keys'::TEXT[], '2026-11-26', :inventory_import)")
   })
 
   it('a query without parameters would be executed without parentheses', () => {
