@@ -14,13 +14,15 @@
 //
 // It runs the REAL routers of the server in this process (no code is copied), on an
 // ephemeral port, with a fake authenticated user. EVERY query of the pool is timed and
-// attributed to the endpoint that ran it. It writes nothing: each connection of the
-// pool is put in read-only mode (SET default_transaction_read_only = on) and the
-// script checks it before it starts.
+// attributed to the endpoint that ran it. It writes nothing: every connection of the
+// pool starts in read-only mode (the startup parameter default_transaction_read_only=on,
+// through PGOPTIONS) and the script checks it before it starts.
 //
 // Usage (from server/, as the application user):
 //   node scripts/simulateMyDayViews.js
 //   node scripts/simulateMyDayViews.js --mine=BELDEN,UNVUNIVIEW,ZKTECO --period=2026-11 --repeat=2
+//   # A whole (closed) month: its last day is before the data cutoff, so the month is complete.
+//   node scripts/simulateMyDayViews.js --mine=BELDEN,UNVUNIVIEW,ZKTECO --period=2026-10 --repeat=2
 //
 // --mine=A,B,C   the brand keys of a PM: runs "Mis marcas" next to "Todas"
 // --period=YYYY-MM  period of the screens (default: the month of the data cutoff)
@@ -36,6 +38,31 @@
 // browser does, and reports the wall time of the whole page.
 
 const NON_ADDITIVE = ['customers', 'products', 'documents']
+
+// Parity tolerance: ratios (margin, attainment) 1e-9 (SQL NUMERIC against a JS float
+// differ by ~1e-17); amounts and quantities to the cent.
+export const RATIO_TOLERANCE = 1e-9
+export const MONEY_TOLERANCE = 0.005
+const RATIO_FIELDS = ['grossMargin', 'attainment']
+
+/** { 'target.grossMargin': 0.2, ... }: the fields of a month, flat. */
+function flatten(value, prefix = '') {
+  return Object.entries(value ?? {}).flatMap(([key, item]) =>
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? flatten(item, `${prefix}${key}.`)
+      : [[`${prefix}${key}`, item]])
+}
+
+/** The same number: ratios within 1e-9, amounts to the cent; anything else must be equal. */
+export function sameValue(path, left, right) {
+  if (typeof left === 'number' && typeof right === 'number') {
+    const tolerance = RATIO_FIELDS.includes(path.split('.').at(-1)) ? RATIO_TOLERANCE : MONEY_TOLERANCE
+
+    return Math.abs(left - right) <= tolerance
+  }
+
+  return left === right
+}
 
 /** Plain text of a query for the report: one line, cut. */
 export function sqlPreview(sql, max = 150) {
@@ -59,9 +86,12 @@ export function summarizeEndpoint(label, wallMs, bytes, queries) {
   }
 }
 
-/** The months of two series that differ, ignoring what a portfolio cannot add. */
+/**
+ * The fields of two series that differ, ignoring what a portfolio cannot add
+ * (customers, products, documents). Ratios (margin, attainment) use a 1e-9 tolerance and
+ * amounts the cent. Each line names the side: ficha = the brand page, cartera = the portfolio.
+ */
 export function seriesDifferences(brandSeries, portfolioSeries) {
-  const strip = (month) => Object.fromEntries(Object.entries(month).filter(([key]) => !NON_ADDITIVE.includes(key)))
   const differences = []
 
   if (!Array.isArray(brandSeries) || !Array.isArray(portfolioSeries)) {
@@ -69,15 +99,17 @@ export function seriesDifferences(brandSeries, portfolioSeries) {
   }
 
   if (brandSeries.length !== portfolioSeries.length) {
-    differences.push(`months: ${brandSeries.length} vs ${portfolioSeries.length}`)
+    differences.push(`months: ficha ${brandSeries.length} vs cartera ${portfolioSeries.length}`)
   }
 
   brandSeries.forEach((month, index) => {
-    const left = JSON.stringify(strip(month))
-    const right = JSON.stringify(strip(portfolioSeries[index] ?? {}))
+    const ficha = new Map(flatten(month).filter(([path]) => !NON_ADDITIVE.includes(path)))
+    const cartera = new Map(flatten(portfolioSeries[index] ?? {}).filter(([path]) => !NON_ADDITIVE.includes(path)))
 
-    if (left !== right) {
-      differences.push(`${month.periodId}: ${left} vs ${right}`)
+    for (const path of new Set([...ficha.keys(), ...cartera.keys()])) {
+      if (!sameValue(path, ficha.get(path), cartera.get(path))) {
+        differences.push(`${month.periodId} ${path}: ficha ${JSON.stringify(ficha.get(path) ?? null)} vs cartera ${JSON.stringify(cartera.get(path) ?? null)}`)
+      }
     }
   })
 
@@ -117,6 +149,12 @@ export async function main(args = process.argv.slice(2)) {
 
   await import('dotenv/config')
 
+  // Read only from the start of every connection: a startup parameter (PGOPTIONS is read by
+  // pg), not a query on the pool 'connect' event. That event does not wait for the query, so
+  // the first real query went to the client while it was still running the SET and pg warned
+  // "Calling client.query() when the client is already executing a query".
+  process.env.PGOPTIONS = [process.env.PGOPTIONS, '-c default_transaction_read_only=on'].filter(Boolean).join(' ')
+
   const { default: express } = await import('express')
   const { pool } = await import('../db/pool.js')
   const { normalizeBrandKeys } = await import('../middleware/requireBrandScope.js')
@@ -128,9 +166,6 @@ export async function main(args = process.argv.slice(2)) {
   const mine = normalizeBrandKeys((option('mine', '') ?? '').split(',').filter(Boolean))
 
   // Every connection of the pool is read only; checked below.
-  pool.on('connect', (client) => {
-    client.query('SET default_transaction_read_only = on').catch(() => {})
-  })
 
   const readOnly = (await pool.query('SHOW transaction_read_only')).rows[0]?.transaction_read_only
 

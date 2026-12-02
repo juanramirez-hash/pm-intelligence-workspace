@@ -7,6 +7,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  seriesDifferences,
+} from '../../server/scripts/simulateMyDayViews.js'
+
+import {
   buildMonthlySeries,
 } from '../../server/services/brandRules.js'
 
@@ -40,7 +44,9 @@ const row = (
   period_id: period,
   revenue,
   gross_profit: grossProfit,
-  gross_margin: revenue !== 0 ? grossProfit / revenue : null,
+  // The materialized view stores the margin as a NUMERIC; the portfolio computes it as a float,
+  // so they differ in the last digits (~1e-17 in production): the parity has a tolerance.
+  gross_margin: revenue !== 0 ? grossProfit / revenue + 1e-12 : null,
   quantity: Math.round(revenue / 100),
   active_customers: customers,
   active_products: 7,
@@ -198,11 +204,9 @@ describe('EX-001 parity: a portfolio of one brand is the series of the brand pag
     const { pool } = memoryPool()
     const fromBrand = await loadMonthlySeriesRows(pool, brand, '2024-12', '2026-11')
     const fromPortfolio = await loadPortfolioMonthlySeriesRows(pool, [brand], '2024-12', '2026-11')
-    const strip = (months: Array<Record<string, unknown>>) =>
-      months.map(({ customers: _c, products: _p, documents: _d, ...month }) => month)
 
     expect(fromPortfolio.map((item) => item.periodId)).toEqual(fromBrand.map((item) => item.periodId))
-    expect(strip(seriesOf(fromPortfolio))).toEqual(strip(seriesOf(fromBrand)))
+    expect(seriesDifferences(seriesOf(fromBrand), seriesOf(fromPortfolio))).toEqual([])
     expect(seriesOf(fromPortfolio)).toHaveLength(24)
   })
 

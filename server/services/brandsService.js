@@ -8,6 +8,11 @@ import {
 } from './myDayAvailabilityService.js'
 
 import {
+  combineMonthTarget,
+  targetAggregateOfBrand,
+} from './brandRules.js'
+
+import {
   monthEnd,
 } from './metricPeriods.js'
 
@@ -372,11 +377,14 @@ export function targetsRangeQuery(brandKey, fromPeriod, toPeriod) {
 export async function loadTargetsRange(pool, brandKey, fromPeriod, toPeriod) {
   const { sql, params } = targetsRangeQuery(brandKey, fromPeriod, toPeriod)
 
+  // A brand page is a set of one brand: the same rule as the portfolio (brandRules.combineMonthTarget).
   return (await pool.query(sql, params)).rows.map((row) => ({
     periodId: row.period_id,
-    revenue: toNumber(row.target_revenue),
-    grossProfit: toNumber(row.target_gross_profit),
-    grossMargin: toNumber(row.target_gross_margin),
+    ...combineMonthTarget(targetAggregateOfBrand({
+      revenue: toNumber(row.target_revenue),
+      grossProfit: toNumber(row.target_gross_profit),
+      grossMargin: toNumber(row.target_gross_margin),
+    })),
   }))
 }
 
@@ -384,6 +392,11 @@ export async function loadTargetsRange(pool, brandKey, fromPeriod, toPeriod) {
  * MB-001C: monthly quota of a portfolio = the latest stored target of each
  * brand and month (like brand_period_scorecard), summed by month. brandKeys
  * null = every target loaded (brands without sales included).
+ *
+ * EX-001-HOTFIX1: besides the sums it returns the weighted margin (target_revenue x
+ * target_gross_margin) and the coverage counts that brandRules.combineMonthTarget needs: the
+ * margin and the gross profit of a set of brands exist only when every brand with a revenue
+ * target has them. The margins are never averaged here nor in JavaScript.
  */
 export function portfolioTargetsRangeQuery(brandKeys, fromPeriod, toPeriod) {
   const params = [fromPeriod, toPeriod]
@@ -394,11 +407,21 @@ export function portfolioTargetsRangeQuery(brandKeys, fromPeriod, toPeriod) {
   }
 
   return {
-    sql: `SELECT period_id, SUM(target_revenue) AS target_revenue,
-                 SUM(target_gross_profit) AS target_gross_profit
+    sql: `SELECT period_id,
+                 COUNT(*) AS brands,
+                 SUM(target_revenue) AS target_revenue,
+                 SUM(target_gross_profit) AS target_gross_profit,
+                 MAX(target_gross_margin) AS max_margin,
+                 COUNT(*) FILTER (WHERE target_revenue > 0) AS with_revenue,
+                 COUNT(*) FILTER (WHERE target_revenue > 0 AND target_gross_profit IS NOT NULL) AS with_gross_profit,
+                 COUNT(*) FILTER (WHERE target_revenue > 0 AND target_gross_margin IS NOT NULL) AS with_margin,
+                 SUM(target_revenue) FILTER (WHERE target_revenue > 0) AS revenue_base,
+                 SUM(target_gross_profit) FILTER (WHERE target_revenue > 0) AS gross_profit_base,
+                 SUM(target_revenue * target_gross_margin)
+                   FILTER (WHERE target_revenue > 0 AND target_gross_margin IS NOT NULL) AS weighted_margin
             FROM (
               SELECT DISTINCT ON (period_id, brand_key(brand_id))
-                     period_id, target_revenue, target_gross_profit
+                     period_id, target_revenue, target_gross_profit, target_gross_margin
                 FROM brand_targets
                WHERE period_id BETWEEN $1 AND $2${brandFilter}
                ORDER BY period_id, brand_key(brand_id), updated_at DESC, id DESC
@@ -414,9 +437,18 @@ export async function loadPortfolioTargetsRange(pool, brandKeys, fromPeriod, toP
 
   return (await pool.query(sql, params)).rows.map((row) => ({
     periodId: row.period_id,
-    revenue: toNumber(row.target_revenue),
-    grossProfit: toNumber(row.target_gross_profit),
-    grossMargin: null,
+    ...combineMonthTarget({
+      brands: toCount(row.brands),
+      revenue: toNumber(row.target_revenue),
+      grossProfit: toNumber(row.target_gross_profit),
+      maxMargin: toNumber(row.max_margin),
+      withRevenue: toCount(row.with_revenue),
+      withGrossProfit: toCount(row.with_gross_profit),
+      withMargin: toCount(row.with_margin),
+      revenueBase: toCount(row.revenue_base),
+      grossProfitBase: toNumber(row.gross_profit_base),
+      weightedMargin: toCount(row.weighted_margin),
+    }),
   }))
 }
 

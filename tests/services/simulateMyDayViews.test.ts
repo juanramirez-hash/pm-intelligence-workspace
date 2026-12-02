@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   main,
+  MONEY_TOLERANCE,
+  RATIO_TOLERANCE,
+  sameValue,
   seriesDifferences,
   sqlPreview,
   summarizeEndpoint,
@@ -31,8 +34,8 @@ describe('EX-001 simulation helpers', () => {
     expect(sqlPreview('x'.repeat(300), 20).endsWith('…')).toBe(true)
   })
 
-  const month = (periodId: string, revenue: number | null, extra = {}) => ({
-    periodId, hasSales: revenue !== null, partial: false, revenue, target: null, attainment: null, ...extra,
+  const month = (periodId: string, revenue: number | null, extra: Record<string, unknown> = {}) => ({
+    periodId, hasSales: revenue !== null, partial: false, revenue, grossMargin: null, target: null, attainment: null, ...extra,
   })
 
   it('the series parity ignores what a portfolio cannot add (customers, products, documents)', () => {
@@ -45,10 +48,33 @@ describe('EX-001 simulation helpers', () => {
   it('the series parity reports the months that differ, and a missing series', () => {
     const differences = seriesDifferences([month('2026-10', 100), month('2026-11', 200)], [month('2026-10', 100), month('2026-11', 201)])
 
-    expect(differences).toHaveLength(1)
-    expect(differences[0]).toContain('2026-11')
-    expect(seriesDifferences([month('2026-10', 1)], [])[0]).toContain('months: 1 vs 0')
+    expect(differences).toEqual(['2026-11 revenue: ficha 200 vs cartera 201'])
+    expect(seriesDifferences([month('2026-10', 1)], [])[0]).toContain('months: ficha 1 vs cartera 0')
     expect(seriesDifferences(undefined, [])).toEqual(['series missing'])
+  })
+
+  it('ratios (margin, attainment) use a 1e-9 tolerance: 1e-17 is the same, 1e-6 is not', () => {
+    const ficha = [month('2026-10', 100, { grossMargin: 0.2, attainment: 0.75, target: { revenue: 100, grossMargin: 0.2 } })]
+
+    expect(seriesDifferences(ficha, [month('2026-10', 100, { grossMargin: 0.2 + 3e-17, attainment: 0.75 - 1e-12, target: { revenue: 100, grossMargin: 0.2 + 1e-12 } })])).toEqual([])
+    expect(seriesDifferences(ficha, [month('2026-10', 100, { grossMargin: 0.200001, attainment: 0.75, target: { revenue: 100, grossMargin: 0.2 } })]))
+      .toEqual(['2026-10 grossMargin: ficha 0.2 vs cartera 0.200001'])
+    expect(RATIO_TOLERANCE).toBe(1e-9)
+  })
+
+  it('amounts are compared to the cent: half a cent is the same, two cents are not', () => {
+    expect(seriesDifferences([month('2026-10', 100.004)], [month('2026-10', 100)])).toEqual([])
+    expect(seriesDifferences([month('2026-10', 100.02)], [month('2026-10', 100)])).toHaveLength(1)
+    expect(MONEY_TOLERANCE).toBe(0.005)
+  })
+
+  it('a value on one side only is a difference (null against a number), in both directions, and names the side', () => {
+    const withMargin = month('2026-10', 100, { target: { revenue: 100, grossProfit: 20, grossMargin: 0.2 } })
+    const withoutMargin = month('2026-10', 100, { target: { revenue: 100, grossProfit: 20, grossMargin: null } })
+
+    expect(seriesDifferences([withMargin], [withoutMargin])).toEqual(['2026-10 target.grossMargin: ficha 0.2 vs cartera null'])
+    expect(seriesDifferences([withoutMargin], [withMargin])).toEqual(['2026-10 target.grossMargin: ficha null vs cartera 0.2'])
+    expect(sameValue('target.grossMargin', null, 0)).toBe(false)
   })
 })
 
@@ -100,8 +126,11 @@ describe('EX-001 the script runs the real routers and reports', () => {
 
     const output = logs.join('\n')
 
-    // Read only: the connections are put in read-only mode and checked before starting.
-    expect(fake.pool.on).toHaveBeenCalledWith('connect', expect.any(Function))
+    // Read only: every connection starts read only through a startup parameter (not a query
+    // on the pool 'connect' event, which made pg warn "already executing a query") and it
+    // is checked before starting.
+    expect(process.env.PGOPTIONS).toContain('-c default_transaction_read_only=on')
+    expect(fake.pool.on).not.toHaveBeenCalled()
     expect(output).toContain('solo lectura: on')
     // Mi día in Todas with ALL its blocks, and in Mis marcas.
     for (const label of [

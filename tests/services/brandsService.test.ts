@@ -231,9 +231,11 @@ describe('MB-001C portfolio queries', () => {
   })
 
   it('the quota of a portfolio is the latest target of each brand and month, summed by month', async () => {
+    // EX-001-HOTFIX1: the query also returns the coverage counts and the weighted margin.
+    const noExtras = { max_margin: null, with_gross_profit: '0', with_margin: '0', gross_profit_base: null, weighted_margin: null }
     const { pool, sql, params } = fakePool([
-      { period_id: '2026-01', target_revenue: '300', target_gross_profit: null },
-      { period_id: '2026-02', target_revenue: null, target_gross_profit: '5' },
+      { period_id: '2026-01', brands: '2', target_revenue: '300', target_gross_profit: null, with_revenue: '2', revenue_base: '300', ...noExtras },
+      { period_id: '2026-02', brands: '2', target_revenue: null, target_gross_profit: '5', with_revenue: '0', revenue_base: null, ...noExtras },
     ])
 
     const rows = await loadPortfolioTargetsRange(pool, ['BELDEN', 'UNVUNIVIEW'], '2026-01', '2026-12')
@@ -241,11 +243,14 @@ describe('MB-001C portfolio queries', () => {
     expect(sql()).toContain('DISTINCT ON (period_id, brand_key(brand_id))')
     expect(sql()).toContain('ORDER BY period_id, brand_key(brand_id), updated_at DESC, id DESC')
     expect(sql()).toContain('SUM(target_revenue)')
+    expect(sql()).toContain('SUM(target_revenue * target_gross_margin)')
+    expect(sql()).toContain('FILTER (WHERE target_revenue > 0')
     expect(sql()).toContain('brand_key(brand_id) = ANY($3::TEXT[])')
     expect(params()).toEqual(['2026-01', '2026-12', ['BELDEN', 'UNVUNIVIEW']])
+    // No margin or gross profit target is inferred: without a revenue target there is no base.
     expect(rows).toEqual([
       { periodId: '2026-01', revenue: 300, grossProfit: null, grossMargin: null },
-      { periodId: '2026-02', revenue: null, grossProfit: 5, grossMargin: null },
+      { periodId: '2026-02', revenue: null, grossProfit: null, grossMargin: null },
     ])
     // Months without a revenue target do not count as months with quota.
     expect(annualTargetFrom(rows, 2026)).toEqual({ revenue: 300, monthsWithTarget: 1 })

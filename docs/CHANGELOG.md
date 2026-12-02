@@ -1,3 +1,9 @@
+# 0.57.0-EX-001-HOTFIX1 target margin of the portfolio
+
+- One rule for the monthly target of a set of brands (`combineMonthTarget`, used by the brand page and the portfolio): margin target = sum(revenue target x margin target) / sum(revenue target); gross profit target = sum; both only when EVERY brand with a revenue target has the figure, otherwise null. A set of one brand returns the stored figures as they are. Fixes the production parity: the brand page carried the margin target and the portfolio returned null.
+- `portfolioTargetsRangeQuery` also sums margin x revenue and counts the coverage. The parity (script and tests) compares ratios with a 1e-9 tolerance and amounts to the cent. The parity script no longer warns "client.query() already executing a query" (read-only through PGOPTIONS).
+- Only the JSON of `/api/brands/:brand/sales` and `/api/brand-portfolio/series` changes (no screen shows these targets); `/api/data/*` is untouched. No migrations.
+
 # 0.57.0-EX-001 retired Panorama ejecutivo
 
 - `/executive`, `/executive/attention/:domain` and `/attention/:domain` redirect to Mi día (`/`) for everybody, outside `DataHydrationGate`; "Panorama ejecutivo" leaves the Gerencia menu. The code of `executive-workspace` stays until EX-001B.

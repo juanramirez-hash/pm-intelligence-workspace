@@ -622,6 +622,74 @@ export function buildMonthlySeries({
   })
 }
 
+// -- Targets of a set of brands -----------------------------------------------
+
+/**
+ * EX-001-HOTFIX1: the ONE rule of the monthly target of a set of brands (a brand page
+ * is a set of one). The three figures of the quota template are loaded by brand and month,
+ * each on its own: revenue, gross profit and "Margen Objetivo".
+ *
+ * - Revenue target: the sum of the registered ones.
+ * - A brand "has a revenue target" when its revenue target is above 0. The gross profit and
+ *   the margin of the set exist only when EVERY brand with a revenue target also has that
+ *   figure; if one lacks it the figure is null (missing data, never inferred).
+ * - Gross profit target of the set: the sum of the gross profit targets.
+ * - Margin target of the set: sum(revenue target x margin target) / sum(revenue target): a
+ *   ratio of sums weighted by the revenue target. Margins are never averaged.
+ * - A set of ONE brand returns the stored figures as they are: same as the brand page.
+ *
+ * aggregate = what brandsService.portfolioTargetsRangeQuery sums for one month:
+ *   brands            brands with a target row that month
+ *   revenue           sum of target_revenue (null: none registered)
+ *   grossProfit       sum of target_gross_profit (null: none registered)
+ *   maxMargin         the stored margin (used when there is ONE brand)
+ *   withRevenue       brands with target_revenue > 0
+ *   withGrossProfit   of those, the ones with a gross profit target
+ *   withMargin        of those, the ones with a margin target
+ *   revenueBase       sum of target_revenue of the brands with a revenue target
+ *   grossProfitBase   sum of target_gross_profit of the brands with a revenue target
+ *   weightedMargin    sum of target_revenue x target_gross_margin of the brands with both
+ */
+export function combineMonthTarget(aggregate) {
+  const revenue = aggregate.revenue ?? null
+
+  if (aggregate.brands === 1) {
+    return {
+      revenue,
+      grossProfit: aggregate.grossProfit ?? null,
+      grossMargin: aggregate.maxMargin ?? null,
+    }
+  }
+
+  const covered = (count) => aggregate.withRevenue > 0 && count === aggregate.withRevenue
+
+  return {
+    revenue,
+    grossProfit: covered(aggregate.withGrossProfit) ? aggregate.grossProfitBase ?? null : null,
+    grossMargin: covered(aggregate.withMargin) && aggregate.revenueBase > 0
+      ? aggregate.weightedMargin / aggregate.revenueBase
+      : null,
+  }
+}
+
+/** The target row of ONE brand and month as an aggregate (the brand page goes through the same rule). */
+export function targetAggregateOfBrand({ revenue, grossProfit, grossMargin }) {
+  const withRevenue = isNumber(revenue) && revenue > 0
+
+  return {
+    brands: 1,
+    revenue,
+    grossProfit,
+    maxMargin: grossMargin,
+    withRevenue: withRevenue ? 1 : 0,
+    withGrossProfit: withRevenue && isNumber(grossProfit) ? 1 : 0,
+    withMargin: withRevenue && isNumber(grossMargin) ? 1 : 0,
+    revenueBase: withRevenue ? revenue : 0,
+    grossProfitBase: withRevenue && isNumber(grossProfit) ? grossProfit : null,
+    weightedMargin: withRevenue && isNumber(grossMargin) ? revenue * grossMargin : 0,
+  }
+}
+
 // -- Cost visibility ---------------------------------------------------------
 
 /**

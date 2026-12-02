@@ -44,6 +44,8 @@ vi.mock('../../server/services/businessCalendar.js', async (importOriginal) => (
 import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import { createBrandPortfolioRouter } from '../../server/routes/brandPortfolio.js'
 import { createBrandsRouter } from '../../server/routes/brands.js'
+import { seriesDifferences } from '../../server/scripts/simulateMyDayViews.js'
+import { memoryTargetsPool, type MemoryTarget } from '../helpers/memoryBrandTargets'
 
 interface AuthUser {
   scope: string
@@ -290,10 +292,9 @@ describe('EX-001 parity with the series of the brand page', () => {
     return body(res).series as Array<Record<string, unknown>>
   }
 
-  // The brand page also shows customers, products and documents of the month;
-  // the portfolio cannot add them, so they are the only fields that differ.
-  const withoutNonAdditive = (months: Array<Record<string, unknown>>) =>
-    months.map(({ customers: _customers, products: _products, documents: _documents, ...month }) => month)
+  // The brand page also shows customers, products and documents of the month; the portfolio
+  // cannot add them, so they are the only fields that may differ. seriesDifferences is the
+  // comparison of the production script: ratios within 1e-9, amounts to the cent.
 
   it('a portfolio of one brand gives the same 24 months, revenue, quota and attainment as the brand page', async () => {
     const user: AuthUser = { scope: 'assigned', brandIds: ['UNV (UNIVIEW)'], costAccess: true }
@@ -301,7 +302,7 @@ describe('EX-001 parity with the series of the brand page', () => {
     const portfolioMonths = body(await series(user)).series as Array<Record<string, unknown>>
 
     expect(portfolioMonths).toHaveLength(24)
-    expect(withoutNonAdditive(portfolioMonths)).toEqual(withoutNonAdditive(brandMonths))
+    expect(seriesDifferences(brandMonths, portfolioMonths)).toEqual([])
     // Same keys and the same range went to the brand SQL and to the portfolio SQL.
     expect(brands.loadMonthlySeriesRows.mock.calls[0]?.slice(1)).toEqual(['UNVUNIVIEW', '2024-12', '2026-11'])
     expect(brands.loadPortfolioMonthlySeriesRows.mock.calls[0]?.slice(1)).toEqual([['UNVUNIVIEW'], '2024-12', '2026-11'])
@@ -312,6 +313,78 @@ describe('EX-001 parity with the series of the brand page', () => {
     const brandMonths = await fichaSeries(user)
     const portfolioMonths = body(await series(user)).series as Array<Record<string, unknown>>
 
-    expect(withoutNonAdditive(portfolioMonths)).toEqual(withoutNonAdditive(brandMonths))
+    expect(seriesDifferences(brandMonths, portfolioMonths)).toEqual([])
+  })
+})
+
+// EX-001-HOTFIX1: the targets are REAL rows of an in-memory brand_targets, read by the REAL
+// loaders of both routes (the brand page and the portfolio), not mocked on each side. The
+// earlier tests mocked grossMargin null for both and did not see the difference.
+describe('EX-001-HOTFIX1 margin target and gross profit target through the routes', () => {
+  const TARGETS: MemoryTarget[] = [
+    { brand: 'BELDEN', period: '2026-08', revenue: 1000, grossProfit: 200, margin: 0.2 },
+    { brand: 'BELDEN', period: '2026-09', revenue: 1200, grossProfit: 300, margin: 0.2 },
+    { brand: 'BELDEN', period: '2026-10', revenue: 1000, grossProfit: null, margin: null },
+    { brand: 'UNVUNIVIEW', period: '2026-08', revenue: 3000, grossProfit: 1200, margin: 0.4 },
+    { brand: 'UNVUNIVIEW', period: '2026-09', revenue: 2000, grossProfit: null, margin: 0.3 },
+    { brand: 'UNVUNIVIEW', period: '2026-10', revenue: 1500, grossProfit: 600, margin: 0.4 },
+  ]
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import('../../server/services/brandsService.js')>('../../server/services/brandsService.js')
+    const pool = memoryTargetsPool(TARGETS)
+
+    brands.loadTargetsRange.mockImplementation((_pool: unknown, ...args: unknown[]) =>
+      (actual.loadTargetsRange as (...all: unknown[]) => unknown)(pool, ...args))
+    brands.loadPortfolioTargetsRange.mockImplementation((_pool: unknown, ...args: unknown[]) =>
+      (actual.loadPortfolioTargetsRange as (...all: unknown[]) => unknown)(pool, ...args))
+  })
+
+  const targetOf = (months: Array<Record<string, unknown>>, periodId: string) =>
+    months.find((month) => month.periodId === periodId)?.target as Record<string, number | null>
+
+  const ficha = async (user: AuthUser, brand: string) => {
+    const res = await call(createBrandsRouter({ query: vi.fn() }), '/:brand/sales', user, { sections: 'series' }, { brand })
+
+    return body(res).series as Array<Record<string, unknown>>
+  }
+
+  it('one brand: the portfolio is the brand page, in every field of the target (margin and gross profit included)', async () => {
+    const user: AuthUser = { scope: 'assigned', brandIds: ['BELDEN'], costAccess: true }
+    const brandMonths = await ficha(user, 'BELDEN')
+    const portfolioMonths = body(await series(user)).series as Array<Record<string, unknown>>
+
+    expect(seriesDifferences(brandMonths, portfolioMonths)).toEqual([])
+    expect(targetOf(portfolioMonths, '2026-08')).toMatchObject({ revenue: 1000, grossProfit: 200, grossMargin: 0.2 })
+    expect(targetOf(brandMonths, '2026-08')).toMatchObject({ revenue: 1000, grossProfit: 200, grossMargin: 0.2 })
+    expect(targetOf(portfolioMonths, '2026-10')).toMatchObject({ revenue: 1000, grossProfit: null, grossMargin: null })
+  })
+
+  it('several brands: the margin is weighted by the revenue target; incomplete coverage is null', async () => {
+    const months = body(await series(PM)).series as Array<Record<string, unknown>>
+
+    expect(targetOf(months, '2026-08')).toMatchObject({ revenue: 4000, grossProfit: 1400 })
+    expect(targetOf(months, '2026-08').grossMargin).toBeCloseTo(0.35, 12)
+    // 09: UNV has no gross profit target: gross profit null; the margin is still weighted.
+    expect(targetOf(months, '2026-09')).toMatchObject({ revenue: 3200, grossProfit: null })
+    expect(targetOf(months, '2026-09').grossMargin).toBeCloseTo(0.2625, 12)
+    // 10: BELDEN has neither: both null.
+    expect(targetOf(months, '2026-10')).toMatchObject({ revenue: 2500, grossProfit: null, grossMargin: null })
+  })
+
+  it('Todas uses the same rule over every target', async () => {
+    const months = body(await series(ADMIN, { view: 'all' })).series as Array<Record<string, unknown>>
+
+    expect(targetOf(months, '2026-08').grossMargin).toBeCloseTo(0.35, 12)
+    expect(targetOf(months, '2026-10')).toMatchObject({ grossProfit: null, grossMargin: null })
+  })
+
+  it('without cost access both go null on both sides (and match)', async () => {
+    const user: AuthUser = { scope: 'assigned', brandIds: ['BELDEN'], costAccess: false }
+    const brandMonths = await ficha(user, 'BELDEN')
+    const portfolioMonths = body(await series(user)).series as Array<Record<string, unknown>>
+
+    expect(seriesDifferences(brandMonths, portfolioMonths)).toEqual([])
+    expect(targetOf(portfolioMonths, '2026-08')).toEqual({ revenue: 1000, grossProfit: null, grossMargin: null })
   })
 })
