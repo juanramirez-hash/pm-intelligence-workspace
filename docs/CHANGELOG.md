@@ -1,3 +1,11 @@
+# 0.57.0-C-001A selective gate per route
+
+- Each route downloads ONLY the datasets it uses (one registry, `routeDatasets.ts`; one `DataHydrationGate` per route with its list; a route with none has no gate and no "Cargando datos…"). Datasets load on demand and are reused during the session; the browser keeps revalidating with the ETag. Targets, projects, project billings and exchange rates are no longer hydrated. Inventario and Laboratorio de precios download no sales; Acciones, Configuración and Centro de datos download no datasets.
+- A screen builds its repository only from the datasets of its route. Known difference (Inventario): its catalog is the product master alone; sales no longer mark products with a status nor add sales-only products to it.
+- `buildBusinessIntelligence` no longer builds the metrics, customer and brand intelligence nor the insights (nobody read them).
+- New `GET /api/data/summary` (Data Center access) for the catalog and "Fuentes de NetSuite", and `GET /api/settings/brands` (administrators) for the brand list of Configuración. The exchange-rate editor loads its rows when opened. The pricing and product master imports load the dataset they reconcile against.
+- Build: the six INEFFECTIVE_DYNAMIC_IMPORT warnings are gone. No migrations.
+
 # 0.57.0-EX-001-HOTFIX3 brand directory columns no longer overlap
 
 - The "Motivo de atención" of the Marcas directory is a short colored chip like Estado ("Caída −42 %", "Inactiva", "Perdida"; "—" without a reason) instead of the full sentence, which overflowed onto Venta. The sentence is the tooltip (`title`) and a screen-reader text. Mi día brand table uses the same chip from the same function (`attentionReasonChip`).

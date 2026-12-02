@@ -22,7 +22,7 @@ import {
 
 export function CustomerDirectoryPage() {
   const navigate = useNavigate()
-  const context = useWorkspaceContext()
+  const context = useWorkspaceContext('customers')
   const [query, setQuery] = useState('')
 
   const customers = useMemo(() => {

@@ -179,7 +179,7 @@ function MetricCard({
 }
 
 export function ProductIdentityQualityPage() {
-  const workspace = useWorkspaceContext()
+  const workspace = useWorkspaceContext('data-quality/products')
   const report = workspace.repository?.productIdentityQuality.getReport() ?? null
 
   if (!report || report.totalRows === 0) {

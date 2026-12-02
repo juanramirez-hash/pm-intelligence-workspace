@@ -30,6 +30,9 @@ import { createPricingRouter } from './routes/pricing.js'
 import { createCustomersRouter } from './routes/customers.js'
 import { createSettingsUsersRouter } from './routes/settingsUsers.js'
 import { createSettingsRolesRouter } from './routes/settingsRoles.js'
+import { createSettingsBrandsRouter } from './routes/settingsBrands.js'
+import { createDataSummaryRouter } from './routes/dataSummary.js'
+import { requireDataImportAccess } from './middleware/requireWriteAccess.js'
 import { createSettingsBusinessCalendarRouter } from './routes/businessCalendar.js'
 import { createSettingsExcludedAccountsRouter } from './routes/excludedAccounts.js'
 import {
@@ -322,6 +325,16 @@ app.use(
 
 registerBusinessRoutes(app, pool)
 
+// C-001A: the catalog of the Data Center (summary of the 11 datasets, no rows). Same access as the
+// imports: team-wide scope and write access.
+app.use(
+  '/api/data/summary',
+  requireAuth,
+  authenticatedUser,
+  requireDataImportAccess,
+  createDataSummaryRouter(pool),
+)
+
 app.use(
   '/api/data/sales',
   requireAuth,
@@ -413,6 +426,15 @@ app.use(
   authenticatedUser,
   requireAdmin,
   createSettingsRolesRouter(pool),
+)
+
+// C-001A: the light brand list of Configuración (names and keys; administrators only).
+app.use(
+  '/api/settings/brands',
+  requireAuth,
+  authenticatedUser,
+  requireAdmin,
+  createSettingsBrandsRouter(pool),
 )
 
 // CAL-001: calendar of non-working days (administrators only).

@@ -11,7 +11,7 @@ import {
 
 export function useProductIntelligenceWorkspace() {
   const { productId } = useParams<{ productId: string }>()
-  const context = useWorkspaceContext()
+  const context = useWorkspaceContext('products/:productId')
 
   return useMemo(() => {
     if (!productId || !context.repository || !context.currentPeriodId) {

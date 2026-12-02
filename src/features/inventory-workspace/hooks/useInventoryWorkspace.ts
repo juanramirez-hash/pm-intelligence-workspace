@@ -27,7 +27,7 @@ const commercialStatusOrder: ProductCommercialStatus[] = [
 ]
 
 export function useInventoryWorkspace(): InventoryWorkspaceModel {
-  const workspace = useWorkspaceContext()
+  const workspace = useWorkspaceContext('inventory')
 
   return useMemo(() => {
     const repository = workspace.repository

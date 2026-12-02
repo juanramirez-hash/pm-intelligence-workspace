@@ -89,6 +89,21 @@ import {
   apiDataRepository,
 } from '../repositories/apiDataRepository'
 
+import type {
+  HydratedDatasetId,
+} from '../datasets/routeDatasets'
+
+import {
+  loadDataSummary,
+  type ServerDataSummary,
+} from '../api/dataSummaryApi'
+
+import {
+  ensureDatasets,
+  initialDatasetStatus,
+  type DatasetLoadStatus,
+} from './datasetLoaders'
+
 import {
   inventoryImportWarnings,
 } from '../importers/inventory/inventoryLocationAliases'
@@ -226,9 +241,15 @@ export interface DataCenterState {
   customerMasterLastImportedAt:
     string | null
 
-  isHydrating: boolean
+  // C-001A: which /api/data/* datasets are in the store (loaded on demand per route).
+  datasetStatus: Record<HydratedDatasetId, DatasetLoadStatus>
 
-  isHydrated: boolean
+  // C-001A: the catalog of the Data Center (GET /api/data/summary, no rows).
+  dataSummary: ServerDataSummary | null
+
+  dataSummaryStatus: 'idle' | 'loading' | 'loaded' | 'error'
+
+  refreshDataSummary: () => Promise<void>
 
   isPersisting: boolean
 
@@ -361,8 +382,9 @@ setNormalizedCustomerMaster: (
     importScope?: 'full-periods' | 'partial',
   ) => Promise<DataCenterImportResult | null>
 
-  hydratePersistedData:
-    () => Promise<void>
+  // C-001A: loads only the datasets that are missing (see routeDatasets.ts).
+  ensureDatasets:
+    (ids: readonly HydratedDatasetId[]) => Promise<void>
 
   clearPersistedData:
     () => Promise<void>
@@ -494,9 +516,25 @@ export const useDataCenterStore =
       customerMasterLastImportedAt:
         null,
 
-      isHydrating: false,
+      datasetStatus: initialDatasetStatus(),
 
-      isHydrated: false,
+      dataSummary: null,
+
+      dataSummaryStatus: 'idle',
+
+      refreshDataSummary: async () => {
+        set({ dataSummaryStatus: 'loading' })
+
+        try {
+          set({
+            dataSummary: await loadDataSummary(),
+            dataSummaryStatus: 'loaded',
+          })
+        } catch {
+          // The catalog keeps the last summary it had; the cards show "Sin cargar" otherwise.
+          set({ dataSummaryStatus: 'error' })
+        }
+      },
 
       isPersisting: false,
 
@@ -677,6 +715,11 @@ export const useDataCenterStore =
 
               exchangeRateLastImportedAt:
                 persistedDataset.lastImportedAt,
+
+              datasetStatus: {
+                ...get().datasetStatus,
+                'exchange-rates': 'loaded',
+              },
 
               importStatus:
                 'completed',
@@ -859,6 +902,12 @@ export const useDataCenterStore =
 
                       lastImportedAt:
                         persistedSales.lastImportedAt,
+
+                      // C-001A: this is the consolidated dataset of the server.
+                      datasetStatus: {
+                        ...get().datasetStatus,
+                        sales: 'loaded',
+                      },
 
                       importStatus:
                         'completed',
@@ -1124,6 +1173,11 @@ case 'purchases': {
 
             case 'products': {
               const importedAt = new Date().toISOString()
+
+              // C-001A: the pricing reconciliation of a new master needs the pricing rows, which
+              // the Data Center no longer downloads on opening: load them now (only here).
+              await ensureDatasets(set, get, ['pricing'])
+
               const currentPricingRows = get().normalizedPricing
               const currentPricingSummary = get().pricingSummary
               const pricingBusinessModel = currentPricingRows.length > 0
@@ -1432,6 +1486,10 @@ case 'purchases': {
               const importedAt =
                 new Date().toISOString()
 
+              // C-001A: pricing is reconciled against the product master, which the Data Center no
+              // longer downloads on opening: load it now (only here).
+              await ensureDatasets(set, get, ['products'])
+
               const businessModel =
                 buildPricingBusinessModel(
                   result.normalizedRows,
@@ -1686,188 +1744,8 @@ case 'purchases': {
         }
       },
 
-      hydratePersistedData:
-        async () => {
-          const currentState = get()
-
-          if (currentState.isHydrating || currentState.isHydrated) {
-            return
-          }
-
-          set({
-            isHydrating: true,
-            persistenceError: null,
-          })
-
-          try {
-            const [
-              persistedSales,
-              persistedTargets,
-              persistedProductMaster,
-              persistedInventory,
-              persistedPurchaseOrders,
-              persistedPurchaseRequests,
-              persistedProjects,
-              persistedProjectBillingSummary,
-              persistedExchangeRates,
-              persistedPricing,
-              persistedCustomers,
-            ] = await Promise.all([
-              apiDataRepository.loadSalesDataset(),
-              apiDataRepository.loadTargetDataset(),
-              apiDataRepository.loadProductMasterDataset(),
-              apiDataRepository.loadInventoryDataset(),
-              apiDataRepository.loadPurchaseOrderDataset(),
-              apiDataRepository.loadPurchaseRequestDataset(),
-              apiDataRepository.loadProjectDataset(),
-              apiDataRepository.loadProjectBillingSummary(),
-              apiDataRepository.loadExchangeRateDataset(),
-              apiDataRepository.loadPricingDataset(),
-              apiDataRepository.loadCustomerMasterDataset(),
-            ])
-
-            const hydratedPricing = persistedPricing
-              ? buildPricingBusinessModel(
-                  persistedPricing.normalizedRows,
-                  persistedPricing.summary.ignoredRows,
-                  persistedProductMaster?.normalizedRows ?? [],
-                )
-              : null
-
-            set({
-              activeReportType: persistedCustomers
-              ? 'customers'
-              : persistedPricing
-                ? 'pricing'
-                : persistedExchangeRates
-                  ? 'exchange-rates'
-                  : persistedProjectBillingSummary
-                    ? 'project-billing'
-                    : persistedProjects
-                      ? 'projects'
-                      : persistedPurchaseRequests
-                        ? 'purchase-requests'
-                        : persistedPurchaseOrders
-                          ? 'purchases'
-                          : persistedInventory
-                            ? 'inventory'
-                            : persistedProductMaster
-                              ? 'products'
-                              : persistedTargets
-                                ? 'quota'
-                                : persistedSales
-                                  ? 'sales'
-                                  : null,
-
-              importStatus:
-                persistedSales ||
-                persistedTargets ||
-                persistedProductMaster ||
-                persistedInventory ||
-                persistedPurchaseOrders ||
-                persistedPurchaseRequests ||
-                persistedProjects ||
-                persistedProjectBillingSummary ||
-                persistedExchangeRates ||
-                persistedPricing ||
-                persistedCustomers
-                  ? 'completed'
-                  : 'idle',
-              fileMetadata: null,
-              importErrors: [],
-              salesSummary: persistedSales?.summary ?? null,
-              normalizedSales: persistedSales?.normalizedRows ?? [],
-              salesCostHidden: persistedSales?.costHidden === true,
-              lastImportedFile: persistedSales?.lastImportedFile ?? null,
-              lastImportedAt: persistedSales?.lastImportedAt ?? null,
-              targetSummary: persistedTargets?.summary ?? null,
-              normalizedTargets: persistedTargets?.normalizedRows ?? [],
-              targetsLastImportedFile: persistedTargets?.lastImportedFile ?? null,
-              targetsLastImportedAt: persistedTargets?.lastImportedAt ?? null,
-              productMasterSummary: persistedProductMaster?.summary ?? null,
-              normalizedProductMaster: persistedProductMaster?.normalizedRows ?? [],
-              productMasterLastImportedFile: persistedProductMaster?.lastImportedFile ?? null,
-              productMasterLastImportedAt: persistedProductMaster?.lastImportedAt ?? null,
-              inventorySummary: persistedInventory?.summary ?? null,
-              normalizedInventory: persistedInventory?.normalizedRows ?? [],
-              inventoryLastImportedFile: persistedInventory?.lastImportedFile ?? null,
-              inventoryLastImportedAt: persistedInventory?.lastImportedAt ?? null,
-
-              purchaseOrderSummary:
-                persistedPurchaseOrders?.summary ?? null,
-              normalizedPurchaseOrders:
-                persistedPurchaseOrders?.normalizedRows ?? [],
-              purchaseOrderLastImportedFile:
-                persistedPurchaseOrders?.lastImportedFile ?? null,
-              purchaseOrderLastImportedAt:
-                persistedPurchaseOrders?.lastImportedAt ?? null,
-
-              purchaseRequestSummary:
-                persistedPurchaseRequests?.summary ?? null,
-              normalizedPurchaseRequests:
-                persistedPurchaseRequests?.normalizedRows ?? [],
-              purchaseRequestLastImportedFile:
-                persistedPurchaseRequests?.lastImportedFile ?? null,
-              purchaseRequestLastImportedAt:
-                persistedPurchaseRequests?.lastImportedAt ?? null,
-
-              projectsSummary: persistedProjects?.summary ?? null,
-              normalizedProjects: persistedProjects?.normalizedRows ?? [],
-              projectsLastImportedFile: persistedProjects?.lastImportedFile ?? null,
-              projectsLastImportedAt: persistedProjects?.lastImportedAt ?? null,
-              projectBillingSummary:
-                persistedProjectBillingSummary?.summary ?? null,
-
-              normalizedProjectBillings: [],
-
-              projectBillingLastImportedFile:
-                persistedProjectBillingSummary?.lastImportedFile ?? null,
-
-              projectBillingLastImportedAt:
-                persistedProjectBillingSummary?.lastImportedAt ?? null,
-              exchangeRateSummary: persistedExchangeRates?.summary ?? null,
-              normalizedExchangeRates: persistedExchangeRates?.normalizedRows ?? [],
-              exchangeRateLastImportedFile: persistedExchangeRates?.lastImportedFile ?? null,
-              exchangeRateLastImportedAt: persistedExchangeRates?.lastImportedAt ?? null,
-              pricingSummary:
-                hydratedPricing?.summary ?? null,
-
-              normalizedPricing:
-                hydratedPricing?.inputs ?? [],
-
-              pricingLastImportedFile:
-                persistedPricing?.lastImportedFile ?? null,
-
-              pricingLastImportedAt:
-                persistedPricing?.lastImportedAt ?? null,
-
-              customerMasterSummary:
-                persistedCustomers?.summary ?? null,
-
-              normalizedCustomerMaster:
-                persistedCustomers?.normalizedRows ?? [],
-
-              customerMasterLastImportedFile:
-                persistedCustomers?.lastImportedFile ?? null,
-
-              customerMasterLastImportedAt:
-                persistedCustomers?.lastImportedAt ?? null,
-
-              isHydrating: false,
-              isHydrated: true,
-              persistenceError: null,
-            })
-          } catch (caughtError) {
-            set({
-              isHydrating: false,
-              isHydrated: true,
-              persistenceError: getErrorMessage(
-                caughtError,
-                'No fue posible recuperar la información almacenada localmente.',
-              ),
-            })
-          }
-        },
+      ensureDatasets:
+        (ids) => ensureDatasets(set, get, ids),
 
       clearPersistedData:
         async () => {
@@ -2054,6 +1932,8 @@ case 'purchases': {
 
               customerMasterLastImportedAt:
                 null,
+
+              datasetStatus: initialDatasetStatus(),
 
               isPersisting: false,
 

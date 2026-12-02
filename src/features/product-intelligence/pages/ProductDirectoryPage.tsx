@@ -7,7 +7,7 @@ import { useWorkspaceContext } from '../../workspaces/shared/hooks/useWorkspaceC
 
 export function ProductDirectoryPage() {
   const navigate = useNavigate()
-  const context = useWorkspaceContext()
+  const context = useWorkspaceContext('products')
   const [query, setQuery] = useState('')
   const [brand, setBrand] = useState('')
 

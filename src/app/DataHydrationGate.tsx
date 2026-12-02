@@ -1,9 +1,10 @@
-// MD-003: loads the /api/data/* datasets (hydratePersistedData) only for the
-// routes that need them. It used to run in main.tsx before rendering, so
-// every page, the login screen included, downloaded every dataset. The
-// existing workspaces render exactly as before: only after the store is
-// hydrated. "Mi día" ("/", NAV-001) lives outside this gate. Removing the global
-// download for good is C-001.
+// MD-003 / C-001A: loads the /api/data/* datasets a route needs, and only those.
+//
+// Each route that uses datasets is wrapped in its own gate with its list (routeDatasets.ts, the
+// ONE registry). On entering, only the datasets that are not loaded yet are requested; what is
+// already loaded is reused when navigating (the store never asks for it again in the session) and
+// the browser revalidates each GET with its ETag. "Cargando datos…" shows only here: a route with
+// no datasets has no gate, so it never shows it.
 
 import {
   useEffect,
@@ -17,16 +18,27 @@ import {
   useDataCenterStore,
 } from '../features/data-center/store/dataCenterStore'
 
-export function DataHydrationGate() {
-  const isHydrated = useDataCenterStore((store) => store.isHydrated)
+import {
+  datasetsSettled,
+} from '../features/data-center/store/datasetLoaders'
 
+import type {
+  HydratedDatasetId,
+} from '../features/data-center/datasets/routeDatasets'
+
+export function DataHydrationGate({
+  datasets,
+}: {
+  datasets: readonly HydratedDatasetId[]
+}) {
+  const settled = useDataCenterStore(
+    (store) => datasetsSettled(store.datasetStatus, datasets),
+  )
   useEffect(() => {
-    // Runs once per session: the store ignores repeated calls while
-    // hydrating or once hydrated.
-    void useDataCenterStore.getState().hydratePersistedData()
-  }, [])
+    void useDataCenterStore.getState().ensureDatasets(datasets)
+  }, [datasets])
 
-  if (!isHydrated) {
+  if (!settled) {
     return (
       <div
         data-data-hydration="loading"

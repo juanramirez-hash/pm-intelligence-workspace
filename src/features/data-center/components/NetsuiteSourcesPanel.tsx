@@ -7,10 +7,6 @@ import {
 } from 'react'
 
 import {
-  useShallow,
-} from 'zustand/react/shallow'
-
-import {
   AtlasCard,
 } from '../../../atlas/components/AtlasCard'
 
@@ -73,22 +69,25 @@ function formatCutoff(value: string | null): string {
 }
 
 export function NetsuiteSourcesPanel() {
-  const dates = useDataCenterStore(
-    useShallow((store) => ({
-      salesLastImportedAt: store.lastImportedAt,
-      salesCutoff: store.salesSummary?.periodEnd ?? null,
-      targetsLastImportedAt: store.targetsLastImportedAt,
-      inventoryLastImportedAt: store.inventoryLastImportedAt,
-      inventoryCutoff: store.inventorySummary?.periodEnd ?? null,
-      purchaseOrderLastImportedAt: store.purchaseOrderLastImportedAt,
-      purchaseRequestLastImportedAt: store.purchaseRequestLastImportedAt,
-      pricingLastImportedAt: store.pricingLastImportedAt,
-      productMasterLastImportedAt: store.productMasterLastImportedAt,
-      customerMasterLastImportedAt: store.customerMasterLastImportedAt,
-      projectsLastImportedAt: store.projectsLastImportedAt,
-      projectBillingLastImportedAt: store.projectBillingLastImportedAt,
-      exchangeRateLastImportedAt: store.exchangeRateLastImportedAt,
-    })),
+  // C-001A: the dates come from GET /api/data/summary (no rows are downloaded).
+  const summary = useDataCenterStore((store) => store.dataSummary)
+  const dates = useMemo(
+    () => ({
+      salesLastImportedAt: summary?.sales?.lastImportedAt ?? null,
+      salesCutoff: summary?.sales?.periodEnd ?? null,
+      targetsLastImportedAt: summary?.targets?.lastImportedAt ?? null,
+      inventoryLastImportedAt: summary?.inventory?.lastImportedAt ?? null,
+      inventoryCutoff: summary?.inventory?.periodEnd ?? null,
+      purchaseOrderLastImportedAt: summary?.purchases?.lastImportedAt ?? null,
+      purchaseRequestLastImportedAt: summary?.['purchase-requests']?.lastImportedAt ?? null,
+      pricingLastImportedAt: summary?.pricing?.lastImportedAt ?? null,
+      productMasterLastImportedAt: summary?.products?.lastImportedAt ?? null,
+      customerMasterLastImportedAt: summary?.customers?.lastImportedAt ?? null,
+      projectsLastImportedAt: summary?.projects?.lastImportedAt ?? null,
+      projectBillingLastImportedAt: summary?.['project-billings']?.lastImportedAt ?? null,
+      exchangeRateLastImportedAt: summary?.['exchange-rates']?.lastImportedAt ?? null,
+    }),
+    [summary],
   )
 
   const rows = useMemo(

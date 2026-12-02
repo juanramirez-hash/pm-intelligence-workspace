@@ -1,5 +1,6 @@
-// MD-003: every existing workspace route stays inside DataHydrationGate (it
-// needs the /api/data/* datasets, as before); "Mi día" stays outside.
+// MD-003 / C-001A: a route that uses /api/data/* datasets is wrapped in its own
+// DataHydrationGate with ONLY its datasets (routeDatasets.ts, the one registry); a route with
+// none is not wrapped; "Mi día" stays outside.
 
 import { readFileSync } from 'node:fs'
 
@@ -14,17 +15,30 @@ vi.mock('react-router-dom', async (importOriginal) => ({
 
 import { DataHydrationGate } from '../../src/app/DataHydrationGate'
 import { appRoutes } from '../../src/app/router'
+import { datasetsForRoute } from '../../src/features/data-center/datasets/routeDatasets'
 
 interface RouteInfo {
   path: string
   gated: boolean
   workspaceId: string | null
+  datasets: readonly string[]
 }
 
-function collect(routes: RouteObject[], parent = '', gated = false, workspaceId: string | null = null): RouteInfo[] {
+function collect(
+  routes: RouteObject[],
+  parent = '',
+  gated = false,
+  workspaceId: string | null = null,
+  datasets: readonly string[] = [],
+): RouteInfo[] {
   return routes.flatMap((route) => {
-    const element = route.element as { type?: unknown, props?: { workspaceId?: string } } | undefined
-    const inGate = gated || element?.type === DataHydrationGate
+    const element = route.element as {
+      type?: unknown
+      props?: { workspaceId?: string, datasets?: readonly string[] }
+    } | undefined
+    const isGate = element?.type === DataHydrationGate
+    const inGate = gated || isGate
+    const routeDatasets = isGate ? element?.props?.datasets ?? [] : datasets
     const workspace = element?.props?.workspaceId ?? workspaceId
     const path = route.index
       ? parent || '/'
@@ -32,10 +46,10 @@ function collect(routes: RouteObject[], parent = '', gated = false, workspaceId:
         ? `${parent === '/' ? '' : parent}/${route.path.replace(/^\//, '')}`.replace(/\/+/g, '/')
         : parent
     const own: RouteInfo[] = route.index || (route.path && route.path !== '/')
-      ? [{ path, gated: inGate, workspaceId: workspace }]
+      ? [{ path, gated: inGate, workspaceId: workspace, datasets: routeDatasets }]
       : []
 
-    return [...own, ...collect(route.children ?? [], path, inGate, workspace)]
+    return [...own, ...collect(route.children ?? [], path, inGate, workspace, routeDatasets)]
   })
 }
 
@@ -67,6 +81,7 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       path: '/',
       gated: false,
       workspaceId: 'my-day',
+      datasets: [],
     })
   })
 
@@ -86,6 +101,7 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       path: '/brands/:brandId/inteligencia',
       gated: false,
       workspaceId: 'brands',
+      datasets: [],
     })
     expect(routes.filter((route) => route.path.startsWith('/brands') && route.gated)).toEqual([])
   })
@@ -95,11 +111,12 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       path: '/forecast',
       gated: false,
       workspaceId: 'forecast',
+      datasets: [],
     })
     expect(routes.find((route) => route.path === '/brands/:brandId/pronostico')).toMatchObject({ gated: false, workspaceId: 'brands' })
   })
 
-  it('keeps every other route inside the gate (the Panorama ejecutivo is a redirect, EX-001)', () => {
+  it('lists every other route and wraps in a gate only the ones with datasets (C-001A)', () => {
     const others = routes.filter((route) =>
       route.path !== '/' && !REDIRECTS.includes(route.path) && !BRANDS_OUTSIDE_GATE.includes(route.path) &&
       !FORECAST_OUTSIDE_GATE.includes(route.path))
@@ -117,7 +134,20 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       '/data-quality/products',
       '/settings',
     ])
-    expect(others.every((route) => route.gated)).toBe(true)
+
+    for (const route of others) {
+      const registered = datasetsForRoute(route.path.replace(/^\//, ''))
+
+      // The gate carries exactly the datasets of the registry; no datasets, no gate.
+      expect(route.datasets, route.path).toEqual(registered)
+      expect(route.gated, route.path).toBe(registered.length > 0)
+    }
+
+    // Actions, Configuración and Centro de datos download nothing.
+    for (const path of ['/actions', '/settings', '/data-center']) {
+      expect(routes.find((route) => route.path === path), path).toMatchObject({ gated: false, datasets: [] })
+    }
+
     expect(routes.find((route) => route.path === '/executive')).toMatchObject({ gated: false })
     expect(routes.find((route) => route.path === '/executive/attention/:domain')).toMatchObject({ gated: false })
   })
@@ -128,7 +158,8 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
 
     expect(main).not.toContain('hydratePersistedData')
     expect(main).not.toContain('dataCenterStore')
-    expect(gate).toContain('hydratePersistedData()')
+    expect(gate).not.toContain('hydratePersistedData')
+    expect(gate).toContain('ensureDatasets(datasets)')
     expect(gate).toContain('Cargando datos…')
   })
 })

@@ -87,6 +87,26 @@ async function requestJson<T>(
   return payload as T
 }
 
+// C-001A: the brand list of Configuración (names and keys only), from the server. It used to come
+// from the browser after downloading every dataset.
+export interface SettingsBrandOption {
+  brandId: string
+  brandName: string
+}
+
+export async function loadSettingsBrands():
+  Promise<SettingsBrandOption[]> {
+  const result =
+    await requestJson<{
+      ok: true
+      brands: SettingsBrandOption[]
+    }>(
+      '/api/settings/brands',
+    )
+
+  return result.brands
+}
+
 export async function loadSettingsUsers():
   Promise<SettingsUser[]> {
   const result =

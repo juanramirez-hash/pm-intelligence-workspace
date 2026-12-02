@@ -18,7 +18,7 @@ import type {
 export function usePricingLaboratoryWorkspace(
   request?: Partial<PricingLaboratoryWorkspaceRequest>,
 ): PricingLaboratoryWorkspaceModel {
-  const context = useWorkspaceContext()
+  const context = useWorkspaceContext('pricing')
 
   return useMemo(
     () => buildPricingLaboratoryWorkspace(

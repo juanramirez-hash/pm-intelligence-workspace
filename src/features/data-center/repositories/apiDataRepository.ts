@@ -2,6 +2,30 @@ import {
   authenticatedFetch,
 } from '../../../shared/http/authenticatedFetch'
 
+import {
+  buildCustomerMasterBusinessModel,
+} from '../importers/customers/customerMasterBusinessModel'
+
+import {
+  buildExchangeRateBusinessModel,
+} from '../importers/exchange-rates/exchangeRateBusinessModel'
+
+import {
+  buildPricingBusinessModel,
+} from '../importers/pricing/pricingBusinessModel'
+
+import {
+  buildProjectBillingBusinessModel,
+} from '../importers/project-billings/projectBillingBusinessModel'
+
+import {
+  buildProjectBusinessModel,
+} from '../importers/projects/projectBusinessModel'
+
+import {
+  buildPurchaseRequestBusinessModel,
+} from '../importers/purchase-requests/purchaseRequestBusinessModel'
+
 import type {
   DataRepository,
   PersistedCustomerMasterDataset,
@@ -1098,11 +1122,6 @@ async loadPurchaseOrderDataset():
     return null
   }
 
-  const {
-    buildPurchaseRequestBusinessModel,
-  } = await import(
-    '../importers/purchase-requests/purchaseRequestBusinessModel'
-  )
 
   const model =
     buildPurchaseRequestBusinessModel(
@@ -1278,11 +1297,6 @@ async loadPurchaseOrderDataset():
     return null
   }
 
-  const {
-    buildProjectBusinessModel,
-  } = await import(
-    '../importers/projects/projectBusinessModel'
-  )
 
   const model =
     buildProjectBusinessModel(
@@ -1458,11 +1472,6 @@ async loadProjectBillingDataset():
     return null
   }
 
-  const {
-    buildProjectBillingBusinessModel,
-  } = await import(
-    '../importers/project-billings/projectBillingBusinessModel'
-  )
 
   const model =
     buildProjectBillingBusinessModel(
@@ -1550,11 +1559,6 @@ async loadProjectBillingSummary():
         return null
       }
 
-      const {
-        buildExchangeRateBusinessModel,
-      } = await import(
-        '../importers/exchange-rates/exchangeRateBusinessModel'
-      )
 
       const model =
         buildExchangeRateBusinessModel(
@@ -1733,11 +1737,6 @@ async loadProjectBillingSummary():
         return null
       }
 
-      const {
-        buildPricingBusinessModel,
-      } = await import(
-        '../importers/pricing/pricingBusinessModel'
-      )
 
       const model =
         buildPricingBusinessModel(
@@ -1916,11 +1915,6 @@ async loadProjectBillingSummary():
         return null
       }
 
-      const {
-        buildCustomerMasterBusinessModel,
-      } = await import(
-        '../importers/customers/customerMasterBusinessModel'
-      )
 
       const model =
         buildCustomerMasterBusinessModel(

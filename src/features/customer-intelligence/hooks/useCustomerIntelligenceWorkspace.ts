@@ -29,7 +29,9 @@ export function useCustomerIntelligenceWorkspace() {
     searchParams.get('brand')
 
   const context =
-    useWorkspaceContext()
+    useWorkspaceContext(
+      'customers/:customerId',
+    )
 
   return useMemo(() => {
     if (

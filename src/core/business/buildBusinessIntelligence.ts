@@ -1,15 +1,3 @@
-import {
-  buildCustomerIntelligence,
-} from '../analytics/customers'
-
-import {
-  buildBrandIntelligence,
-} from '../analytics/brands'
-
-import {
-  buildInsights,
-} from '../insights/buildInsights'
-
 import type {
   NormalizedSalesRow,
 } from '../../features/data-center/importers/sales/salesTypes'
@@ -65,10 +53,6 @@ import {
 import {
   BusinessRepository,
 } from './repository'
-
-import {
-  buildBusinessMetrics,
-} from './metrics'
 
 export interface BuildBusinessIntelligenceOptions {
   brandTargets?: readonly BusinessBrandTargetInput[]
@@ -127,27 +111,8 @@ export function buildBusinessIntelligence(
       },
     )
 
-  const metrics =
-    buildBusinessMetrics(
-      repository,
-    )
-
-  const customers =
-    buildCustomerIntelligence(
-      repository,
-      data.periodEnd,
-    )
-
-  const brands =
-    buildBrandIntelligence(
-      repository,
-    )
-
-  const insights =
-    buildInsights(
-      customers,
-    )
-
+  // C-001A: the metrics, the customer and brand intelligence and the insights are not built any
+  // more: no screen reads them (the brand list of Configuración comes from GET /api/settings/brands).
   return {
     generatedAt:
       data.generatedAt,
@@ -155,13 +120,5 @@ export function buildBusinessIntelligence(
     data,
 
     repository,
-
-    metrics,
-
-    customers,
-
-    brands,
-
-    insights,
   }
 }

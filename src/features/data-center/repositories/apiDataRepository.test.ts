@@ -33,6 +33,21 @@ function answer(data: unknown) {
 
 afterEach(() => fetchMock.mockReset())
 
+describe('apiDataRepository GET of a dataset and the browser ETag cache (C-001A)', () => {
+  it('sets no cache mode and no cache header: the browser revalidates with the ETag of the server', async () => {
+    answer({ normalizedRows: [row(250)], costHidden: false, lastImportedFile: 'v.xlsx', lastImportedAt: '2026-12-01T00:00:00Z' })
+
+    await apiDataRepository.loadSalesDataset()
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+
+    expect(url).toBe('/api/data/sales')
+    expect(init.method).toBe('GET')
+    expect(init).not.toHaveProperty('cache')
+    expect(init.headers).toBeUndefined()
+  })
+})
+
 describe('apiDataRepository.loadSalesDataset with a hidden cost', () => {
   it('with cost: costHidden false and the profit as it came', async () => {
     answer({ normalizedRows: [row(250), row(100, 500)], costHidden: false, lastImportedFile: 'v.xlsx', lastImportedAt: '2026-12-01T00:00:00Z' })

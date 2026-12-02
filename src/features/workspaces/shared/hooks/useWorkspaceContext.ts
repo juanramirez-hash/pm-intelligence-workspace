@@ -11,10 +11,24 @@ import {
 } from '../../../data-center/store/dataCenterStore'
 
 import {
+  datasetsForRoute,
+} from '../../../data-center/datasets/routeDatasets'
+
+import {
   buildWorkspaceContext,
 } from '../engine/buildWorkspaceContext'
 
-export function useWorkspaceContext() {
+import {
+  maskWorkspaceState,
+} from '../engine/maskWorkspaceState'
+
+/**
+ * The repository of a screen, built ONLY from the datasets of its route (routeDatasets.ts): what
+ * other screens loaded in the same session never changes what this one shows.
+ *
+ * @param route the path of the route in the registry, such as 'inventory'.
+ */
+export function useWorkspaceContext(route: string) {
   const state =
     useDataCenterStore(
       useShallow(
@@ -160,11 +174,19 @@ export function useWorkspaceContext() {
       ),
     )
 
+  const datasets =
+    datasetsForRoute(
+      route,
+    )
+
   return useMemo(
     () =>
       buildWorkspaceContext(
-        state,
+        maskWorkspaceState(
+          state,
+          datasets,
+        ),
       ),
-    [state],
+    [state, datasets],
   )
 }

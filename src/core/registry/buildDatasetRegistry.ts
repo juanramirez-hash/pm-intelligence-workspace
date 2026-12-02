@@ -156,6 +156,65 @@ function activateDataset(
   }
 }
 
+// C-001A: the catalog built from GET /api/data/summary (no rows downloaded). The server dataset id
+// goes to the registry type; a dataset without summary stays "Sin cargar".
+export interface ServerDatasetSummaryInput {
+  processedRows: number
+  ignoredRows: number
+  periodStart: string | null
+  periodEnd: string | null
+  lastImportedFile: string | null
+  lastImportedAt: string | null
+}
+
+const SERVER_DATASET_TYPES: Record<string, DatasetType> = {
+  sales: 'sales',
+  targets: 'salesTargets',
+  products: 'products',
+  inventory: 'inventory',
+  purchases: 'purchases',
+  'purchase-requests': 'purchaseRequests',
+  projects: 'projects',
+  'project-billings': 'projectBillings',
+  'exchange-rates': 'exchangeRates',
+  pricing: 'pricing',
+  customers: 'customers',
+}
+
+export function buildDatasetRegistryFromServerSummary(
+  summary: Readonly<Record<string, ServerDatasetSummaryInput | null>> | null,
+): DatasetRegistryItem[] {
+  const registry = DATASET_DEFINITIONS.map(
+    createEmptyRegistryItem,
+  )
+
+  for (const [id, type] of Object.entries(SERVER_DATASET_TYPES)) {
+    const dataset = summary?.[id]
+
+    if (!dataset) {
+      continue
+    }
+
+    activateDataset(
+      registry,
+      type,
+      {
+        totalRows: dataset.processedRows,
+        ignoredRows: dataset.ignoredRows,
+        periodStart: dataset.periodStart,
+        periodEnd: dataset.periodEnd,
+        lastImportedFile: dataset.lastImportedFile,
+        lastImportedAt: dataset.lastImportedAt,
+      },
+      'postgresql',
+    )
+  }
+
+  return registry.sort(
+    (left, right) => left.displayOrder - right.displayOrder,
+  )
+}
+
 export function buildDatasetRegistry(
   input: BuildDatasetRegistryInput,
 ): DatasetRegistryItem[] {

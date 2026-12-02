@@ -166,8 +166,13 @@ export function buildWorkspaceContext(
         state.customerMasterLastImportedFile ?? null,
     })
 
+  // C-001A: a route loads only its datasets, so a screen that uses no sales (Inventario, Laboratorio
+  // de precios) must still get its repository: any loaded dataset counts.
   const hasBusinessData =
     state.normalizedSales.length > 0 ||
+    state.normalizedProductMaster.length > 0 ||
+    state.normalizedInventory.length > 0 ||
+    state.normalizedTargets.length > 0 ||
     (state.normalizedCustomerMaster?.length ?? 0) > 0 ||
     (state.normalizedPurchaseOrders?.length ?? 0) > 0 ||
     (state.normalizedPurchaseRequests?.length ?? 0) > 0 ||
@@ -241,22 +246,10 @@ export function buildWorkspaceContext(
     sales:
       state.salesSummary,
 
-    metrics:
-      business?.metrics ?? null,
-
     repository:
       business?.repository ?? null,
 
     currentPeriodId,
-
-    customers:
-      business?.customers ?? null,
-
-    brands:
-      business?.brands ?? null,
-
-    insights:
-      business?.insights ?? [],
 
     datasets,
 

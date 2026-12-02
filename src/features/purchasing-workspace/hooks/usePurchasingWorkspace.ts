@@ -17,7 +17,9 @@ import type {
 export function usePurchasingWorkspace():
 PurchasingWorkspaceModel {
   const workspace =
-    useWorkspaceContext()
+    useWorkspaceContext(
+      'purchasing',
+    )
 
   return useMemo(() => {
     const repository =

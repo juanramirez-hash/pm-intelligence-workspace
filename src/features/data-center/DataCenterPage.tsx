@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 
 import {
+  useEffect,
   useRef,
   useState,
 } from 'react'
@@ -115,6 +116,23 @@ export function DataCenterPage() {
       (state) =>
         state.importStatus,
     )
+
+  // C-001A: the catalog reads GET /api/data/summary (no dataset is downloaded here). It is read
+  // when the page opens and again every time an import finishes.
+  const refreshDataSummary =
+    useDataCenterStore(
+      (state) =>
+        state.refreshDataSummary,
+    )
+
+  useEffect(() => {
+    if (
+      importStatus === 'idle' ||
+      importStatus === 'completed'
+    ) {
+      void refreshDataSummary()
+    }
+  }, [importStatus, refreshDataSummary])
 
   const [
     loadedSpreadsheet,

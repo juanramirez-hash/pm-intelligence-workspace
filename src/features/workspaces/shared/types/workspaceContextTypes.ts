@@ -1,26 +1,10 @@
 import type {
-  CustomerIntelligenceSummary,
-} from '../../../../core/analytics/customers'
-
-import type {
-  BrandIntelligenceSummary,
-} from '../../../../core/analytics/brands'
-
-import type {
-  BusinessMetrics,
-} from '../../../../core/business/metrics'
-
-import type {
   BusinessRepository,
 } from '../../../../core/business/repository'
 
 import type {
   DatasetRegistryItem,
 } from '../../../../core/datasets/datasetTypes'
-
-import type {
-  BusinessInsight,
-} from '../../../../core/insights/insightTypes'
 
 import type {
   DataCenterState,
@@ -34,23 +18,11 @@ export interface WorkspaceContextModel {
   sales:
     SalesDatasetSummary | null
 
-  metrics:
-    BusinessMetrics | null
-
   repository:
     BusinessRepository | null
 
   currentPeriodId:
     string | null
-
-  customers:
-    CustomerIntelligenceSummary | null
-
-  brands:
-    BrandIntelligenceSummary | null
-
-  insights:
-    BusinessInsight[]
 
   datasets:
     DatasetRegistryItem[]

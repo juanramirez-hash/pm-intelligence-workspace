@@ -1,0 +1,144 @@
+// C-001A: the ONE place that says which /api/data/* datasets each route downloads.
+// DataHydrationGate reads it (the router builds one gate per route from it) and the tests check it
+// against the real screens (tests/architecture/routeDatasets.test.tsx and
+// src/app/routeDatasetsParity.test.tsx). A route with an empty list is not wrapped in a gate and
+// shows no loading indicator.
+//
+// Dataset ids are the ones of /api/data/<id>.
+
+export type HydratedDatasetId =
+  | 'sales'
+  | 'targets'
+  | 'products'
+  | 'inventory'
+  | 'purchases'
+  | 'purchase-requests'
+  | 'projects'
+  | 'project-billings'
+  | 'exchange-rates'
+  | 'pricing'
+  | 'customers'
+
+export const HYDRATED_DATASET_IDS: readonly HydratedDatasetId[] = [
+  'sales',
+  'targets',
+  'products',
+  'inventory',
+  'purchases',
+  'purchase-requests',
+  'projects',
+  'project-billings',
+  'exchange-rates',
+  'pricing',
+  'customers',
+]
+
+/**
+ * A dataset that cannot be built without another one. Pricing is built against the product
+ * master (buildPricingBusinessModel), so asking for pricing also loads products first.
+ */
+export const DATASET_DEPENDENCIES: Readonly<
+  Partial<Record<HydratedDatasetId, readonly HydratedDatasetId[]>>
+> = {
+  pricing: ['products'],
+}
+
+export interface RouteDatasets {
+  /** The route path, as written in the router (no leading slash). */
+  path: string
+  datasets: readonly HydratedDatasetId[]
+  /** Why: what the screen reads from the repository (verified, see the parity tests). */
+  reason: string
+}
+
+export const ROUTE_DATASETS: readonly RouteDatasets[] = [
+  {
+    path: 'customers',
+    datasets: ['sales', 'customers', 'products'],
+    reason: 'Directorio: clientes de ventas y del maestro de clientes, con los productos que compraron (sus claves salen de conciliar ventas con el maestro de productos).',
+  },
+  {
+    path: 'customers/:customerId',
+    datasets: ['sales', 'customers', 'products'],
+    reason: 'Ficha del cliente: periodos por marca y producto (claves conciliadas con el maestro de productos), nombre del maestro de clientes.',
+  },
+  {
+    path: 'products',
+    datasets: ['sales', 'products'],
+    reason: 'Directorio: productos de ventas conciliados con el maestro (cuenta clientes por producto con las ventas).',
+  },
+  {
+    path: 'products/:productId',
+    datasets: ['sales', 'products', 'customers', 'inventory'],
+    reason: 'Ficha: desempeño por periodo, nombres de clientes (ventas y maestro) y existencia más reciente del producto (reemplazo de catálogo).',
+  },
+  {
+    path: 'pricing',
+    datasets: ['pricing', 'products'],
+    reason: 'Laboratorio de precios: precios contra el maestro de productos.',
+  },
+  {
+    path: 'inventory',
+    datasets: ['inventory', 'products'],
+    reason: 'Inventario: posiciones enriquecidas con el catálogo (estatus comercial y reemplazos).',
+  },
+  {
+    path: 'purchasing',
+    datasets: ['purchases', 'purchase-requests', 'inventory', 'products', 'sales'],
+    reason: 'Compras: órdenes y solicitudes contra inventario, catálogo y la serie de venta por producto (pronóstico de inventario). Ventas se va en C-001B.',
+  },
+  {
+    path: 'data-quality/products',
+    datasets: ['sales', 'products'],
+    reason: 'Calidad de producto: conciliación de ventas contra el maestro de productos (hasta PR-001).',
+  },
+  // Without datasets: no gate, no loading indicator.
+  { path: 'actions', datasets: [], reason: 'Lee /api/actions.' },
+  { path: 'settings', datasets: [], reason: 'Lee /api/settings/* (la lista de marcas sale de GET /api/settings/brands).' },
+  {
+    path: 'data-center',
+    datasets: [],
+    reason: 'El catálogo lee GET /api/data/summary; el editor de tipos de cambio carga sus filas al abrirse.',
+  },
+]
+
+/** Routes that never use the datasets (they read their own /api/* endpoints). */
+export const ROUTES_WITHOUT_DATASETS: readonly string[] = [
+  '',
+  'brands',
+  'brands/:brandId',
+  'forecast',
+]
+
+export function datasetsForRoute(path: string): readonly HydratedDatasetId[] {
+  const entry = ROUTE_DATASETS.find((item) => item.path === path)
+
+  if (!entry) {
+    throw new Error(`La ruta "${path}" no está en el registro de datasets (routeDatasets.ts).`)
+  }
+
+  return entry.datasets
+}
+
+/** The datasets plus the ones they depend on, each once, dependencies first. */
+export function withDatasetDependencies(
+  ids: readonly HydratedDatasetId[],
+): HydratedDatasetId[] {
+  const ordered: HydratedDatasetId[] = []
+
+  const add = (id: HydratedDatasetId) => {
+    if (ordered.includes(id)) {
+      return
+    }
+
+    for (const dependency of DATASET_DEPENDENCIES[id] ?? []) {
+      add(dependency)
+    }
+
+    ordered.push(id)
+  }
+
+  ids.forEach(add)
+
+  return ordered
+}

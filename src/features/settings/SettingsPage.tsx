@@ -27,10 +27,12 @@ import {
   DEFAULT_NEW_USER_ROLE,
   createSettingsUser,
   deleteSettingsUser,
+  loadSettingsBrands,
   loadSettingsUserBrands,
   loadSettingsUsers,
   updateSettingsUser,
   updateSettingsUserBrands,
+  type SettingsBrandOption,
   type SettingsUser,
   type SettingsUserRole,
 } from './settingsUsersRepository'
@@ -46,10 +48,6 @@ import {
 import {
   ExcludedAccountsSettings,
 } from './ExcludedAccountsSettings'
-
-import {
-  useWorkspaceContext,
-} from '../workspaces/shared/hooks/useWorkspaceContext'
 
 import {
   loadSettingsRoles,
@@ -207,29 +205,33 @@ function UsersSettings() {
   const { user: currentUser } = useAuth()
   const [deletingUserId, setDeletingUserId] = useState<number | null>(null)
 
-    const workspace =
-    useWorkspaceContext()
+  // C-001A: the brand list comes from GET /api/settings/brands (names and keys only), not from
+  // the datasets of the browser.
+  const [
+    brandOptions,
+    setBrandOptions,
+  ] =
+    useState<SettingsBrandOption[]>([])
 
-  const brandOptions =
-    (
-      workspace.brands?.brands ??
-      []
-    )
-      .map(
-        (brand) => ({
-          brandId:
-            brand.brandId,
-          brandName:
-            brand.brandName,
-        }),
-      )
-      .sort(
-        (left, right) =>
-          left.brandName.localeCompare(
-            right.brandName,
-            'es-MX',
-          ),
-      )
+  useEffect(() => {
+    let cancelled = false
+
+    loadSettingsBrands()
+      .then((brands) => {
+        if (!cancelled) {
+          setBrandOptions(brands)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBrandOptions([])
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const [
     users,

@@ -16,6 +16,10 @@ import {
 } from './DataHydrationGate'
 
 import {
+  datasetsForRoute,
+} from '../features/data-center/datasets/routeDatasets'
+
+import {
   BrandIndexRedirect,
   RetiredExecutiveRedirect,
   MyDayRedirect,
@@ -270,8 +274,36 @@ const loadSettings = async () => {
   }
 }
 
-// Routes that need the /api/data/* datasets; withDataHydrationGate wraps
-// them in DataHydrationGate.
+// C-001A: each route downloads ONLY the datasets listed for it in routeDatasets.ts (the one
+// registry). A route with datasets is wrapped in its own DataHydrationGate; one without them is
+// not wrapped and never shows the loading indicator.
+function dataRoute(
+  path: string,
+  lazy: RouteObject['lazy'],
+): RouteObject {
+  const datasets =
+    datasetsForRoute(path)
+
+  const leaf: RouteObject = {
+    path,
+    lazy,
+  }
+
+  if (datasets.length === 0) {
+    return leaf
+  }
+
+  return {
+    element: (
+      <DataHydrationGate
+        datasets={datasets}
+      />
+    ),
+    children: [leaf],
+  }
+}
+
+// Workspace routes (guarded by role). Their datasets come from dataRoute().
 const workspaceRoutes: RouteObject[] =
   [
     {
@@ -285,17 +317,14 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'customers',
-              lazy:
-                loadCustomerDirectory,
-            },
-            {
-              path:
-                'customers/:customerId',
-              lazy:
-                loadCustomerIntelligence,
-            },
+            dataRoute(
+              'customers',
+              loadCustomerDirectory,
+            ),
+            dataRoute(
+              'customers/:customerId',
+              loadCustomerIntelligence,
+            ),
           ],
         },
 
@@ -306,17 +335,14 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'products',
-              lazy:
-                loadProductDirectory,
-            },
-            {
-              path:
-                'products/:productId',
-              lazy:
-                loadProductIntelligence,
-            },
+            dataRoute(
+              'products',
+              loadProductDirectory,
+            ),
+            dataRoute(
+              'products/:productId',
+              loadProductIntelligence,
+            ),
           ],
         },
 
@@ -327,11 +353,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'pricing',
-              lazy:
-                loadPricingLaboratory,
-            },
+            dataRoute(
+              'pricing',
+              loadPricingLaboratory,
+            ),
           ],
         },
 
@@ -342,11 +367,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'inventory',
-              lazy:
-                loadInventoryWorkspace,
-            },
+            dataRoute(
+              'inventory',
+              loadInventoryWorkspace,
+            ),
           ],
         },
 
@@ -357,11 +381,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'purchasing',
-              lazy:
-                loadPurchasingWorkspace,
-            },
+            dataRoute(
+              'purchasing',
+              loadPurchasingWorkspace,
+            ),
           ],
         },
 
@@ -372,11 +395,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'actions',
-              lazy:
-                loadActionsWorkspace,
-            },
+            dataRoute(
+              'actions',
+              loadActionsWorkspace,
+            ),
           ],
         },
 
@@ -387,11 +409,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'data-center',
-              lazy:
-                loadDataCenter,
-            },
+            dataRoute(
+              'data-center',
+              loadDataCenter,
+            ),
           ],
         },
 
@@ -402,12 +423,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path:
-                'data-quality/products',
-              lazy:
-                loadProductIdentityQuality,
-            },
+            dataRoute(
+              'data-quality/products',
+              loadProductIdentityQuality,
+            ),
           ],
         },
 
@@ -418,11 +437,10 @@ const workspaceRoutes: RouteObject[] =
             />
           ),
           children: [
-            {
-              path: 'settings',
-              lazy:
-                loadSettings,
-            },
+            dataRoute(
+              'settings',
+              loadSettings,
+            ),
           ],
         },
       ],
@@ -546,8 +564,9 @@ const legacyRedirects: RouteObject[] = [
 ]
 
 /**
- * Keeps every existing workspace route inside DataHydrationGate (they need
- * the datasets, as before) and adds "Mi día" and the redirects outside of it.
+ * Adds "Mi día", the brand page, Pronóstico and the redirects (they never use the datasets) to
+ * the workspace routes. The gates are not added here any more: dataRoute() gives each workspace
+ * route its own, with its own datasets (C-001A).
  */
 export function withDataHydrationGate(
   routes: RouteObject[],
@@ -559,10 +578,7 @@ export function withDataHydrationGate(
       brandsRoute,
       forecastRoute,
       ...legacyRedirects,
-      {
-        element: <DataHydrationGate />,
-        children: root.children ?? [],
-      },
+      ...(root.children ?? []),
     ],
   }) as RouteObject)
 }

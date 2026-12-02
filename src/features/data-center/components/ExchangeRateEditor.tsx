@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 
 import {
+  useEffect,
   useMemo,
   useState,
 } from 'react'
@@ -29,6 +30,23 @@ export function ExchangeRateEditor() {
   const upsertExchangeRate = useDataCenterStore(
     (state) => state.upsertExchangeRate,
   )
+  // C-001A: the rates are downloaded only when the section is opened (they are not needed to see
+  // the catalog nor to import files).
+  const exchangeRatesStatus = useDataCenterStore(
+    (state) => state.datasetStatus['exchange-rates'],
+  )
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      void useDataCenterStore.getState().ensureDatasets(['exchange-rates'])
+    }
+  }, [open])
+
+  const loading =
+    open &&
+    exchangeRatesStatus !== 'loaded' &&
+    exchangeRatesStatus !== 'error'
   const [periodId, setPeriodId] = useState(currentPeriod)
   const [rate, setRate] = useState('')
   const [sourceReference, setSourceReference] = useState('')
@@ -74,12 +92,35 @@ export function ExchangeRateEditor() {
           description="Registra pesos mexicanos por cada USD. No existe valor predeterminado ni conversión oculta."
         />
 
-        <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
-          <ArrowRightLeft size={15} />
-          USD → MXN
+        <div className="flex items-center gap-3">
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+            <ArrowRightLeft size={15} />
+            USD → MXN
+          </div>
+
+          <button
+            type="button"
+            data-exchange-rate-toggle="true"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            {open ? 'Cerrar' : 'Abrir editor'}
+          </button>
         </div>
       </div>
 
+      {open && loading && (
+        <p
+          data-exchange-rate-loading="true"
+          className="mt-6 text-sm text-slate-500"
+        >
+          Cargando tipos de cambio…
+        </p>
+      )}
+
+      {open && !loading && (
+      <>
       <div className="mt-6 grid gap-4 lg:grid-cols-[180px_180px_1fr_auto] lg:items-end">
         <label className="space-y-2 text-sm font-medium text-slate-700">
           Periodo
@@ -172,6 +213,8 @@ export function ExchangeRateEditor() {
             </tbody>
           </table>
         </div>
+      )}
+      </>
       )}
     </AtlasCard>
   )
