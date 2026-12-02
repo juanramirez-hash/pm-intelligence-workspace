@@ -39,10 +39,8 @@ function tsxFiles(directory: string): string[] {
 // Pages: every */pages/*.tsx plus the pages that live at a feature root.
 const PAGE_FILES = [
   ...tsxFiles(join(SRC, 'features')).filter((path) => /[\\/]pages[\\/]/.test(path)),
-  join(SRC, 'features', 'executive-workspace', 'ExecutiveWorkspacePage.tsx'),
   join(SRC, 'features', 'data-center', 'DataCenterPage.tsx'),
   join(SRC, 'features', 'settings', 'SettingsPage.tsx'),
-  join(SRC, 'features', 'executive-workspace', 'components', 'ExecutiveAttentionContextBanner.tsx'),
 ]
 
 function headerTexts(source: string): string[] {

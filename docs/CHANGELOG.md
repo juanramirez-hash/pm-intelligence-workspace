@@ -1,3 +1,8 @@
+# 0.57.0-EX-001B cleanup
+
+- The code of the retired Panorama ejecutivo is deleted: `src/features/executive-workspace/` (32 files) and the two engines only it used, `core/business/executiveBrief/` and `core/business/opportunityRadar/` (14 files), plus `workspaces/shared/brand/` (2 files): 48 files, about 12,400 lines. `buildWorkspaceContext` no longer builds `executiveBrief` and `opportunityRadar` and the barrel `core/business` no longer exports them (nothing used them).
+- The redirects of `/executive`, `/executive/attention/:domain` and `/attention/:domain` and the id `'executive'` (marker of "Proyectos") stay. Build: JS 2,103.9 to 2,087.2 kB, CSS 483.6 to 473.2 kB. No migrations.
+
 # 0.57.0-MB-004-HOTFIX1 wrapped columns in the drivers tables
 
 - The long columns of the tables of "Clientes que impulsan la venta" (customer, profile, kind of sale, products) wrap their text instead of overlapping the next column, in Inteligencia and in Clientes > Impulsan.

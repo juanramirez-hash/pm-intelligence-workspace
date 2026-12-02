@@ -18,50 +18,6 @@ export * from './repository'
 export * from './reconciliation'
 export * from './targets'
 
-export {
-  ExecutiveBriefEngine,
-  buildExecutiveBrief,
-  buildExecutiveBriefHighlights,
-  buildExecutiveBriefOpportunities,
-  buildExecutiveBriefRecommendations,
-  buildExecutiveBriefRisks,
-} from './executiveBrief'
-
-export type {
-  ExecutiveBrief,
-  ExecutiveBriefCategory,
-  ExecutiveBriefContext,
-  ExecutiveBriefEvidence,
-  ExecutiveBriefExplanation,
-  ExecutiveBriefHealth,
-  ExecutiveBriefItem,
-  ExecutiveBriefSeverity,
-} from './executiveBrief'
-
-export {
-  OpportunityEngine,
-  buildCoverageOpportunity,
-  buildGrowthOpportunity,
-  buildOpportunityRadar,
-  buildPortfolioOpportunity,
-  buildRecoveryOpportunity,
-  calculateOpportunityScore,
-  classifyOpportunityPriority,
-  createOpportunityExplanation,
-} from './opportunityRadar'
-
-export type {
-  BusinessOpportunity,
-  OpportunityEvidence,
-  OpportunityExplanation,
-  OpportunityPriority,
-  OpportunityRadar,
-  OpportunityRadarContext,
-  OpportunityRuleContext,
-  OpportunityScoreInput,
-  OpportunityType,
-} from './opportunityRadar'
-
 export type {
   BusinessInventoryPosition,
   BusinessInventoryIdentityStatus,

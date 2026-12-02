@@ -1,9 +1,9 @@
-// EX-001: the Panorama ejecutivo (/executive and /executive/attention/:domain) was
-// retired. Its addresses go to Mi día, it is not in the menu, nothing alive
-// imports its code (which stays until EX-001B), and what was rescued from it
-// lives in Mi día and the Marcas directory, served by the server.
+// EX-001 / EX-001B: the Panorama ejecutivo (/executive and /executive/attention/:domain) was
+// retired. Its addresses go to Mi día, it is not in the menu, its code (and the two engines
+// only it used) was deleted in EX-001B, and what was rescued from it lives in Mi día and the
+// Marcas directory, served by the server.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -64,12 +64,34 @@ describe('EX-001 retired Panorama ejecutivo', () => {
     expect(navigation.match(/workspaceId: 'executive'/g)).toBeNull()
   })
 
-  it('no file outside executive-workspace imports it (EX-001B can delete it)', () => {
-    const importers = sources('src')
-      .filter((file) => !file.replace(/\\/g, '/').includes('src/features/executive-workspace/'))
-      .filter((file) => /executive-workspace/.test(read(file).replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')))
+  it('EX-001B: the Panorama folder and the two engines that only it used no longer exist, and nothing refers to them', () => {
+    for (const path of [
+      'src/features/executive-workspace',
+      'src/core/business/executiveBrief',
+      'src/core/business/opportunityRadar',
+      'src/features/workspaces/shared/brand',
+    ]) {
+      expect(existsSync(path), path).toBe(false)
+    }
 
-    expect(importers).toEqual([])
+    // The code of src (comments aside) never mentions them again, and the workspace context
+    // no longer builds the brief nor the radar.
+    const mentions = sources('src')
+      .filter((file) => /executive-workspace|executiveBrief|opportunityRadar|ExecutiveBriefEngine|OpportunityEngine/
+        .test(read(file).replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')))
+
+    expect(mentions).toEqual([])
+  })
+
+  it('what stays alive is still there: the brand model of Configuración, the widgets of Clientes, Productos and Pricing Lab, and the date rules', () => {
+    for (const path of [
+      'src/core/analytics/brands/brandIntelligence.ts',
+      'src/core/analytics/shared/dateAnalytics.ts',
+      'src/atlas/widgets/executive',
+      'src/features/workspaces/shared/engine/buildWorkspaceContext.ts',
+    ]) {
+      expect(existsSync(path), path).toBe(true)
+    }
   })
 })
 

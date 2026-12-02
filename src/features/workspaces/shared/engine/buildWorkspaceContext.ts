@@ -6,14 +6,6 @@ import {
   buildDatasetRegistry,
 } from '../../../../core/registry/buildDatasetRegistry'
 
-import {
-  ExecutiveBriefEngine,
-} from '../../../../core/business/executiveBrief'
-
-import {
-  OpportunityEngine,
-} from '../../../../core/business/opportunityRadar'
-
 import type {
   DataCenterState,
 } from '../../../data-center/store/dataCenterStore'
@@ -217,22 +209,6 @@ export function buildWorkspaceContext(
       business,
     )
 
-  const executiveBrief =
-    business?.brands
-      ? new ExecutiveBriefEngine()
-          .buildForBrandWorkspace(
-            business.brands,
-          )
-      : null
-
-  const opportunityRadar =
-    business?.brands
-      ? new OpportunityEngine()
-          .buildForBrandWorkspace(
-            business.brands,
-          )
-      : null
-
   const readyDatasets =
     datasets.filter(
       (dataset) =>
@@ -278,10 +254,6 @@ export function buildWorkspaceContext(
 
     insights:
       business?.insights ?? [],
-
-    executiveBrief,
-
-    opportunityRadar,
 
     datasets,
 
