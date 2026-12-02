@@ -68,7 +68,7 @@ const ROLE_WORKSPACE_ACCESS:
     ],
 
     // NAV-002: the PM screens of Inicio, Mi trabajo and Análisis, without
-    // Gerencia (Panorama ejecutivo, Pricing Lab, Compras) nor Administración.
+    // Gerencia (Pricing Lab, Compras) nor Administración.
     assistant: [
       'my-day',
       'brands',

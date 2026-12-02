@@ -1,21 +1,16 @@
-// NAV-001: old attention addresses go to the Panorama ejecutivo, keeping the
-// query string and the hash.
+// NAV-001 / EX-001: legacy addresses. The retired Panorama ejecutivo goes to Mi día.
 
 import { describe, expect, it } from 'vitest'
 
 import {
   brandIndexTarget,
-  legacyAttentionTarget,
+  retiredExecutiveTarget,
   salesTarget,
 } from './legacyRedirectTargets'
 
-describe('NAV-001 legacy redirects', () => {
-  it('moves /attention/:domain under /executive with its parameters', () => {
-    expect(legacyAttentionTarget('brands', '?view=attention&preset=month&anchor=2026-07')).toBe(
-      '/executive/attention/brands?view=attention&preset=month&anchor=2026-07',
-    )
-    expect(legacyAttentionTarget('customers', '', '#tabla')).toBe('/executive/attention/customers#tabla')
-    expect(legacyAttentionTarget(undefined)).toBe('/executive')
+describe('EX-001 retired Panorama ejecutivo', () => {
+  it('/executive, /executive/attention/:domain and /attention/:domain go to Mi día, without the old parameters', () => {
+    expect(retiredExecutiveTarget()).toBe('/')
   })
 })
 

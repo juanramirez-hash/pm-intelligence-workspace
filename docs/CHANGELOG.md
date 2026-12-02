@@ -1,3 +1,10 @@
+# 0.57.0-EX-001 retired Panorama ejecutivo
+
+- `/executive`, `/executive/attention/:domain` and `/attention/:domain` redirect to Mi día (`/`) for everybody, outside `DataHydrationGate`; "Panorama ejecutivo" leaves the Gerencia menu. The code of `executive-workspace` stays until EX-001B.
+- Marcas: new block "Tendencia mensual de la cartera" in the portfolio panel (`GET /api/brand-portfolio/series`: 24 months with the quota, Mis marcas and Todas, also loaded in Todas without a click); the directory sorts by variation in % and in $ (largest growth or drop first) and has ONE filter "Requieren atención" with a column of the reason.
+- Mi día opens on "Todas" for users with scope `all` and on "Mis marcas" for the rest; the manual choice is kept in sessionStorage.
+- New read-only measuring scripts: `explainPortfolioSeriesQueries.js` and `simulateMyDayViews.js`. No migrations.
+
 # 0.57.0-MB-003C cleanup
 
 - The old browser Inteligencia is deleted (92 files): `features/brand-intelligence`, `BrandIntelligenceRoute`, `core/decision/brands`, and `core/business/{health,narrative,snapshots,attainment,cube}` with `createMinimalBusinessModel`. The barrels `core/decision` and `core/business` no longer export them. The build size does not change (the code was already out of the bundle).

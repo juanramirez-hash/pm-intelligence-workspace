@@ -1,11 +1,19 @@
 // MD-001: "Mi día" (server) must give the same status, trend, attention and
-// working-day comparison as the Executive brand table (frontend).
+// working-day comparison as the client brand intelligence engine
+// (src/core/analytics/brands/brandIntelligence.ts), the engine behind the Executive
+// brand table.
 //
-// CAL-001: the Executive table counts Monday to Friday and does not know the
-// calendar of non-working days (it is retired in EX-001, so it is not given the
-// calendar). The working-day parity is therefore checked with an EMPTY
+// EX-001: the Panorama ejecutivo (the screen of that table) was RETIRED: /executive
+// goes to Mi día and its code stays only until EX-001B. This test keeps its value
+// while brandIntelligence.ts and dateAnalytics.ts live (the brand list of Configuración
+// still reads them). When C-001 deletes them, freeze their outputs in a JSON baseline
+// (the thresholds, the attention texts and the cutoff of every day of 2024-2027), as
+// brandCommercialParity.test.ts did in MB-003 3C, and compare the server rules to it.
+//
+// CAL-001: that engine counts Monday to Friday and does not know the calendar of
+// non-working days. The working-day parity is therefore checked with an EMPTY
 // calendar, which is the same Monday-to-Friday rule; with the calendar Mi día
-// differs from the Executive table by design (see businessCalendar.test.ts).
+// differs from it by design (see businessCalendar.test.ts).
 
 import { readFileSync } from 'node:fs'
 

@@ -611,6 +611,43 @@ Los contadores de límite viven en memoria: se reinician con el backend y supone
 - Pendientes de C-001 (BusinessRepository sin consumidor): además de los de MB-002B (arriba), `revenue.getMonthly`, `targets` y `targets.findBrandTarget` (los usaba el motor viejo de Inteligencia) quedan sin consumidor; solo listados, no se borran en la 3C.
 - `server/scripts/simulateBrandIntelligence.js` (solo lectura: bloques nuevos junto a los números viejos reproducidos con las fórmulas del motor del cliente) y `server/scripts/explainBrandIntelligenceQueries.js` (EXPLAIN ANALYZE de las consultas nuevas).
 
+## Retiro del Panorama ejecutivo — EX-001
+
+| Entrega | Alcance | Estado |
+|---|---|---|
+| EX-001 | Se retira el Panorama ejecutivo (`/executive`, `/executive/attention/:domain`) y se rescata lo útil en Mi día y en el directorio de Marcas | Implementada · pendiente de confirmación |
+| EX-001B | Borrar `src/features/executive-workspace/` y lo que solo usaba (ver abajo) | Pendiente |
+
+Decisión de Juan (27 nov 2026): el Panorama es casi todo redundante con Mi día ("Todas"), la ficha y el panel de cartera de `/brands`; se contradecía (venta +3.1 % al mismo día hábil contra −17.1 % en su gráfica contra el mes completo) y descargaba los datasets de `/api/data/*`.
+
+- Se retira: `/executive`, `/executive/attention/:domain` y el viejo `/attention/:domain` redirigen a `/` (Mi día) para todos, fuera de `DataHydrationGate` y sin conservar parámetros; sale "Panorama ejecutivo" del menú de Gerencia y de los títulos de pantalla. El id de acceso `'executive'` queda solo como marcador de la entrada reservada "Proyectos". Las colas de productos y clientes a nivel cartera (nuevos, recuperados, en caída) se retiran sin reemplazo.
+- Rescate 1, tendencia de la cartera: `GET /api/brand-portfolio/series?view=mine|all&period=` (24 meses hasta el periodo, con la cuota de cada mes) como bloque aparte del panel de cartera de `/brands` (`BrandPortfolioPanel`), con su propia llamada, carga y error; también en "Todas", sin esperar el clic de "Ver comparativo". Suma `brand_period_metrics` (venta, utilidad y cantidad) y las cuotas de `portfolioTargetsRangeQuery`; clientes, productos y documentos distintos no se pueden sumar entre marcas y van en null (el componente `MonthlySeries` de la ficha solo pinta venta, cuota y avance). Mismo alcance y costos que el año contra año (403 para `all` sin alcance `all`, `costHidden`). Prueba de paridad: una cartera de una sola marca es la serie de su ficha, mes por mes (rutas, servicio con una vista materializada en memoria y, en producción, `simulateMyDayViews.js`).
+- Rescate 2, directorio de `/brands`: cuatro órdenes por variación (mayor crecimiento o mayor caída, en $ y en %; `sort=variation|variationAmount` y `dir=asc|desc`; una marca sin comparación va al final en las dos direcciones) y UN solo filtro "Requieren atención" (`attention=true`: perdidas, inactivas y en caída de −15 % o peor, el umbral único de `MY_DAY_RULES`) con la columna "Motivo de atención" que trae el texto de la regla. No hay un filtro "En caída" aparte. Sustituyen a "Marcas con mayor crecimiento/caída" y "Marcas en atención".
+- Rescate 4, Mi día: los usuarios con alcance `all` entran con la vista "Todas" por defecto y los demás con "Mis marcas"; la elección manual se guarda en `sessionStorage` (con try/catch: sin almacenamiento funciona igual) y un "all" guardado nunca amplía el alcance de quien no lo tiene.
+- Backlog: los presets de 3 y 6 meses del selector del Panorama no tienen equivalente (Mi día y el directorio tienen mes y año contra año). Anotados, sin construir.
+- CU-001 (pendiente): Top 10 clientes y concentración del periodo (venta, participación, meses activos), en el servidor y con Mis marcas / Todas. El Directorio inteligente de clientes (`/customers`) solo lista los 100 primeros por venta histórica, sin periodo ni participación, así que no lo cubre.
+- Mediciones para producción (solo lectura): `server/scripts/explainPortfolioSeriesQueries.js` (EXPLAIN de la serie y de las cuotas, Mis marcas de un PM con `--portfolio-mine=` y Todas) y `server/scripts/simulateMyDayViews.js` (corre los routers reales en el proceso, con cada consulta del pool medida y atribuida: Mi día en "Todas" con sus cinco bloques —resumen, clientes por recuperar, disponibilidad, llegadas y acciones—, lo mismo en "Mis marcas" con `--mine=`, la página de Marcas y la paridad de una cartera de una marca contra su ficha; con la pasada fría y la caliente y la página completa con los bloques a la vez, como el navegador).
+- `myDayParity.test.ts` no cambia: `brandIntelligence.ts` y `dateAnalytics.ts` siguen vivos (la lista de marcas de Configuración lee el modelo de marcas por `buildBusinessIntelligence`). Solo se actualizó su comentario. Cuando C-001 los borre se congelan sus salidas en un JSON (umbrales 0.05 y −0.15, los textos de atención y el corte de cada día de 2024 a 2027), como se hizo en la 3C, y la prueba compara contra ese archivo.
+- Sin migraciones.
+
+Qué queda sin uso tras EX-001 (para EX-001B y C-001, solo listado):
+
+- EX-001B: `src/features/executive-workspace/` (32 archivos, 10,697 líneas, 2,177 de pruebas; solo lo importaba `router.tsx`), las entradas de `tests/architecture/navigationSpanish.test.ts` que apuntan a sus páginas, y de `buildWorkspaceContext`/`workspaceContextTypes` las salidas `executiveBrief` y `opportunityRadar` (con `core/business/executiveBrief` y `opportunityRadar`; las lee solo el Panorama) y `commercialTrends`. Se conserva `atlas/widgets/executive` (lo usan Clientes, Productos y Pricing Lab).
+- C-001, miembros de `BusinessRepository` sin consumidor fuera del Panorama: `revenue.getMonthly`, `revenue.findById`, `brand.findPeriodsByBrandId`, `customer.getCustomerTimeline` y `salesSegmentation.summarize/groupBy`, además de los de MB-002B y 3C (arriba).
+- C-001, consumo por dataset de `/api/data/*` después de EX-001 (a nivel de pantalla y de miembro del modelo; `DataHydrationGate` sigue descargando todos juntos mientras exista una ruta con gate):
+
+| Dataset | Consumidores que quedan |
+|---|---|
+| `sales` | Clientes, Productos (`repository.product`, `customer`, `customerBrand`, `salesSegmentation`), Compras (proyección base de `purchasingForecast`) y la lista de marcas de Configuración (`brand.getAll`); Inventario no la lee (sus consultas no usan ventas); resumen en Centro de datos |
+| `targets` | Solo el modelo de marcas (lista de Configuración); `targets` y `targets.findBrandTarget` sin consumidor; resumen en Centro de datos |
+| `products` (product-master) | Productos y su ficha, Inventario, Compras y Calidad de producto (`repository.product`) |
+| `customers` (customer-master) | Clientes y su ficha (`repository.customer`) |
+| `inventory` | Inventario, Compras (`purchasingInventory`) y ficha de producto (`inventory.findLatestByProduct`) |
+| `purchases` y `purchase-requests` | Compras (`purchaseOrders`, `purchaseRequests`) |
+| `pricing` | Pricing Lab (`repository.prices`) |
+| `projects` y `project-billings` | Ninguno en el modelo; Centro de datos solo muestra sus resúmenes de carga |
+| `exchange-rates` | Ninguno en el modelo; el editor de tipo de cambio del Centro de datos lee y escribe sus filas |
+
 ## Pendientes de seguridad
 
 - S8 — Separar usuarios de PostgreSQL: la app usa pm_intelligence, dueño de casi todos los objetos (excepto app_users, app_roles y app_user_brand_assignments, que son de postgres). Crear un usuario de aplicación con solo SELECT/INSERT/UPDATE/DELETE/EXECUTE y dejar la propiedad y las migraciones a otro usuario.

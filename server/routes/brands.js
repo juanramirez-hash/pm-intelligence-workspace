@@ -246,6 +246,31 @@ const hasSalesIn = (metrics) => Boolean(metrics) && (metrics.documents > 0 || me
 
 // -- Router -------------------------------------------------------------------
 
+// Directory sorts. variation = % against the comparable period, variationAmount = $.
+const DIRECTORY_SORTS = ['revenue', 'name', 'variation', 'variationAmount']
+
+/**
+ * EX-001: sort by the variation of the directory, in % or in $, from the largest
+ * growth down (desc, the default) or from the largest drop up (asc). A brand with
+ * no comparison (null %) goes last in both directions, never first.
+ */
+export function variationComparator(sort, direction = 'desc') {
+  const field = sort === 'variationAmount' ? 'revenueVariation' : 'revenueVariationPercentage'
+  const sign = direction === 'asc' ? 1 : -1
+
+  return (left, right) => {
+    const a = left[field]
+    const b = right[field]
+
+    if (a === null || a === undefined || b === null || b === undefined) {
+      return (a === null || a === undefined ? 1 : 0) - (b === null || b === undefined ? 1 : 0) ||
+        left.brandLabel.localeCompare(right.brandLabel, 'es-MX')
+    }
+
+    return sign * (a - b) || left.brandLabel.localeCompare(right.brandLabel, 'es-MX')
+  }
+}
+
 export function createBrandsRouter(pool) {
   const router = Router()
 
@@ -264,7 +289,9 @@ export function createBrandsRouter(pool) {
       const trend = oneOf(req.query.trend, [...TREND_STATUSES], 'trend')
       const attention = oneOf(req.query.attention, ['true', 'false'], 'attention')
       const sales = oneOf(req.query.sales, ['with', 'without'], 'sales')
-      const sort = oneOf(req.query.sort, ['revenue', 'name', 'variation'], 'sort', 'revenue')
+      const sort = oneOf(req.query.sort, DIRECTORY_SORTS, 'sort', 'revenue')
+      // EX-001: the variation sorts go both ways (largest growth / largest drop first).
+      const direction = oneOf(req.query.dir, ['asc', 'desc'], 'dir', 'desc')
       const text = typeof req.query.q === 'string' ? req.query.q.trim() : ''
       const { limit, offset } = pagingOf(req.query)
       const [dataCutoff, calendar] = await Promise.all([
@@ -360,11 +387,8 @@ export function createBrandsRouter(pool) {
 
       if (sort === 'name') {
         filtered.sort((left, right) => left.brandLabel.localeCompare(right.brandLabel, 'es-MX'))
-      } else if (sort === 'variation') {
-        filtered.sort((left, right) =>
-          (right.revenueVariationPercentage ?? -Infinity) - (left.revenueVariationPercentage ?? -Infinity) ||
-          left.brandLabel.localeCompare(right.brandLabel, 'es-MX'),
-        )
+      } else if (sort === 'variation' || sort === 'variationAmount') {
+        filtered.sort(variationComparator(sort, direction))
       }
 
       const byLifecycle = {}

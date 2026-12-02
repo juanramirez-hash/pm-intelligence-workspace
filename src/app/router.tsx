@@ -17,7 +17,7 @@ import {
 
 import {
   BrandIndexRedirect,
-  LegacyAttentionRedirect,
+  RetiredExecutiveRedirect,
   MyDayRedirect,
   SalesRedirect,
 } from './legacyRedirects'
@@ -31,30 +31,6 @@ const loadMyDay = async () => {
   return {
     Component:
       module.MyDayPage,
-  }
-}
-
-const loadExecutiveWorkspace = async () => {
-  const module =
-    await import(
-      '../features/executive-workspace/ExecutiveWorkspacePage'
-    )
-
-  return {
-    Component:
-      module.ExecutiveWorkspacePage,
-  }
-}
-
-const loadExecutiveAttentionQueue = async () => {
-  const module =
-    await import(
-      '../features/executive-workspace/pages/ExecutiveAttentionQueuePage'
-    )
-
-  return {
-    Component:
-      module.ExecutiveAttentionQueuePage,
   }
 }
 
@@ -305,28 +281,6 @@ const workspaceRoutes: RouteObject[] =
         {
           element: (
             <WorkspaceRouteGuard
-              workspaceId="executive"
-            />
-          ),
-          children: [
-            {
-              // NAV-001: "/" is "Mi día"; the Panorama ejecutivo moves here.
-              path: 'executive',
-              lazy:
-                loadExecutiveWorkspace,
-            },
-            {
-              path:
-                'executive/attention/:domain',
-              lazy:
-                loadExecutiveAttentionQueue,
-            },
-          ],
-        },
-
-        {
-          element: (
-            <WorkspaceRouteGuard
               workspaceId="customers"
             />
           ),
@@ -572,8 +526,17 @@ const legacyRedirects: RouteObject[] = [
     element: <MyDayRedirect />,
   },
   {
+    // EX-001: the Panorama ejecutivo was retired (its code stays until EX-001B).
     path: 'attention/:domain',
-    element: <LegacyAttentionRedirect />,
+    element: <RetiredExecutiveRedirect />,
+  },
+  {
+    path: 'executive',
+    element: <RetiredExecutiveRedirect />,
+  },
+  {
+    path: 'executive/attention/:domain',
+    element: <RetiredExecutiveRedirect />,
   },
   {
     // MB-001: the Ventas workspace is replaced by the brand page.

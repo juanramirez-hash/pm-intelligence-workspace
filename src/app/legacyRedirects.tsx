@@ -1,7 +1,8 @@
 // NAV-001: redirects of the addresses that moved, keeping the query string
 // and the hash (bookmarks and shared links keep working).
 //   /my-day             → /
-//   /attention/:domain  → /executive/attention/:domain
+//   /executive, /executive/attention/:domain, /attention/:domain → / (EX-001: the
+//                          Panorama ejecutivo was retired; everybody lands on Mi día)
 //   /sales              → /brands (MB-001)
 //   /brands/:brandId    → /brands/:brandId/ventas (MB-001)
 
@@ -13,7 +14,7 @@ import {
 
 import {
   brandIndexTarget,
-  legacyAttentionTarget,
+  retiredExecutiveTarget,
   salesTarget,
 } from './legacyRedirectTargets'
 
@@ -23,11 +24,9 @@ export function MyDayRedirect() {
   return <Navigate replace to={{ pathname: '/', search, hash }} />
 }
 
-export function LegacyAttentionRedirect() {
-  const { domain } = useParams<{ domain: string }>()
-  const { search, hash } = useLocation()
-
-  return <Navigate replace to={legacyAttentionTarget(domain, search, hash)} />
+/** EX-001: the retired Panorama ejecutivo and its attention queues open Mi día. */
+export function RetiredExecutiveRedirect() {
+  return <Navigate replace to={retiredExecutiveTarget()} />
 }
 
 export function SalesRedirect() {

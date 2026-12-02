@@ -13,6 +13,7 @@ import type {
   BrandDirectoryResponse,
   BrandExportResponse,
   BrandHeaderResponse,
+  BrandPortfolioSeriesResponse,
   BrandPortfolioYearResponse,
   BrandProductFilter,
   BrandProductsResponse,
@@ -92,7 +93,7 @@ async function requestJson<T>(
 const brandUrl = (brand: string) => `/api/brands/${encodeURIComponent(brand)}`
 
 export function loadBrandDirectory(
-  { view, period, q, status, sales, sort, limit, offset }: BrandDirectoryRequest,
+  { view, period, q, status, sales, attention, sort, dir, limit, offset }: BrandDirectoryRequest,
   signal?: AbortSignal,
 ): Promise<BrandDirectoryResponse> {
   return requestJson(
@@ -103,7 +104,10 @@ export function loadBrandDirectory(
       q: q?.trim(),
       status,
       sales,
+      attention: attention ? 'true' : undefined,
       sort: sort === 'revenue' ? undefined : sort,
+      // The server default is dir=desc; only dir=asc is sent.
+      dir: dir === 'asc' ? 'asc' : undefined,
       limit,
       offset: offset || undefined,
     }),
@@ -119,6 +123,20 @@ export function loadBrandPortfolioYearOverYear(
   return requestJson(
     brandsPath('/api/brand-portfolio/year-over-year', {
       // The server default is view=mine; only view=all is sent.
+      view: view === 'all' ? 'all' : undefined,
+      period,
+    }),
+    signal,
+  )
+}
+
+/** EX-001: monthly trend (24 months with quota) of the same portfolio. */
+export function loadBrandPortfolioSeries(
+  { view, period }: { view: MyDayView, period?: string | null },
+  signal?: AbortSignal,
+): Promise<BrandPortfolioSeriesResponse> {
+  return requestJson(
+    brandsPath('/api/brand-portfolio/series', {
       view: view === 'all' ? 'all' : undefined,
       period,
     }),

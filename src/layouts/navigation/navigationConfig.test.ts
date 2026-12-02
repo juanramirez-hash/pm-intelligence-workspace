@@ -57,7 +57,7 @@ describe('NAV-001 menu by role', () => {
       Inicio: ['Mi día'],
       'Mi trabajo': ['Marcas', 'Clientes', 'Productos', 'Acciones'],
       'Análisis': ['Pronóstico', 'Inventario'],
-      Gerencia: ['Panorama ejecutivo', 'Pricing Lab', 'Compras'],
+      Gerencia: ['Pricing Lab', 'Compras'],
       'Administración': ['Centro de datos', 'Calidad de producto', 'Configuración'],
     })
   })
@@ -67,7 +67,7 @@ describe('NAV-001 menu by role', () => {
       Inicio: ['Mi día'],
       'Mi trabajo': ['Marcas', 'Clientes', 'Productos', 'Acciones'],
       'Análisis': ['Pronóstico', 'Inventario'],
-      Gerencia: ['Panorama ejecutivo', 'Pricing Lab', 'Compras'],
+      Gerencia: ['Pricing Lab', 'Compras'],
       'Administración': ['Centro de datos', 'Calidad de producto'],
     })
   })
@@ -134,7 +134,7 @@ describe('NAV-001 menu by role', () => {
   it('lists for a PM every screen it can open, Gerencia included', () => {
     expect(accessibleScreens(user('pm')).map((item) => item.id)).toEqual([
       'my-day', 'brands', 'customers', 'products', 'actions', 'forecast',
-      'inventory', 'executive', 'pricing', 'purchasing',
+      'inventory', 'pricing', 'purchasing',
     ])
   })
 })
@@ -142,12 +142,12 @@ describe('NAV-001 menu by role', () => {
 describe('NAV-001 screen titles', () => {
   it('titles every screen in Spanish', () => {
     expect([
-      '/', '/executive', '/executive/attention/brands', '/brands', '/brands/UNV',
+      '/', '/brands', '/brands/UNV',
       '/customers', '/customers/C-1', '/products', '/products/P-1', '/actions',
       '/forecast', '/inventory', '/pricing', '/purchasing', '/data-center',
       '/data-quality/products', '/settings', '/desconocida',
     ].map(screenTitle)).toEqual([
-      'Mi día', 'Panorama ejecutivo', 'Cola de atención', 'Marcas', 'Ficha de marca',
+      'Mi día', 'Marcas', 'Ficha de marca',
       'Clientes', 'Ficha de cliente', 'Productos', 'Ficha de producto', 'Acciones',
       'Pronóstico', 'Inventario', 'Pricing Lab', 'Compras', 'Centro de datos',
       'Calidad de producto', 'Configuración', 'PM Intelligence',

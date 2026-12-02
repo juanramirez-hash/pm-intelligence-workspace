@@ -16,6 +16,7 @@ import {
 
 import type {
   BrandAnnualTarget,
+  BrandDirectorySort,
   BrandTabId,
   BrandVariation,
   MyDayView,
@@ -70,6 +71,37 @@ export function portfolioRequestKey(
   return view === 'mine' || expanded
     ? `portfolio|${view}|${period ?? ''}`
     : null
+}
+
+// EX-001: the sorts of the Marcas directory. The four variation options replace the
+// "Marcas con mayor crecimiento / caída" lists of the retired Panorama ejecutivo.
+export type DirectorySortId =
+  | 'revenue'
+  | 'name'
+  | 'growth-percent'
+  | 'drop-percent'
+  | 'growth-amount'
+  | 'drop-amount'
+
+export const DIRECTORY_SORT_OPTIONS: ReadonlyArray<{
+  id: DirectorySortId
+  label: string
+  sort: BrandDirectorySort
+  dir: 'asc' | 'desc'
+}> = [
+  { id: 'revenue', label: 'Venta', sort: 'revenue', dir: 'desc' },
+  { id: 'growth-percent', label: 'Mayor crecimiento (%)', sort: 'variation', dir: 'desc' },
+  { id: 'drop-percent', label: 'Mayor caída (%)', sort: 'variation', dir: 'asc' },
+  { id: 'growth-amount', label: 'Mayor crecimiento ($)', sort: 'variationAmount', dir: 'desc' },
+  { id: 'drop-amount', label: 'Mayor caída ($)', sort: 'variationAmount', dir: 'asc' },
+  { id: 'name', label: 'Nombre', sort: 'name', dir: 'asc' },
+]
+
+/** The server parameters of a sort option (the default one, Venta, if unknown). */
+export function directorySortParams(id: string): { sort: BrandDirectorySort, dir: 'asc' | 'desc' } {
+  const option = DIRECTORY_SORT_OPTIONS.find((item) => item.id === id) ?? DIRECTORY_SORT_OPTIONS[0]!
+
+  return { sort: option.sort, dir: option.dir }
 }
 
 export const BRAND_NOT_FOUND = 'Marca no encontrada'

@@ -43,8 +43,11 @@ import {
 } from '../components/BrandPortfolioPanel'
 
 import {
+  DIRECTORY_SORT_OPTIONS,
   brandReasonMessage,
   brandSegment,
+  directorySortParams,
+  type DirectorySortId,
 } from '../format/brandsFormat'
 
 import {
@@ -83,7 +86,8 @@ import {
 const PAGE_SIZE = 50
 
 type SalesFilter = '' | 'with' | 'without'
-type SortKey = 'revenue' | 'name' | 'variation'
+// EX-001: ONE attention filter ("Requieren atención": lost, inactive or a drop of 15 % or worse).
+type AttentionFilter = '' | 'true'
 
 export function BrandsDirectoryTable({
   rows,
@@ -93,11 +97,12 @@ export function BrandsDirectoryTable({
   costHidden?: boolean
 }) {
   return (
-    <MyDayTable minWidth="min-w-[1100px]">
+    <MyDayTable minWidth="min-w-[1400px]">
       <thead>
         <tr>
           <th className={TH}>Marca</th>
           <th className={TH}>Estado</th>
+          <th className={TH}>Motivo de atención</th>
           <th className={`${TH} text-right`}>Venta</th>
           <th className={`${TH} text-right`}>Avance vs cuota</th>
           <th className={`${TH} text-right`}>{CLOSE_LABEL}</th>
@@ -131,6 +136,14 @@ export function BrandsDirectoryTable({
                 <span className={`ml-2 text-xs font-medium ${TREND_CLASSES[row.trendStatus]}`}>
                   {TREND_LABELS[row.trendStatus]}
                 </span>
+              </td>
+
+              <td className={`${TD} max-w-[260px] text-xs`}>
+                {row.requiresAttention && row.attentionReason ? (
+                  <span data-attention-reason="true" className="text-amber-700">
+                    {row.attentionReason}
+                  </span>
+                ) : EMPTY_VALUE}
               </td>
 
               <td className={TD_NUMBER}>{noSales ? EMPTY_VALUE : formatMoney(row.revenue)}</td>
@@ -182,7 +195,8 @@ export function BrandsDirectoryPage() {
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
   const [sales, setSales] = useState<SalesFilter>('')
-  const [sort, setSort] = useState<SortKey>('revenue')
+  const [attention, setAttention] = useState<AttentionFilter>('')
+  const [sortId, setSortId] = useState<DirectorySortId>('revenue')
   const [offset, setOffset] = useState(0)
 
   // The search applies when the user stops typing.
@@ -196,9 +210,18 @@ export function BrandsDirectoryPage() {
   }, [text])
 
   const block = useMyDayBlock<BrandDirectoryResponse>(
-    `${view}|${period ?? ''}|${query}|${sales}|${sort}|${offset}`,
+    `${view}|${period ?? ''}|${query}|${sales}|${attention}|${sortId}|${offset}`,
     (signal) => loadBrandDirectory(
-      { view, period, q: query, sales, sort, limit: PAGE_SIZE, offset },
+      {
+        view,
+        period,
+        q: query,
+        sales,
+        attention: attention === 'true',
+        ...directorySortParams(sortId),
+        limit: PAGE_SIZE,
+        offset,
+      },
       signal,
     ),
   )
@@ -310,15 +333,28 @@ export function BrandsDirectoryPage() {
               </label>
 
               <label className="flex flex-col gap-1 text-xs font-medium text-slate-500">
-                Ordenar por
+                Atención
                 <select
-                  value={sort}
-                  onChange={(event) => { setSort(event.target.value as SortKey); reset() }}
+                  value={attention}
+                  data-brands-attention-filter="true"
+                  onChange={(event) => { setAttention(event.target.value as AttentionFilter); reset() }}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm"
                 >
-                  <option value="revenue">Venta</option>
-                  <option value="variation">Variación</option>
-                  <option value="name">Nombre</option>
+                  <option value="">Todas las marcas</option>
+                  <option value="true">Requieren atención</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-500">
+                Ordenar por
+                <select
+                  value={sortId}
+                  onChange={(event) => { setSortId(event.target.value as DirectorySortId); reset() }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm"
+                >
+                  {DIRECTORY_SORT_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>{option.label}</option>
+                  ))}
                 </select>
               </label>
             </div>

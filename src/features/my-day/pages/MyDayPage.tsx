@@ -64,6 +64,11 @@ import {
 } from '../format/myDaySummary'
 
 import {
+  initialMyDayView,
+  storeMyDayView,
+} from '../format/myDayView'
+
+import {
   useMyDayBlock,
   type MyDayBlockState,
 } from '../hooks/useMyDayBlock'
@@ -201,7 +206,8 @@ export function MyDayPage() {
   const hasCommercialScope = user.scope === 'all' || user.scope === 'assigned'
   const canViewAll = user.scope === 'all'
 
-  const [view, setView] = useState<MyDayView>('mine')
+  // EX-001: "Todas" for scope 'all', "Mis marcas" for the rest; the manual choice is kept.
+  const [view, setView] = useState<MyDayView>(() => initialMyDayView(canViewAll))
   const [period, setPeriod] = useState<string | null>(null)
   const [arrivalsTab, setArrivalsTab] = useState<MyDayArrivalTab>('upcoming')
   const [arrivalsOffset, setArrivalsOffset] = useState(0)
@@ -248,6 +254,7 @@ export function MyDayPage() {
 
   const changeView = (next: MyDayView) => {
     setView(next)
+    storeMyDayView(next)
     setArrivalsOffset(0)
   }
 

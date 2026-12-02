@@ -3,8 +3,8 @@
 //
 // The menu does not change permissions: an entry is shown only when the role
 // can open that workspace (workspaceAccess.ts) and, for Gerencia, only to
-// admin and manager. A PM can still open Pricing, Compras or the Panorama
-// ejecutivo by URL or from internal links.
+// admin and manager. A PM can still open Pricing or Compras by URL or from
+// internal links. (EX-001: the Panorama ejecutivo was retired; /executive goes to Mi día.)
 
 import {
   Boxes,
@@ -13,7 +13,6 @@ import {
   Database,
   DollarSign,
   FolderKanban,
-  Gauge,
   ListTodo,
   Package,
   PackageSearch,
@@ -66,7 +65,8 @@ export interface NavigationSection {
   items: readonly NavigationItem[]
 }
 
-// Placeholder workspace id of reserved entries (never checked).
+// Placeholder workspace id of reserved entries (never checked). EX-001: the id
+// 'executive' stays only as this marker of "Proyectos" (the Panorama ejecutivo was retired).
 const RESERVED_WORKSPACE: WorkspaceAccessId = 'executive'
 
 export const NAVIGATION: readonly NavigationSection[] = [
@@ -100,7 +100,6 @@ export const NAVIGATION: readonly NavigationSection[] = [
     label: 'Gerencia',
     menuRoles: ['admin', 'manager'],
     items: [
-      { id: 'executive', label: 'Panorama ejecutivo', path: '/executive', icon: Gauge, workspaceId: 'executive' },
       { id: 'pricing', label: 'Pricing Lab', path: '/pricing', icon: DollarSign, workspaceId: 'pricing' },
       { id: 'purchasing', label: 'Compras', path: '/purchasing', icon: ShoppingCart, workspaceId: 'purchasing' },
       {
@@ -169,8 +168,6 @@ export function accessibleScreens(
  * first so detail pages ("/brands/X") get their own title.
  */
 const SCREEN_TITLES: ReadonlyArray<[prefix: string, title: string]> = [
-  ['/executive/attention/', 'Cola de atención'],
-  ['/executive', 'Panorama ejecutivo'],
   ['/brands/', 'Ficha de marca'],
   ['/brands', 'Marcas'],
   ['/customers/', 'Ficha de cliente'],

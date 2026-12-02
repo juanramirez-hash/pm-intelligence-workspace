@@ -9,16 +9,23 @@
 // call is made only when the user clicks, shows "Calculando comparativo de toda
 // la cartera…" while it loads and, once open, reloads when the period changes.
 // Going back to Mis marcas opens it automatically again.
+//
+// EX-001: below it, "Tendencia mensual de la cartera" (24 months with the quota,
+// the series of the brand page for the brands of the selector). It is a separate
+// block with its own call (/api/brand-portfolio/series), loading and error, and
+// it loads at once also in Todas: it only reads brand_period_metrics.
 
 import {
   useState,
 } from 'react'
 
 import {
+  loadBrandPortfolioSeries,
   loadBrandPortfolioYearOverYear,
 } from '../api/brandsApi'
 
 import type {
+  BrandPortfolioSeriesResponse,
   BrandPortfolioYearResponse,
   MyDayView,
 } from '../api/brandsTypes'
@@ -39,6 +46,10 @@ import {
 import {
   useMyDayBlock,
 } from '../../my-day/hooks/useMyDayBlock'
+
+import {
+  MonthlySeries,
+} from './BrandSalesTab'
 
 import {
   YearComparison,
@@ -127,6 +138,68 @@ export function BrandPortfolioPanelView({
   )
 }
 
+const SERIES_NOTE =
+  'Venta de los 24 meses hasta el periodo seleccionado; la marca naranja es la cuota (suma de las cuotas de las marcas) y la barra clara, el mes abierto al corte. Un mes sin ventas se muestra "—".'
+
+/** Presentational part of the trend block (static markup in the tests). */
+export function BrandPortfolioSeriesView({
+  view,
+  status,
+  data,
+  error,
+  onRetry,
+}: {
+  view: MyDayView
+  status: 'loading' | 'success' | 'error'
+  data: BrandPortfolioSeriesResponse | null
+  error: Error | null
+  onRetry: () => void
+}) {
+  const reason = brandReasonMessage(data?.reason)
+  const blockStatus: MyDayBlockStatus = status === 'success'
+    ? (data?.series ? 'ready' : 'empty')
+    : status
+
+  return (
+    <MyDayBlock
+      title="Tendencia mensual de la cartera"
+      subtitle={portfolioSubtitle(view, data?.brandCount)}
+      note={SERIES_NOTE}
+      status={blockStatus}
+      errorMessage={error?.message}
+      onRetry={onRetry}
+      emptyMessage={reason ?? 'No hay información para mostrar la tendencia.'}
+    >
+      <div data-brand-portfolio-series={view}>
+        <MonthlySeries months={data?.series ?? undefined} />
+      </div>
+    </MyDayBlock>
+  )
+}
+
+function PortfolioSeries({
+  view,
+  period,
+}: {
+  view: MyDayView
+  period: string | null
+}) {
+  const block = useMyDayBlock<BrandPortfolioSeriesResponse>(
+    `portfolio-series|${view}|${period ?? ''}`,
+    (signal) => loadBrandPortfolioSeries({ view, period }, signal),
+  )
+
+  return (
+    <BrandPortfolioSeriesView
+      view={view}
+      status={block.status}
+      data={block.data}
+      error={block.error}
+      onRetry={block.reload}
+    />
+  )
+}
+
 function PortfolioPanel({
   view,
   period,
@@ -167,5 +240,10 @@ export function BrandPortfolioPanel({
   view: MyDayView
   period: string | null
 }) {
-  return <PortfolioPanel key={view} view={view} period={period} />
+  return (
+    <>
+      <PortfolioPanel key={view} view={view} period={period} />
+      <PortfolioSeries key={`series-${view}`} view={view} period={period} />
+    </>
+  )
 }

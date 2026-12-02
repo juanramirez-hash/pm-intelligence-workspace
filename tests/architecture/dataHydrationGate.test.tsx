@@ -43,7 +43,8 @@ const routes = collect(appRoutes)
 
 // NAV-001: old addresses, redirected outside the gate.
 // MB-001: /sales is replaced by the brand page.
-const REDIRECTS = ['/my-day', '/attention/:domain', '/sales']
+// EX-001: the Panorama ejecutivo was retired; its addresses go to Mi día.
+const REDIRECTS = ['/my-day', '/attention/:domain', '/executive', '/executive/attention/:domain', '/sales']
 
 // MB-001: the brand directory and the Ventas, Clientes and Productos tabs read
 // only /api/brands/*: outside the gate. Inteligencia stays inside.
@@ -98,14 +99,12 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
     expect(routes.find((route) => route.path === '/brands/:brandId/pronostico')).toMatchObject({ gated: false, workspaceId: 'brands' })
   })
 
-  it('keeps every other route inside the gate, the Panorama ejecutivo at /executive', () => {
+  it('keeps every other route inside the gate (the Panorama ejecutivo is a redirect, EX-001)', () => {
     const others = routes.filter((route) =>
       route.path !== '/' && !REDIRECTS.includes(route.path) && !BRANDS_OUTSIDE_GATE.includes(route.path) &&
       !FORECAST_OUTSIDE_GATE.includes(route.path))
 
     expect(others.map((route) => route.path)).toEqual([
-      '/executive',
-      '/executive/attention/:domain',
       '/customers',
       '/customers/:customerId',
       '/products',
@@ -119,8 +118,8 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       '/settings',
     ])
     expect(others.every((route) => route.gated)).toBe(true)
-    expect(others.find((route) => route.path === '/executive')?.workspaceId).toBe('executive')
-    expect(others.find((route) => route.path === '/executive/attention/:domain')?.workspaceId).toBe('executive')
+    expect(routes.find((route) => route.path === '/executive')).toMatchObject({ gated: false })
+    expect(routes.find((route) => route.path === '/executive/attention/:domain')).toMatchObject({ gated: false })
   })
 
   it('no longer loads the datasets before rendering', () => {

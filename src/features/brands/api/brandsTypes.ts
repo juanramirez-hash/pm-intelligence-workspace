@@ -72,13 +72,18 @@ export interface BrandDirectoryResponse {
   rows: BrandDirectoryRow[]
 }
 
+// EX-001: the variation sorts go both ways (dir); "Requieren atención" is attention=true.
+export type BrandDirectorySort = 'revenue' | 'name' | 'variation' | 'variationAmount'
+
 export interface BrandDirectoryRequest {
   view: MyDayView
   period?: string | null
   q?: string
   status?: string
   sales?: 'with' | 'without' | ''
-  sort?: 'revenue' | 'name' | 'variation'
+  attention?: boolean
+  sort?: BrandDirectorySort
+  dir?: 'asc' | 'desc'
   limit: number
   offset: number
 }
@@ -247,6 +252,20 @@ export interface BrandPortfolioYearResponse {
   costHidden: boolean
   reason?: string
   yearOverYear: BrandYearOverYear | null
+}
+
+// EX-001: monthly trend of a portfolio (Mis marcas / Todas); customers, products and
+// documents are null (they cannot be added across brands).
+export interface BrandPortfolioSeriesResponse {
+  ok: true
+  view: MyDayView
+  brandSource: 'assigned' | 'all-brands' | 'none'
+  brandCount: number | null
+  period: string | null
+  dataCutoff: string | null
+  costHidden: boolean
+  reason?: string
+  series: BrandSeriesMonth[] | null
 }
 
 export interface BrandSeriesMonth {

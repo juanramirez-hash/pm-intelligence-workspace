@@ -308,6 +308,55 @@ export async function loadMonthlySeriesRows(pool, brandKey, fromPeriod, toPeriod
   }))
 }
 
+/**
+ * EX-001: monthly series of a PORTFOLIO (the trend of the Marcas directory). The
+ * sum of brand_period_metrics of the brands, by month: revenue, gross profit and
+ * quantity add up across brands. Customers, products and documents do NOT (a
+ * customer or a document can appear in several brands), so they are not read.
+ * brandKeys = the brands of the user (brand_key = ANY($3)); null = all the rows,
+ * the sales without a brand included (like the year over year of the portfolio).
+ * A portfolio of one brand gives the same months as monthlySeriesQuery.
+ */
+export function portfolioMonthlySeriesQuery(brandKeys, fromPeriod, toPeriod) {
+  const params = [fromPeriod, toPeriod]
+  const brandFilter = brandKeys === null ? '' : ' AND brand_key = ANY($3::TEXT[])'
+
+  if (brandKeys !== null) {
+    params.push(brandKeys)
+  }
+
+  return {
+    sql: `SELECT period_id, SUM(revenue) AS revenue, SUM(gross_profit) AS gross_profit,
+                 SUM(quantity) AS quantity
+            FROM brand_period_metrics
+           WHERE period_id BETWEEN $1 AND $2${brandFilter}
+           GROUP BY period_id
+           ORDER BY period_id`,
+    params,
+  }
+}
+
+/** Rows in the shape of loadMonthlySeriesRows; what cannot be added is null. */
+export async function loadPortfolioMonthlySeriesRows(pool, brandKeys, fromPeriod, toPeriod) {
+  const { sql, params } = portfolioMonthlySeriesQuery(brandKeys, fromPeriod, toPeriod)
+
+  return (await pool.query(sql, params)).rows.map((row) => {
+    const revenue = toCount(row.revenue)
+    const grossProfit = toCount(row.gross_profit)
+
+    return {
+      periodId: row.period_id,
+      revenue,
+      grossProfit,
+      grossMargin: revenue !== 0 ? grossProfit / revenue : null,
+      quantity: toCount(row.quantity),
+      customers: null,
+      products: null,
+      documents: null,
+    }
+  })
+}
+
 /** Latest stored target per period, like brand_period_scorecard. */
 export function targetsRangeQuery(brandKey, fromPeriod, toPeriod) {
   return {

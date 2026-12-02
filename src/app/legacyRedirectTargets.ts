@@ -1,17 +1,13 @@
 // NAV-001: targets of the legacy redirects (pure, tested without a router).
 
-export const EXECUTIVE_PATH = '/executive'
+// EX-001: the Panorama ejecutivo (/executive, /executive/attention/:domain and the
+// old /attention/:domain) was retired. Its addresses go to "Mi día" for everybody;
+// the query string and the hash belonged to the retired screen (period preset,
+// anchor, queue view), so they are not kept.
+export const MY_DAY_PATH = '/'
 
-export function legacyAttentionTarget(
-  domain: string | undefined,
-  search = '',
-  hash = '',
-): string {
-  const path = domain
-    ? `${EXECUTIVE_PATH}/attention/${encodeURIComponent(domain)}`
-    : EXECUTIVE_PATH
-
-  return `${path}${search}${hash}`
+export function retiredExecutiveTarget(): string {
+  return MY_DAY_PATH
 }
 
 // MB-001: the sales workspace is replaced by the brand directory.
