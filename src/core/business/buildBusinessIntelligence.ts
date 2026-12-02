@@ -67,6 +67,8 @@ export interface BuildBusinessIntelligenceOptions {
   prices?: readonly NormalizedPricingRow[]
   // SEC-003D: the sales came with the gross profit hidden (no cost access).
   salesCostHidden?: boolean
+  // C-001B: periods with sales whose rows were not sent (the demand of Compras is a window).
+  knownPeriodIds?: readonly string[]
 }
 
 export function buildBusinessIntelligence(
@@ -99,6 +101,8 @@ export function buildBusinessIntelligence(
           options.exchangeRates,
         prices:
           options.prices,
+        knownPeriodIds:
+          options.knownPeriodIds,
       },
     )
 

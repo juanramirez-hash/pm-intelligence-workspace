@@ -170,7 +170,11 @@ const SAMPLE_DATASETS: HydratedDatasetId[] = [
   'exchange-rates',
   'pricing',
   'customers',
+  'purchasing-demand',
 ]
+
+// What a screen had before C-001B: every dataset, and no demand (Compras read the sales).
+const BEFORE_DATASETS = SAMPLE_DATASETS.filter((id) => id !== 'purchasing-demand')
 
 const EMPTY = {
   salesSummary: null,
@@ -180,6 +184,7 @@ const EMPTY = {
   lastImportedAt: null,
   targetSummary: null,
   normalizedTargets: [],
+  purchasingDemand: null,
   productMasterSummary: null,
   normalizedProductMaster: [],
   inventorySummary: null,
@@ -215,6 +220,10 @@ function storeFor(ids: readonly HydratedDatasetId[]) {
 
   if (loaded.has('targets')) {
     state.normalizedTargets = data.targets
+  }
+
+  if (loaded.has('purchasing-demand')) {
+    state.purchasingDemand = data.purchasingDemand
   }
 
   if (loaded.has('products')) {
@@ -314,7 +323,7 @@ function renderBefore(screen: Screen): string {
   flags.unmasked = true
 
   try {
-    return render(screen, SAMPLE_DATASETS)
+    return render(screen, BEFORE_DATASETS)
   } finally {
     flags.unmasked = false
   }
@@ -405,8 +414,10 @@ beforeEach(() => {
   useDataCenterStore.setState(EMPTY as never)
 })
 
-// Inventario is the one screen that changes (see the header): it is checked by its own test.
-const SAME_AS_BEFORE = SCREENS.filter((screen) => screen.route !== 'inventory')
+// Inventario (C-001A) and Compras (C-001B) are the screens that change by design: each has its own
+// test. Compras reads the demand the server aggregates instead of the sales, and the subtitle of its
+// forecast counts the products with sales in the window.
+const SAME_AS_BEFORE = SCREENS.filter((screen) => screen.route !== 'inventory' && screen.route !== 'purchasing')
 
 describe('C-001A every screen is the same with only the datasets of its route', () => {
   it.each(SAME_AS_BEFORE)('$name: only its datasets give what it showed with all of them', (screen) => {
@@ -501,12 +512,23 @@ describe('C-001A-HOTFIX1 Compras: demand, coverage and potential overbuy with an
     expect(html).toContain('E-1')
   })
 
-  it('the forecast, the coverage and the overbuy count are the same with the route datasets as with all of them', () => {
+  it('it asks for no sales: the route has the demand and the targets, not the sales', () => {
+    expect(datasetsForRoute('purchasing')).not.toContain('sales')
+    expect(datasetsForRoute('purchasing')).toEqual(expect.arrayContaining(['purchasing-demand', 'targets']))
+  })
+
+  // The only text that changes by decision (C-001B): the subtitle of the forecast KPI.
+  const withoutSubtitle = (html: string) =>
+    html.replace(/\d+ productos (?:disponibles en Forecast|con venta en la ventana de demanda(?: \([^)]*\))?)/, 'N productos')
+
+  it('the forecast, the coverage and the overbuy count are the same with the demand of the server as with all the sales (but the subtitle)', () => {
     const withRoute = text(render(purchasing, datasetsForRoute('purchasing')))
     const withAll = text(renderBefore(purchasing))
 
-    expect(withRoute).toBe(withAll)
+    expect(withoutSubtitle(withRoute)).toBe(withoutSubtitle(withAll))
     expect(withRoute).toContain('1 artículos requieren revisión')
+    expect(withRoute).toContain('productos con venta en la ventana de demanda (ene–mar 2026)')
+    expect(withRoute).not.toContain('productos disponibles en Forecast')
   })
 
   it('without the targets the same item shows another demand and coverage (the production defect)', () => {

@@ -55,6 +55,9 @@ export interface PurchasingWorkspaceModel {
   purchasingForecast:
     PurchasingForecastAnalyticsReport | null
 
+  // C-001B: the periods of the sales demand the forecast was built from.
+  demandWindowPeriodIds: string[]
+
   orders: BusinessPurchaseOrder[]
   lines: BusinessPurchaseOrderLine[]
   requests: BusinessPurchaseRequest[]
@@ -285,6 +288,7 @@ export function buildPurchasingWorkspaceModel(
     analytics,
     purchasingInventory: null,
     purchasingForecast: null,
+    demandWindowPeriodIds: [],
 
     orders: [...orders],
     lines: [...lines],

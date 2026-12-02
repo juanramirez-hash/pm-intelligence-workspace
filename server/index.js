@@ -32,6 +32,7 @@ import { createSettingsUsersRouter } from './routes/settingsUsers.js'
 import { createSettingsRolesRouter } from './routes/settingsRoles.js'
 import { createSettingsBrandsRouter } from './routes/settingsBrands.js'
 import { createDataSummaryRouter } from './routes/dataSummary.js'
+import { createPurchasingRouter } from './routes/purchasing.js'
 import { requireDataImportAccess } from './middleware/requireWriteAccess.js'
 import { createSettingsBusinessCalendarRouter } from './routes/businessCalendar.js'
 import { createSettingsExcludedAccountsRouter } from './routes/excludedAccounts.js'
@@ -333,6 +334,15 @@ app.use(
   authenticatedUser,
   requireDataImportAccess,
   createDataSummaryRouter(pool),
+)
+
+// C-001B: the sales demand per item for the forecast of Compras, aggregated by the server. Same
+// access as GET /api/data/sales (scope all or assigned brands), quantity and revenue only.
+app.use(
+  '/api/purchasing',
+  requireAuth,
+  authenticatedUser,
+  createPurchasingRouter(pool),
 )
 
 app.use(

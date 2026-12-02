@@ -48,7 +48,9 @@ describe('C-001A registry of datasets per route', () => {
     expect(datasetsForRoute('customers/:customerId')).toEqual(['sales', 'customers', 'products'])
     expect(datasetsForRoute('products')).toEqual(['sales', 'products'])
     expect(datasetsForRoute('products/:productId')).toEqual(['sales', 'products', 'customers', 'inventory'])
-    expect(datasetsForRoute('purchasing')).toEqual(['purchases', 'purchase-requests', 'inventory', 'products', 'sales', 'targets'])
+    // C-001B: Compras downloads no sales: the demand per item comes aggregated from the server.
+    expect(datasetsForRoute('purchasing')).toEqual(['purchases', 'purchase-requests', 'inventory', 'products', 'targets', 'purchasing-demand'])
+    expect(datasetsForRoute('purchasing')).not.toContain('sales')
     expect(datasetsForRoute('data-quality/products')).toEqual(['sales', 'products'])
   })
 

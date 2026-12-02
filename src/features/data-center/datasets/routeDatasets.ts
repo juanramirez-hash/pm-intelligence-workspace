@@ -4,7 +4,10 @@
 // src/app/routeDatasetsParity.test.tsx). A route with an empty list is not wrapped in a gate and
 // shows no loading indicator.
 //
-// Dataset ids are the ones of /api/data/<id>.
+// Dataset ids are the ones of /api/data/<id>, plus 'purchasing-demand' (C-001B): the sales demand per
+// item that Compras needs, aggregated by the server (GET /api/purchasing/item-demand). It is not a
+// dataset of the Data Center (no import, no catalog entry): it replaces the 207 MB of sales that
+// Compras downloaded only to feed its inventory forecast.
 
 export type HydratedDatasetId =
   | 'sales'
@@ -18,6 +21,10 @@ export type HydratedDatasetId =
   | 'exchange-rates'
   | 'pricing'
   | 'customers'
+  | 'purchasing-demand'
+
+/** The datasets of the Data Center catalog (the ones GET /api/data/summary counts). */
+export type SummaryDatasetId = Exclude<HydratedDatasetId, 'purchasing-demand'>
 
 export const HYDRATED_DATASET_IDS: readonly HydratedDatasetId[] = [
   'sales',
@@ -31,6 +38,7 @@ export const HYDRATED_DATASET_IDS: readonly HydratedDatasetId[] = [
   'exchange-rates',
   'pricing',
   'customers',
+  'purchasing-demand',
 ]
 
 /**
@@ -84,8 +92,8 @@ export const ROUTE_DATASETS: readonly RouteDatasets[] = [
   },
   {
     path: 'purchasing',
-    datasets: ['purchases', 'purchase-requests', 'inventory', 'products', 'sales', 'targets'],
-    reason: 'Compras: órdenes y solicitudes contra inventario, catálogo y la serie de venta por producto (pronóstico de inventario). Los objetivos NO se leen en pantalla pero sí en el motor: los días laborables de la plantilla de cuotas de la marca del producto (brand_targets.working_days) definen el ritmo del mes (50 % de la demanda esperada), y de ahí salen la cobertura y la señal de posible sobrecompra (forecastBaselineEngine.resolveTarget). Ventas se va en C-001B.',
+    datasets: ['purchases', 'purchase-requests', 'inventory', 'products', 'targets', 'purchasing-demand'],
+    reason: 'Compras: órdenes y solicitudes contra inventario y catálogo, y la demanda de venta por artículo (pronóstico de inventario), que el servidor agrega (GET /api/purchasing/item-demand: ventana de periodos, solo cantidad e ingreso) en lugar de bajar las ventas. Los objetivos NO se leen en pantalla pero sí en el motor: los días laborables de la plantilla de cuotas de la marca del producto (brand_targets.working_days) definen el ritmo del mes (50 % de la demanda esperada), y de ahí salen la cobertura y la señal de posible sobrecompra (forecastBaselineEngine.resolveTarget). El paso al calendario CAL-001 es un sprint aparte.',
   },
   {
     path: 'data-quality/products',

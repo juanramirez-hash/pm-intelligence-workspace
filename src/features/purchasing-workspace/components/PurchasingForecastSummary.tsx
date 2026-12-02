@@ -22,12 +22,19 @@ import type {
 } from '../../../core/business/analytics/purchasingForecast'
 
 import {
+  formatDemandWindow,
+} from '../engine/demandWindowLabel'
+
+import {
   PurchasingForecastTable,
 } from './PurchasingForecastTable'
 
 interface PurchasingForecastSummaryProps {
   report:
     PurchasingForecastAnalyticsReport | null
+
+  // C-001B: the periods of the sales demand the forecast was built from.
+  demandWindowPeriodIds?: readonly string[]
 }
 
 function formatNumber(
@@ -43,10 +50,16 @@ function formatNumber(
 
 export function PurchasingForecastSummary({
   report,
+  demandWindowPeriodIds = [],
 }: PurchasingForecastSummaryProps) {
   if (!report) {
     return null
   }
+
+  const windowLabel =
+    formatDemandWindow(
+      demandWindowPeriodIds,
+    )
 
   const reviews =
     report.items.filter(
@@ -96,7 +109,7 @@ export function PurchasingForecastSummary({
 
         <KpiCard
           icon={PackageSearch}
-          subtitle={`${formatNumber(report.summary.forecastProducts)} productos disponibles en Forecast`}
+          subtitle={`${formatNumber(report.summary.productsWithSales)} productos con venta en la ventana de demanda${windowLabel ? ` (${windowLabel})` : ''}`}
           title="Productos conciliados"
           tone="blue"
           value={

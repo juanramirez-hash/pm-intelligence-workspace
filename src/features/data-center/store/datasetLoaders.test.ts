@@ -20,6 +20,13 @@ vi.mock('../repositories/apiDataRepository', () => ({
   apiDataRepository: api,
 }))
 
+// C-001B: the demand per item of Compras (GET /api/purchasing/item-demand).
+const demandApi = vi.hoisted(() => ({
+  loadPurchasingDemand: vi.fn(),
+}))
+
+vi.mock('../../purchasing-workspace/api/purchasingDemandApi', () => demandApi)
+
 import { datasetsSettled, initialDatasetStatus } from './datasetLoaders'
 import { useDataCenterStore } from './dataCenterStore'
 
@@ -32,7 +39,10 @@ const dataset = (rows: unknown[], extra: Record<string, unknown> = {}) => ({
 })
 
 const store = () => useDataCenterStore.getState()
-const requested = () => Object.entries(api).filter(([, fn]) => fn.mock.calls.length > 0).map(([name]) => name)
+const requested = () =>
+  [...Object.entries(api), ...Object.entries(demandApi)]
+    .filter(([, fn]) => fn.mock.calls.length > 0)
+    .map(([name]) => name)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -180,5 +190,57 @@ describe('C-001A ensureDatasets', () => {
     await store().ensureDatasets(['products'])
 
     expect(api.loadProductMasterDataset).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('C-001B the demand per item of Compras loads on its own, with no sales', () => {
+  const demand = {
+    currentPeriodId: '2026-03',
+    dataCutoff: '2026-03-13',
+    periodIds: ['2026-02', '2026-03'],
+    windowPeriodIds: ['2026-02', '2026-03'],
+    rows: [],
+  }
+
+  it('the route of Compras asks for its datasets and the demand, never for the sales', async () => {
+    demandApi.loadPurchasingDemand.mockResolvedValue(demand)
+
+    await store().ensureDatasets(['purchases', 'purchase-requests', 'inventory', 'products', 'targets', 'purchasing-demand'])
+
+    expect(requested().sort()).toEqual([
+      'loadInventoryDataset',
+      'loadProductMasterDataset',
+      'loadPurchaseOrderDataset',
+      'loadPurchaseRequestDataset',
+      'loadPurchasingDemand',
+      'loadTargetDataset',
+    ])
+    expect(api.loadSalesDataset).not.toHaveBeenCalled()
+    expect(store().purchasingDemand).toEqual(demand)
+    expect(store().datasetStatus['purchasing-demand']).toBe('loaded')
+    expect(store().datasetStatus.sales).toBe('idle')
+  })
+
+  it('it is reused during the session and revalidated by the browser (no cache mode is set)', async () => {
+    demandApi.loadPurchasingDemand.mockResolvedValue(demand)
+
+    await store().ensureDatasets(['purchasing-demand'])
+    await store().ensureDatasets(['purchasing-demand'])
+
+    expect(demandApi.loadPurchasingDemand).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failure leaves it in error with the message, and the next visit tries again', async () => {
+    demandApi.loadPurchasingDemand.mockRejectedValueOnce(new Error('Purchasing demand load failed'))
+    demandApi.loadPurchasingDemand.mockResolvedValueOnce(demand)
+
+    await store().ensureDatasets(['purchasing-demand'])
+
+    expect(store().datasetStatus['purchasing-demand']).toBe('error')
+    expect(store().persistenceError).toBe('Purchasing demand load failed')
+
+    await store().ensureDatasets(['purchasing-demand'])
+
+    expect(store().datasetStatus['purchasing-demand']).toBe('loaded')
   })
 })

@@ -24,6 +24,10 @@ import {
   apiDataRepository,
 } from '../repositories/apiDataRepository'
 
+import {
+  loadPurchasingDemand,
+} from '../../purchasing-workspace/api/purchasingDemandApi'
+
 import type {
   DataCenterState,
 } from './dataCenterStore'
@@ -188,6 +192,13 @@ const LOADERS: Record<HydratedDatasetId, Loader> = {
       pricingLastImportedFile: persisted?.lastImportedFile ?? null,
       pricingLastImportedAt: persisted?.lastImportedAt ?? null,
       ...(persisted ? markCompleted(get) : {}),
+    })
+  },
+
+  // C-001B: not a dataset of the Data Center: the demand per item that the server aggregates.
+  'purchasing-demand': async (set) => {
+    set({
+      purchasingDemand: await loadPurchasingDemand(),
     })
   },
 

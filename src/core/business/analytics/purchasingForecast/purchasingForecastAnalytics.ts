@@ -48,6 +48,10 @@ export interface PurchasingForecastItem {
 
 export interface PurchasingForecastSummary {
   forecastProducts: number
+  // C-001B: the products that have sales in the demand the forecast was built from (Compras gets a
+  // window of periods, not the whole history). forecastProducts also counts the products that only
+  // have inventory.
+  productsWithSales: number
   purchasingItems: number
   matchedProducts: number
   potentialOverbuyReviews: number
@@ -434,6 +438,10 @@ export function buildPurchasingForecastAnalytics(
       forecastProducts:
         input.forecastInventory
           .items.length,
+
+      productsWithSales:
+        input.forecastInventory
+          .quality.productProjections,
 
       purchasingItems:
         input.purchasingInventory

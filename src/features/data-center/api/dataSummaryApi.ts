@@ -6,7 +6,7 @@ import {
 } from '../../../shared/http/authenticatedFetch'
 
 import type {
-  HydratedDatasetId,
+  SummaryDatasetId,
 } from '../datasets/routeDatasets'
 
 export interface ServerDatasetSummary {
@@ -20,7 +20,7 @@ export interface ServerDatasetSummary {
 
 /** A dataset with no rows and no completed load is null ("Sin cargar"). */
 export type ServerDataSummary =
-  Record<HydratedDatasetId, ServerDatasetSummary | null>
+  Record<SummaryDatasetId, ServerDatasetSummary | null>
 
 export async function loadDataSummary(
   signal?: AbortSignal,

@@ -46,6 +46,13 @@ import {
 } from './CalendarSettings'
 
 import {
+  CALENDAR_CARD_BODY,
+  CALENDAR_CARD_PURCHASING_NOTE,
+  CALENDAR_CARD_SUBTITLE,
+  CALENDAR_CARD_TITLE,
+} from './calendarCardText'
+
+import {
   ExcludedAccountsSettings,
 } from './ExcludedAccountsSettings'
 
@@ -170,8 +177,7 @@ function GeneralSettings() {
               Calendario comercial
             </p>
             <p className="mt-1 text-sm text-slate-500">
-              Fuente utilizada para medir avance
-              comercial y días laborables.
+              {CALENDAR_CARD_SUBTITLE}
             </p>
           </div>
 
@@ -184,13 +190,11 @@ function GeneralSettings() {
 
               <div>
                 <p className="font-semibold text-emerald-900">
-                  Sales Targets / Cuotas
+                  {CALENDAR_CARD_TITLE}
                 </p>
                 <p className="mt-1 text-sm leading-6 text-emerald-700">
-                  Los días laborables mensuales se
-                  obtienen del dataset de objetivos
-                  comerciales. No existe un calendario
-                  independiente.
+                  {CALENDAR_CARD_BODY}{' '}
+                  {CALENDAR_CARD_PURCHASING_NOTE}
                 </p>
               </div>
             </div>

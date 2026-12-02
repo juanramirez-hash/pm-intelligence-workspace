@@ -3,6 +3,10 @@ import {
 } from 'react'
 
 import {
+  useDataCenterStore,
+} from '../../data-center/store/dataCenterStore'
+
+import {
   useWorkspaceContext,
 } from '../../workspaces/shared/hooks/useWorkspaceContext'
 
@@ -21,6 +25,13 @@ PurchasingWorkspaceModel {
       'purchasing',
     )
 
+  // C-001B: the periods of the demand window (the subtitle of the forecast says which ones).
+  const demandWindowPeriodIds =
+    useDataCenterStore(
+      (store) =>
+        store.purchasingDemand?.windowPeriodIds,
+    )
+
   return useMemo(() => {
     const repository =
       workspace.repository
@@ -31,6 +42,7 @@ PurchasingWorkspaceModel {
         analytics: null,
         purchasingInventory: null,
         purchasingForecast: null,
+        demandWindowPeriodIds: [],
         orders: [],
         lines: [],
         requests: [],
@@ -68,6 +80,9 @@ PurchasingWorkspaceModel {
       purchasingForecast:
         repository.purchasingForecast
           .getReport(),
+
+      demandWindowPeriodIds:
+        demandWindowPeriodIds ?? [],
     }
-  }, [workspace.repository])
+  }, [demandWindowPeriodIds, workspace.repository])
 }

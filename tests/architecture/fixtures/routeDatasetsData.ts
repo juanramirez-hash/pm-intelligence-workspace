@@ -49,6 +49,16 @@ import type {
   NormalizedTargetRow,
 } from '../../../src/features/data-center/importers/targets/targetTypes'
 
+import type {
+  PurchasingDemand,
+} from '../../../src/core/business/purchasingDemand/purchasingDemand'
+import {
+  loadPurchasingDemand,
+} from '../../../server/services/purchasingDemandService.js'
+import {
+  fakeSalesPool,
+} from '../../services/fixtures/salesDemandFakePool'
+
 import {
   completeInventory,
   completeProductMaster,
@@ -392,3 +402,10 @@ export const projectBillings: NormalizedProjectBillingRow[] = [
     purchaseDescription: null,
   },
 ]
+
+// C-001B: the sales demand per item as the server aggregates it (the real service, over the sales
+// above): Compras is fed by it instead of the sales.
+export const purchasingDemand = await loadPurchasingDemand(
+  fakeSalesPool(sales),
+  { scope: 'all', brandIds: [] },
+) as PurchasingDemand

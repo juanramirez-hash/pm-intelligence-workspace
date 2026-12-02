@@ -93,6 +93,10 @@ import type {
   HydratedDatasetId,
 } from '../datasets/routeDatasets'
 
+import type {
+  PurchasingDemand,
+} from '../../../core/business/purchasingDemand/purchasingDemand'
+
 import {
   loadDataSummary,
   type ServerDataSummary,
@@ -148,6 +152,10 @@ export interface DataCenterState {
   targetsLastImportedFile: string | null
 
   targetsLastImportedAt: string | null
+
+  // C-001B: the sales demand per item of Compras, aggregated by the server (not a dataset of the
+  // Data Center: it is never imported, saved nor counted in the catalog).
+  purchasingDemand: PurchasingDemand | null
 
   productMasterSummary:
     ProductMasterDatasetSummary | null
@@ -437,6 +445,8 @@ export const useDataCenterStore =
       targetsLastImportedFile: null,
 
       targetsLastImportedAt: null,
+
+      purchasingDemand: null,
 
       productMasterSummary: null,
 
@@ -1850,6 +1860,8 @@ case 'purchases': {
               targetsLastImportedFile: null,
 
               targetsLastImportedAt: null,
+
+              purchasingDemand: null,
 
               productMasterSummary: null,
 

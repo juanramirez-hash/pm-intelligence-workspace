@@ -71,6 +71,9 @@ const EMPTY_FIELDS: Record<HydratedDatasetId, Record<string, unknown>> = {
     pricingLastImportedFile: null,
     pricingLastImportedAt: null,
   },
+  'purchasing-demand': {
+    purchasingDemand: null,
+  },
   customers: {
     customerMasterSummary: null,
     normalizedCustomerMaster: [],

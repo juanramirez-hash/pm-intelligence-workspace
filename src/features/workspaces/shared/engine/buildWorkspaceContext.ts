@@ -6,6 +6,10 @@ import {
   buildDatasetRegistry,
 } from '../../../../core/registry/buildDatasetRegistry'
 
+import {
+  purchasingDemandToSalesRows,
+} from '../../../../core/business/purchasingDemand/purchasingDemand'
+
 import type {
   DataCenterState,
 } from '../../../data-center/store/dataCenterStore'
@@ -39,6 +43,7 @@ type WorkspaceContextState =
   Partial<
     Pick<
       DataCenterState,
+      | 'purchasingDemand'
       | 'purchaseOrderSummary'
       | 'normalizedPurchaseOrders'
       | 'purchaseOrderLastImportedAt'
@@ -168,7 +173,20 @@ export function buildWorkspaceContext(
 
   // C-001A: a route loads only its datasets, so a screen that uses no sales (Inventario, Laboratorio
   // de precios) must still get its repository: any loaded dataset counts.
+  // C-001B: Compras does not download the sales: its forecast is fed by the demand per item that
+  // the server aggregates (a window of periods, quantity and revenue). A screen that has the
+  // demand has no sales (the route decides, maskWorkspaceState), so the demand takes the place of
+  // the sales rows. It carries no gross profit: the repository is built as "cost hidden" so no
+  // screen shows a 0 profit (SEC-003D), and the periods outside the window are registered as empty
+  // so the engine reads the same history it read with all the sales.
+  const demand = state.purchasingDemand ?? null
+  const salesRows =
+    demand
+      ? purchasingDemandToSalesRows(demand)
+      : state.normalizedSales
+
   const hasBusinessData =
+    demand !== null ||
     state.normalizedSales.length > 0 ||
     state.normalizedProductMaster.length > 0 ||
     state.normalizedInventory.length > 0 ||
@@ -184,7 +202,7 @@ export function buildWorkspaceContext(
   const business =
     hasBusinessData
       ? buildBusinessIntelligence(
-          state.normalizedSales,
+          salesRows,
           {
             brandTargets:
               state.normalizedTargets,
@@ -207,7 +225,11 @@ export function buildWorkspaceContext(
             prices:
               state.normalizedPricing ?? [],
             salesCostHidden:
-              state.salesCostHidden,
+              demand
+                ? true
+                : state.salesCostHidden,
+            knownPeriodIds:
+              demand?.periodIds,
           },
         )
       : null

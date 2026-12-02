@@ -398,6 +398,9 @@ export function PurchasingWorkspacePage() {
         />
 
         <PurchasingForecastSummary
+          demandWindowPeriodIds={
+            workspace.demandWindowPeriodIds
+          }
           report={
             workspace.purchasingForecast
           }

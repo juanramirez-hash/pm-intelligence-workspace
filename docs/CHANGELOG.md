@@ -1,3 +1,11 @@
+# 0.57.0-C-001B Compras downloads no sales
+
+- New `GET /api/purchasing/item-demand`: the sales demand per item that the forecast of Compras needs, aggregated by the server (the month in progress, the 6 periods with sales before it and the same month of the previous year; quantity and revenue per period, brand, code, name and model). Same brand scope as `GET /api/data/sales`, no cost, ETag. Production measure: 316 ms, 10,064 rows, 1.69 MB (a PM: 78 ms). No migration.
+- The route of Compras asks for purchases, requests, inventory, products, targets and the demand: no sales (223.9 MB -> ≈ 18 MB). The product of each demand row is reconciled in the browser with the product master by the same rules as the sales; periods outside the window are registered as empty so the engine reads the same history.
+- The subtitle "N productos disponibles en Forecast" is now "N productos con venta en la ventana de demanda (...)". The commercial status of a product in the forecast catalog context comes from the master alone (nothing in Compras reads it).
+- Configuración › Calendario comercial now describes CAL-001 (business_calendar) and says that the coverage of Compras still uses the quota template days.
+- Production simulation (read only): `npm run build:simulation`, `server/scripts/simulatePurchasingDemand.entry.ts`. Parity tests over the real service and the real engine.
+
 # 0.57.0-C-001A-HOTFIX1 Compras hydrates the targets again
 
 - C-001A took the targets out of the route of Compras, but its forecast engine reads the working days of the quota template of each product's brand: without them the demand, coverage and "posible sobrecompra" were computed without the pace of the month. Compras downloads `targets` again (registry reason documented).

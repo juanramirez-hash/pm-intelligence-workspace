@@ -45,6 +45,9 @@ export function useWorkspaceContext(route: string) {
           normalizedTargets:
             store.normalizedTargets,
 
+          purchasingDemand:
+            store.purchasingDemand,
+
           normalizedProductMaster:
             store.normalizedProductMaster,
 

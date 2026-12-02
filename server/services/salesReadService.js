@@ -26,7 +26,7 @@ function costVisibleForRow(
 /**
  * @param {string[]} brandIds
  */
-function normalizeAssignedBrandIds(
+export function normalizeAssignedBrandIds(
   brandIds,
 ) {
   return [

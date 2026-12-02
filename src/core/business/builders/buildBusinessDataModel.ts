@@ -909,6 +909,13 @@ export interface BuildBusinessDataModelOptions {
   exchangeRates?: readonly NormalizedExchangeRateRow[]
   prices?: readonly BusinessPriceInput[]
   priceScenarios?: readonly BusinessPriceScenarioInput[]
+
+  /**
+   * C-001B: periods that had sales but whose rows are not in `rows` (Compras receives the demand of
+   * a window, not the whole history). They are registered as empty periods so the forecast reads
+   * the same history (consecutive or not) it read with all the sales.
+   */
+  knownPeriodIds?: readonly string[]
 }
 
 export function buildBusinessDataModel(
@@ -2143,6 +2150,21 @@ export function buildBusinessDataModel(
     const productPeriod = model.productPeriods.get(id)
     if (productPeriod) {
       productPeriod.documents = documents.size
+    }
+  }
+
+  for (const knownPeriodId of options.knownPeriodIds ?? []) {
+    const match = /^(\d{4})-(\d{2})$/.exec(knownPeriodId)
+
+    const month = match ? Number(match[2]) : 0
+
+    if (match && month >= 1 && month <= 12 && !model.periods.has(knownPeriodId)) {
+      model.periods.set(
+        knownPeriodId,
+        createBusinessPeriod(
+          new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)),
+        ),
+      )
     }
   }
 
