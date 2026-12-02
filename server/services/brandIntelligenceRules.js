@@ -87,7 +87,33 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
     'proyectos-03-04': 'short',
   }),
 
+  // MB-004 "Clientes que impulsan la venta" (decided by the manager, dec 2026).
+  // The mirror of "Caída de venta": the same comparison window of the Ventas tab
+  // and the same wait for business day 10 of an open month. It is a block of its
+  // own (not a signal of the table): who grew, what kind of customer it is and
+  // whether to follow it up or treat it as a one-off sale.
+  drivers: Object.freeze({
+    version: 'impulsores-v1',
+    // The 10 customers that grew the most (the same number as "Caída de venta").
+    customerRows: 10,
+    // The products that grew the most (rowsPerList) and, per row, its top 3.
+    productRows: 5,
+    productsPerCustomer: 3,
+    customersPerProduct: 3,
+    // Recurrent = bought the brand in at least 3 of the 6 months before the month.
+    recurrent: Object.freeze({ lookbackMonths: 6, minimumMonths: 3 }),
+    // Recovered = had history and no purchase in the 2 months before the month
+    // (the "por recuperar" rule of Mi día and Clientes).
+    recoveredAfterInactiveMonths: MY_DAY_RULES.lostCustomers.inactivePeriods,
+    // Reading of a product: a peak of one customer when one customer explains
+    // 70 % or more of its growth; a trend when 3 or more customers raise it.
+    singleCustomerShare: 0.7,
+    trendMinimumCustomers: 3,
+  }),
+
   notes: Object.freeze({
+    drivers:
+      'Clientes que impulsan la venta = clientes que compran más que en el periodo comparable de la pestaña Ventas (sin clientes-fabricante ni cuentas genéricas). Perfil con la marca: Nuevo (primera compra en su historial), Recuperado (tenía historial y 2+ meses sin compra), Recurrente (compró en 3 de los 6 meses previos), Ocasional (el resto). Acción: Nuevo o Recuperado → Dar seguimiento; Recurrente → Cuidar; Ocasional con factura de proyecto o con una sola factura → Venta puntual; Ocasional con varias facturas → Dar seguimiento. Producto: pico de un cliente si uno explica el 70 % o más de su crecimiento; tendencia si 3 o más clientes lo suben.',
     health:
       'Salud = cuatro semáforos de fondo sobre meses cerrados: venta y margen contra los mismos 3 meses del año anterior; clientes y productos activos contra los 3 meses previos. ≥ −5 % verde, −5 % a −15 % ámbar, < −15 % rojo. Riesgo = venta en rojo o dos componentes en rojo; Atención = un rojo que no sea venta o dos ámbar; si no, Estable. No usa el cumplimiento del mes.',
     month:
@@ -710,5 +736,251 @@ export function buildSummary({ health, month, signals, plan }) {
     happens: happens ? { text: happens } : null,
     matters: matters ? { text: matters, signal: top.code, amount: top.amount } : null,
     today: today ? { text: today, action: first.code, amount: first.amount } : null,
+  }
+}
+
+// -- MB-004: customers that drive the sales ------------------------------------------------------
+
+export const DRIVER_PROFILE_LABELS = Object.freeze({
+  new: 'Nuevo',
+  recovered: 'Recuperado',
+  recurrent: 'Recurrente',
+  occasional: 'Ocasional',
+})
+
+export const DRIVER_SALE_TYPE_LABELS = Object.freeze({
+  project: 'Proyecto',
+  single: 'Una sola factura',
+  multiple: 'Varias facturas',
+})
+
+export const DRIVER_ACTION_LABELS = Object.freeze({
+  follow_up: 'Dar seguimiento',
+  care: 'Cuidar',
+  one_off: 'Venta puntual',
+})
+
+export const DRIVER_READING_LABELS = Object.freeze({
+  single_customer: 'Pico de un cliente',
+  trend: 'Tendencia',
+  few_customers: 'Pocos clientes',
+})
+
+/**
+ * The dates the profile of a customer is judged against, for the month of analysis:
+ * the start of the month, the start of the 6 months before it (recurrent) and the
+ * date before which the last purchase makes the customer "recovered".
+ */
+export function driverWindows(period, rules = BRAND_INTELLIGENCE_RULES) {
+  const drivers = rules.drivers
+
+  return {
+    monthStart: `${period}-01`,
+    historyFrom: `${shiftMonth(period, -drivers.recurrent.lookbackMonths)}-01`,
+    recoveredBefore: `${shiftMonth(period, -drivers.recoveredAfterInactiveMonths)}-01`,
+  }
+}
+
+/**
+ * Profile, kind of sale and action of one customer that grew. Every input is a
+ * fact of the sales: the first purchase of the brand, the last one before the
+ * month, the months with a purchase among the 6 previous ones, the invoices of the
+ * month and how many of them are project invoices ("Facturas por proyecto").
+ */
+export function classifyDriverCustomer(customer, windows, rules = BRAND_INTELLIGENCE_RULES) {
+  const firstSale = customer.firstSale ?? null
+  const lastPreviousSale = customer.lastPreviousSale ?? null
+  const activeMonths = customer.activeMonths ?? 0
+  const documents = customer.documents ?? 0
+  const projectDocuments = customer.projectDocuments ?? 0
+
+  let profile
+
+  if (firstSale && firstSale >= windows.monthStart) {
+    profile = 'new'
+  } else if (!lastPreviousSale || lastPreviousSale < windows.recoveredBefore) {
+    profile = 'recovered'
+  } else if (activeMonths >= rules.drivers.recurrent.minimumMonths) {
+    profile = 'recurrent'
+  } else {
+    profile = 'occasional'
+  }
+
+  const saleType = projectDocuments > 0 ? 'project' : documents <= 1 ? 'single' : 'multiple'
+
+  let action
+
+  if (profile === 'new' || profile === 'recovered') {
+    action = 'follow_up'
+  } else if (profile === 'recurrent') {
+    action = 'care'
+  } else {
+    action = saleType === 'multiple' ? 'follow_up' : 'one_off'
+  }
+
+  const reason = {
+    new: 'Primera compra de la marca.',
+    recovered: lastPreviousSale
+      ? `Sin compra de la marca desde ${lastPreviousSale}.`
+      : 'Sin compra previa registrada de la marca.',
+    recurrent: `Compró en ${activeMonths} de los ${rules.drivers.recurrent.lookbackMonths} meses previos.`,
+    occasional: `Compró en ${activeMonths} de los ${rules.drivers.recurrent.lookbackMonths} meses previos.`,
+  }[profile]
+
+  return {
+    profile,
+    profileLabel: DRIVER_PROFILE_LABELS[profile],
+    saleType,
+    saleTypeLabel: DRIVER_SALE_TYPE_LABELS[saleType],
+    action,
+    actionLabel: DRIVER_ACTION_LABELS[action],
+    reason,
+  }
+}
+
+/**
+ * Reading of a product that grew: a peak of one customer (one customer explains
+ * 70 % or more of the growth), a trend (3 or more customers raise it) or few
+ * customers. Without customers that grew there is no reading (null).
+ */
+export function productReading(customersUp, topCustomerShare, rules = BRAND_INTELLIGENCE_RULES) {
+  if (!customersUp || !isNumber(topCustomerShare)) {
+    return null
+  }
+
+  if (topCustomerShare >= rules.drivers.singleCustomerShare) {
+    return 'single_customer'
+  }
+
+  return customersUp >= rules.drivers.trendMinimumCustomers ? 'trend' : 'few_customers'
+}
+
+const emptyByAction = () => ({
+  follow_up: { count: 0, amount: 0 },
+  care: { count: 0, amount: 0 },
+  one_off: { count: 0, amount: 0 },
+})
+
+/**
+ * The block "Clientes que impulsan la venta": the customers that grew (count and
+ * amount complete; the list from the minimum), the split by action and the
+ * products that grew with the customers that raised them.
+ *
+ * @param {object} input
+ * @param {boolean} input.evaluable false while an open month has not reached business day 10
+ * @param {Array} input.customers every customer with sales in the month (facts of the read)
+ * @param {Array} input.products the products that grew the most, each with its rising customers
+ * @param {number} input.productCount every product that grew (the list is only the top)
+ * @param {Map<string, Array>} input.customerProducts top products of the listed customers
+ * @param {object} input.windows driverWindows(period)
+ */
+export function buildDrivers({ evaluable, customers, products, productCount, customerProducts, windows }, rules = BRAND_INTELLIGENCE_RULES) {
+  const drivers = rules.drivers
+  const base = { version: drivers.version, evaluable }
+
+  if (!evaluable) {
+    return { ...base, customers: null, products: null }
+  }
+
+  const minimum = rules.minimumListedAmount
+  const classified = new Map()
+
+  for (const customer of customers) {
+    classified.set(customer.customerId, {
+      ...customer,
+      growth: customer.revenue - customer.previousRevenue,
+      ...classifyDriverCustomer(customer, windows, rules),
+    })
+  }
+
+  const rising = [...classified.values()]
+    .filter((customer) => customer.growth > 0)
+    .sort((a, b) => b.growth - a.growth || String(a.customerId).localeCompare(String(b.customerId)))
+  const byAction = emptyByAction()
+
+  for (const customer of rising) {
+    byAction[customer.action].count += 1
+    byAction[customer.action].amount += customer.growth
+  }
+
+  const customerRows = rising
+    .filter((customer) => customer.growth >= minimum)
+    .slice(0, drivers.customerRows)
+    .map((customer) => ({
+      customerId: customer.customerId,
+      customerName: customer.customerName,
+      growth: customer.growth,
+      revenue: customer.revenue,
+      previousRevenue: customer.previousRevenue,
+      documents: customer.documents,
+      projects: customer.projects,
+      activeMonths: customer.activeMonths,
+      lastPreviousSale: customer.lastPreviousSale,
+      firstSale: customer.firstSale,
+      profile: customer.profile,
+      profileLabel: customer.profileLabel,
+      saleType: customer.saleType,
+      saleTypeLabel: customer.saleTypeLabel,
+      action: customer.action,
+      actionLabel: customer.actionLabel,
+      reason: customer.reason,
+      products: (customerProducts.get(customer.customerId) ?? []).slice(0, drivers.productsPerCustomer),
+    }))
+
+  const productRows = products.slice(0, drivers.productRows).map((product) => {
+    const up = product.risingCustomers
+      .map((item) => ({ ...item, customer: classified.get(item.customerId) ?? null }))
+    const risingAmount = sum(up, (item) => item.growth)
+    const profiles = { new: 0, recovered: 0, recurrent: 0, occasional: 0, unknown: 0 }
+    let projectCustomers = 0
+
+    for (const item of up) {
+      profiles[item.customer?.profile ?? 'unknown'] += 1
+      projectCustomers += item.customer?.saleType === 'project' ? 1 : 0
+    }
+
+    const topCustomerShare = up.length > 0 && risingAmount > 0 ? round4(up[0].growth / risingAmount) : null
+    const reading = productReading(up.length, topCustomerShare, rules)
+
+    return {
+      itemKey: product.itemKey,
+      itemCode: product.itemCode,
+      model: product.model,
+      revenue: product.revenue,
+      previousRevenue: product.previousRevenue,
+      growth: product.revenue - product.previousRevenue,
+      growthPercentage: product.previousRevenue > 0
+        ? round4((product.revenue - product.previousRevenue) / product.previousRevenue)
+        : null,
+      customersUp: up.length,
+      profiles,
+      projectCustomers,
+      topCustomerShare,
+      reading,
+      readingLabel: reading ? DRIVER_READING_LABELS[reading] : null,
+      topCustomers: up.slice(0, drivers.customersPerProduct).map((item) => ({
+        customerId: item.customerId,
+        customerName: item.customer?.customerName ?? null,
+        growth: item.growth,
+        share: risingAmount > 0 ? round4(item.growth / risingAmount) : null,
+        profile: item.customer?.profile ?? null,
+        action: item.customer?.action ?? null,
+      })),
+    }
+  })
+
+  return {
+    ...base,
+    customers: {
+      count: rising.length,
+      amount: sum(rising, (customer) => customer.growth),
+      belowMinimum: rising.filter((customer) => customer.growth < minimum).length,
+      byAction,
+      rows: customerRows,
+    },
+    products: {
+      count: productCount ?? products.length,
+      rows: productRows,
+    },
   }
 }

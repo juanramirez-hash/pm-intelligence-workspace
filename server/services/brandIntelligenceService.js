@@ -25,11 +25,14 @@ import {
 
 import {
   BRAND_INTELLIGENCE_RULES,
+  buildDrivers,
   buildHealth,
   buildMonthStatus,
   buildPlan,
   buildSignals,
   buildSummary,
+  classifyDriverCustomer,
+  driverWindows,
   healthWindows,
   lastClosedPeriod,
   recoveryRate,
@@ -250,6 +253,256 @@ export async function loadFallingCustomerSignal(pool, brandKey, comparison, mini
       decline: toCount(item.decline),
       revenue: toCount(item.revenue),
       previousRevenue: toCount(item.previous_revenue),
+    })),
+  }
+}
+
+// -- MB-004: customers that drive the sales --------------------------------------------------------
+
+// The document number as "Facturas por proyecto" is matched against the sales
+// (projectBillingReconciliationReadService): upper case, trimmed, single spaces.
+const documentKeySql = (column) => `REGEXP_REPLACE(UPPER(BTRIM(COALESCE(${column}, ''))), '[[:space:]]+', ' ', 'g')`
+
+const NOT_MANUFACTURER_FACT = `NOT EXISTS (
+               SELECT 1 FROM brand_manufacturer_customers x
+                WHERE (x.brand_key = $1 OR x.brand_key IS NULL) AND x.customer_id = f.customer_id)`
+
+/**
+ * Every customer with sales of the brand in the month of analysis, with the facts
+ * its profile is judged on: revenue of the month and of the comparable period,
+ * invoices of the month, how many of them are project invoices (and which
+ * projects), months with a purchase among the 6 previous ones, the last purchase
+ * before the month and the first purchase of the brand. Customers without an id
+ * and the manufacturer and generic accounts are left out (they cannot be judged).
+ *
+ * $1 brand, $2-$3 current window, $4-$5 comparable window, $6 start of the 6 months.
+ */
+export function driverCustomersQuery(brandKey, comparison, windows) {
+  return {
+    sql: `WITH facts AS (
+            SELECT f.customer_id, f.customer_name, f.sale_date, f.revenue,
+                   ${documentKeySql('f.document_number')} AS document_key
+              FROM sales_facts f
+             WHERE brand_key(f.brand) = $1
+               AND f.sale_date <= $3::DATE
+               AND NULLIF(f.customer_id, '') IS NOT NULL
+               AND ${NOT_MANUFACTURER_FACT}),
+          project_documents AS (
+            SELECT ${documentKeySql('pb.document_number')} AS document_key, MIN(pb.project_id) AS project_id
+              FROM project_billings pb
+             WHERE pb.document_type = 'invoice' AND NOT pb.is_voided
+               AND pb.billing_date BETWEEN $2::DATE AND $3::DATE
+             GROUP BY 1),
+          per_customer AS (
+            SELECT f.customer_id,
+                   MIN(NULLIF(f.customer_name, '')) AS customer_name,
+                   COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE), 0) AS revenue,
+                   COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE), 0) AS previous_revenue,
+                   COUNT(*) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) AS current_rows,
+                   COUNT(DISTINCT NULLIF(f.document_key, '')) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) AS documents,
+                   COUNT(DISTINCT TO_CHAR(f.sale_date, 'YYYY-MM')) FILTER (WHERE f.sale_date >= $6::DATE AND f.sale_date < $2::DATE) AS active_months,
+                   (MAX(f.sale_date) FILTER (WHERE f.sale_date < $2::DATE))::TEXT AS last_previous_sale,
+                   MIN(f.sale_date)::TEXT AS first_sale
+              FROM facts f
+             GROUP BY 1),
+          per_customer_projects AS (
+            SELECT f.customer_id,
+                   COUNT(DISTINCT f.document_key) AS project_documents,
+                   ARRAY_AGG(DISTINCT p.project_id ORDER BY p.project_id) AS projects
+              FROM facts f
+              JOIN project_documents p ON p.document_key = f.document_key
+             WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE
+             GROUP BY 1)
+          SELECT pc.*, COALESCE(pp.project_documents, 0) AS project_documents, pp.projects
+            FROM per_customer pc
+            LEFT JOIN per_customer_projects pp ON pp.customer_id = pc.customer_id
+           WHERE pc.current_rows > 0`,
+    params: [
+      brandKey,
+      comparison.currentFrom,
+      comparison.currentTo,
+      comparison.previousFrom,
+      comparison.previousTo,
+      windows.historyFrom,
+    ],
+  }
+}
+
+const driverCustomerOf = (row) => ({
+  customerId: row.customer_id,
+  customerName: row.customer_name ?? null,
+  revenue: toCount(row.revenue),
+  previousRevenue: toCount(row.previous_revenue),
+  documents: toCount(row.documents),
+  projectDocuments: toCount(row.project_documents),
+  projects: Array.isArray(row.projects) ? row.projects : [],
+  activeMonths: toCount(row.active_months),
+  lastPreviousSale: row.last_previous_sale ?? null,
+  firstSale: row.first_sale ?? null,
+})
+
+// Revenue per product and customer in both windows (the product key of the Productos tab).
+const PER_PAIR = (extraWhere = '') => `
+            SELECT ${itemKeySql('f.product_name')} AS item_key,
+                   MIN(f.product_name) AS item_code,
+                   MAX(NULLIF(BTRIM(f.model), '')) AS model,
+                   f.customer_id,
+                   COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE), 0) AS revenue,
+                   COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE), 0) AS previous_revenue
+              FROM sales_facts f
+             WHERE brand_key(f.brand) = $1
+               AND f.sale_date BETWEEN $4::DATE AND $3::DATE
+               AND NULLIF(BTRIM(f.product_name), '') IS NOT NULL
+               AND ${NOT_MANUFACTURER_FACT}${extraWhere}
+             GROUP BY 1, f.customer_id`
+
+/**
+ * The products whose sales grew at least the minimum ($6), the largest growth
+ * first ($7 rows), each with every customer that raised it (largest first) and the
+ * count of all the products that grew.
+ */
+export function driverProductsQuery(brandKey, comparison, minimum, limit) {
+  return {
+    sql: `WITH per_pair AS (${PER_PAIR()}),
+          per_item AS (
+            SELECT item_key,
+                   MIN(item_code) AS item_code,
+                   MAX(model) AS model,
+                   SUM(revenue) AS revenue,
+                   SUM(previous_revenue) AS previous_revenue,
+                   COALESCE(
+                     JSON_AGG(JSON_BUILD_OBJECT('customerId', customer_id, 'growth', revenue - previous_revenue)
+                              ORDER BY revenue - previous_revenue DESC, customer_id)
+                       FILTER (WHERE revenue > previous_revenue AND NULLIF(customer_id, '') IS NOT NULL),
+                     '[]'::JSON) AS rising_customers
+              FROM per_pair
+             GROUP BY item_key)
+          SELECT per_item.*, COUNT(*) OVER () AS rising_items
+            FROM per_item
+           WHERE revenue - previous_revenue >= $6
+           ORDER BY revenue - previous_revenue DESC, item_key
+           LIMIT $7`,
+    params: [brandKey, comparison.currentFrom, comparison.currentTo, comparison.previousFrom, comparison.previousTo, minimum, limit],
+  }
+}
+
+/** The products that grew the most for each of the given customers ($6), $7 per customer. */
+export function driverCustomerProductsQuery(brandKey, comparison, customerIds, perCustomer) {
+  return {
+    sql: `WITH per_pair AS (${PER_PAIR(`
+               AND f.customer_id = ANY($6::TEXT[])`)}),
+          ranked AS (
+            SELECT per_pair.*,
+                   ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY revenue - previous_revenue DESC, item_key) AS position
+              FROM per_pair
+             WHERE revenue > previous_revenue)
+          SELECT customer_id, item_key, item_code, model, revenue, previous_revenue
+            FROM ranked
+           WHERE position <= $7
+           ORDER BY customer_id, position`,
+    params: [brandKey, comparison.currentFrom, comparison.currentTo, comparison.previousFrom, comparison.previousTo, customerIds, perCustomer],
+  }
+}
+
+export async function loadDriverCustomerProducts(pool, brandKey, comparison, customerIds, perCustomer) {
+  const byCustomer = new Map()
+
+  if (customerIds.length === 0) {
+    return byCustomer
+  }
+
+  const { sql, params } = driverCustomerProductsQuery(brandKey, comparison, customerIds, perCustomer)
+
+  for (const row of (await pool.query(sql, params)).rows) {
+    const list = byCustomer.get(row.customer_id) ?? []
+
+    list.push({
+      itemKey: row.item_key,
+      itemCode: row.item_code,
+      model: row.model ?? null,
+      revenue: toCount(row.revenue),
+      previousRevenue: toCount(row.previous_revenue),
+      growth: toCount(row.revenue) - toCount(row.previous_revenue),
+    })
+    byCustomer.set(row.customer_id, list)
+  }
+
+  return byCustomer
+}
+
+/**
+ * The block "Clientes que impulsan la venta" of the brand (rules: buildDrivers).
+ * While an open month has not reached business day 10 nothing is read.
+ */
+export async function loadDrivers(pool, brandKey, comparison, period, evaluable, rules = BRAND_INTELLIGENCE_RULES) {
+  const windows = driverWindows(period, rules)
+
+  if (!comparison || !evaluable) {
+    return buildDrivers({ evaluable: false, customers: [], products: [], customerProducts: new Map(), windows }, rules)
+  }
+
+  const minimum = rules.minimumListedAmount
+  const customersQuery = driverCustomersQuery(brandKey, comparison, windows)
+  const productsQuery = driverProductsQuery(brandKey, comparison, minimum, rules.drivers.productRows)
+  const [customersResult, productsResult] = await Promise.all([
+    pool.query(customersQuery.sql, customersQuery.params),
+    pool.query(productsQuery.sql, productsQuery.params),
+  ])
+  const customers = customersResult.rows.map(driverCustomerOf)
+  const listed = customers
+    .map((customer) => ({ id: customer.customerId, growth: customer.revenue - customer.previousRevenue }))
+    .filter((customer) => customer.growth >= minimum)
+    .sort((a, b) => b.growth - a.growth || String(a.id).localeCompare(String(b.id)))
+    .slice(0, rules.drivers.customerRows)
+    .map((customer) => customer.id)
+  const customerProducts = await loadDriverCustomerProducts(
+    pool, brandKey, comparison, listed, rules.drivers.productsPerCustomer,
+  )
+  const products = productsResult.rows.map((row) => ({
+    itemKey: row.item_key,
+    itemCode: row.item_code,
+    model: row.model ?? null,
+    revenue: toCount(row.revenue),
+    previousRevenue: toCount(row.previous_revenue),
+    risingCustomers: (Array.isArray(row.rising_customers) ? row.rising_customers : [])
+      .map((item) => ({ customerId: item.customerId, growth: toCount(item.growth) })),
+  }))
+
+  return buildDrivers({
+    evaluable: true,
+    customers,
+    products,
+    productCount: toCount(productsResult.rows[0]?.rising_items),
+    customerProducts,
+    windows,
+  }, rules)
+}
+
+/**
+ * The filter "Impulsan" of the Clientes tab: every customer that grew (largest
+ * growth first, paged), each with its profile, kind of sale, action and its top
+ * products. The same read and the same rules as the block of Inteligencia.
+ */
+export async function loadDriverCustomerPage(pool, brandKey, comparison, period, { limit, offset }, rules = BRAND_INTELLIGENCE_RULES) {
+  const windows = driverWindows(period, rules)
+  const { sql, params } = driverCustomersQuery(brandKey, comparison, windows)
+  const rising = (await pool.query(sql, params)).rows
+    .map(driverCustomerOf)
+    .map((customer) => ({ ...customer, growth: customer.revenue - customer.previousRevenue }))
+    .filter((customer) => customer.growth > 0)
+    .sort((a, b) => b.growth - a.growth || String(a.customerId).localeCompare(String(b.customerId)))
+  const page = rising.slice(offset, offset + limit)
+  const customerProducts = await loadDriverCustomerProducts(
+    pool, brandKey, comparison, page.map((customer) => customer.customerId), rules.drivers.productsPerCustomer,
+  )
+
+  return {
+    total: rising.length,
+    hasMore: rising.length > offset + limit,
+    rows: page.map((customer) => ({
+      ...customer,
+      ...classifyDriverCustomer(customer, windows, rules),
+      products: customerProducts.get(customer.customerId) ?? [],
     })),
   }
 }
@@ -563,6 +816,7 @@ export async function computeBrandIntelligence({
       signals: [],
       plan: [],
       notes: [],
+      drivers: null,
     }
   }
 
@@ -577,7 +831,7 @@ export async function computeBrandIntelligence({
     MY_DAY_RULES.lostCustomers.basePeriods,
   )
 
-  const [forecast, series, distinct, lostCustomers, lostProducts, falling, outOfStock, rates, metrics, targets, excluded] =
+  const [forecast, series, distinct, lostCustomers, lostProducts, falling, outOfStock, rates, metrics, targets, excluded, drivers] =
     await Promise.all([
       computeForecast({ pool, period, dataCutoff, calendar, brandKeys: [brandKey], costScope, now }),
       loadMonthlySeriesRows(pool, brandKey, shiftMonth(last, -14), last),
@@ -592,6 +846,8 @@ export async function computeBrandIntelligence({
       window.comparison ? loadWindowMetrics(pool, [brandKey], window.comparison) : null,
       loadTargets(pool, [brandKey], period),
       loadExcludedCustomerCounts(pool, brandKey),
+      // MB-004: the customers that drive the sales, with the same wait for business day 10 as the fall.
+      loadDrivers(pool, brandKey, window.comparison, period, decline.evaluable, rules),
     ])
   const brandForecast = forecast.byBrand.get(brandKey) ?? null
   const month = buildMonthStatus({ periodStatus: window.periodStatus, forecast: brandForecast })
@@ -640,6 +896,7 @@ export async function computeBrandIntelligence({
       observed: rates.observed,
     },
     notes: [],
+    drivers,
     manufacturersExcluded: excluded.manufacturers,
     genericExcluded: excluded.generic,
     outOfStockReason: outOfStock.reason,

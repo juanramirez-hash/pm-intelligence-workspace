@@ -77,6 +77,14 @@ vi.mock('../../server/services/forecastService.js', async (importOriginal) => ({
   ...forecastMock,
 }))
 
+// MB-004: the page of the filter "Impulsan" (its read and rules are tested in brandIntelligenceDrivers.test.ts).
+const intelligenceMock = vi.hoisted(() => ({ loadDriverCustomerPage: vi.fn() }))
+
+vi.mock('../../server/services/brandIntelligenceService.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...intelligenceMock,
+}))
+
 const calendarMock = vi.hoisted(() => ({ loadBusinessCalendar: vi.fn() }))
 
 vi.mock('../../server/services/businessCalendar.js', async (importOriginal) => ({
@@ -400,6 +408,40 @@ describe('MB-001 validation', () => {
     expect(brands.loadCustomerRows.mock.calls[0]?.[3]).toBe('suben')
     expect(body(res).counts).toEqual({ activos: 1, suben: 1, bajan: 0, 'por-recuperar': 4 })
     expect(body(res).rows[0]).toMatchObject({ variation: 100, variationPercentage: 0.5 })
+  })
+
+  it('MB-004 "impulsan": every customer that grew, with profile and action, and its count', async () => {
+    intelligenceMock.loadDriverCustomerPage.mockResolvedValue({
+      total: 12,
+      hasMore: true,
+      rows: [{
+        customerId: 'C', customerName: 'Cliente', revenue: 300, previousRevenue: 200, growth: 100, documents: 2,
+        projectDocuments: 0, projects: [], activeMonths: 4, lastPreviousSale: '2026-10-30', firstSale: '2019-01-01',
+        profile: 'recurrent', profileLabel: 'Recurrente', saleType: 'multiple', saleTypeLabel: 'Varias facturas',
+        action: 'care', actionLabel: 'Cuidar', reason: 'Compró en 4 de los 6 meses previos.', products: [],
+      }],
+    })
+
+    const res = await invoke('/:brand/customers', PM, { brand: 'UNVUNIVIEW' }, { filter: 'impulsan', limit: '50', offset: '0' })
+
+    expect(statusOf(res)).toBeUndefined()
+    expect(intelligenceMock.loadDriverCustomerPage.mock.calls[0]?.slice(1, 4)).toEqual([
+      'UNVUNIVIEW', { basis: 'equivalent-working-days', currentFrom: '2026-11-01', currentTo: '2026-11-24', previousFrom: '2026-10-01', previousTo: '2026-10-23', holidaysExcluded: false }, '2026-11',
+    ])
+    expect(body(res)).toMatchObject({ filter: 'impulsan', hasMore: true, rulesVersion: 'impulsores-v1' })
+    expect(body(res).counts).toEqual({ activos: 1, suben: 1, bajan: 0, 'por-recuperar': 0, impulsan: 12 })
+    expect(body(res).rows[0]).toMatchObject({ action: 'care', profile: 'recurrent', variationPercentage: 0.5 })
+  })
+
+  it('MB-004 "impulsan" waits for business day 10 of an open month, like Inteligencia', async () => {
+    myDay.loadDataCutoff.mockResolvedValue('2026-11-05')
+
+    const res = await invoke('/:brand/customers', PM, { brand: 'UNVUNIVIEW' }, { filter: 'impulsan' })
+
+    expect(intelligenceMock.loadDriverCustomerPage).not.toHaveBeenCalled()
+    expect(body(res)).toMatchObject({ reason: 'before-business-day-10', rows: [], hasMore: false })
+    expect(body(res).counts.impulsan).toBeNull()
+    expect(body(res).declineEvaluation).toMatchObject({ evaluable: false })
   })
 
   it('products show missing stock as null, never 0', async () => {

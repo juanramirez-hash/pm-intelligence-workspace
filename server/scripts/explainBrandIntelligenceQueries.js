@@ -25,6 +25,7 @@ import {
 
 import {
   BRAND_INTELLIGENCE_RULES,
+  driverWindows,
   healthWindows,
   lastClosedPeriod,
   recoveryWindows,
@@ -33,6 +34,9 @@ import {
 import {
   activeDistinctQuery,
   customerRecoveryQuery,
+  driverCustomerProductsQuery,
+  driverCustomersQuery,
+  driverProductsQuery,
   fallingCustomersListQuery,
   fallingCustomersTotalsQuery,
   itemRevenueQuery,
@@ -187,6 +191,24 @@ measure('tasa de recuperación de clientes (12 meses)', customerRecoveryQuery(br
 measure('tasa de recuperación de productos (12 meses)', productRecoveryQuery(brandKey, recovery, recovery.base[0], last))
 measure('modelos de los artículos de una página (Mi día y Productos), por marca', itemModelsQuery(psqlArray('item_keys'), cutoff, psqlNumber('inventory_import'), [brandKey]))
 measure('acciones abiertas de la marca', openRuleActionsQuery(brandKey, ['inteligencia.clientes-por-recuperar', 'inteligencia.brecha-del-mes']))
+
+// MB-004: the customers that drive the sales (the same window as "Caída de venta").
+if (window.comparison) {
+  const drivers = BRAND_INTELLIGENCE_RULES.drivers
+
+  // The 10 customers with the largest sales of the month stand for the listed ones.
+  readList(
+    'customer_ids',
+    `SELECT ARRAY_AGG(customer_id) FROM (
+       SELECT customer_id FROM sales_facts
+        WHERE brand_key(brand) = '${brandKey}' AND sale_date BETWEEN '${window.comparison.currentFrom}' AND '${window.comparison.currentTo}'
+          AND NULLIF(customer_id, '') IS NOT NULL
+        GROUP BY customer_id ORDER BY SUM(revenue) DESC LIMIT ${drivers.customerRows}) top`,
+  )
+  measure('impulsan: clientes del mes con su perfil', driverCustomersQuery(brandKey, window.comparison, driverWindows(period)))
+  measure('impulsan: productos que crecen con sus clientes', driverProductsQuery(brandKey, window.comparison, minimum, drivers.productRows))
+  measure('impulsan: productos de los clientes listados', driverCustomerProductsQuery(brandKey, window.comparison, psqlArray('customer_ids'), drivers.productsPerCustomer))
+}
 
 output.push('ROLLBACK;')
 console.log(output.join('\n'))

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   BRAND_INTELLIGENCE_RULES,
+  driverWindows,
   healthWindows,
   recoveryWindows,
 } from '../../server/services/brandIntelligenceRules.js'
@@ -14,6 +15,9 @@ import {
 import {
   activeDistinctQuery,
   customerRecoveryQuery,
+  driverCustomerProductsQuery,
+  driverCustomersQuery,
+  driverProductsQuery,
   fallingCustomersListQuery,
   fallingCustomersTotalsQuery,
   itemRevenueQuery,
@@ -64,10 +68,10 @@ describe('MB-003 EXPLAIN script', () => {
   it('is read only and one block per query, each inside its own savepoint', () => {
     expect(script.startsWith('\\set ON_ERROR_STOP off\nBEGIN READ ONLY;')).toBe(true)
     expect(script.trimEnd().endsWith('ROLLBACK;')).toBe(true)
-    expect(prepared.size).toBe(12)
-    expect(executes).toHaveLength(12)
+    expect(prepared.size).toBe(15)
+    expect(executes).toHaveLength(15)
 
-    for (let block = 1; block <= 12; block += 1) {
+    for (let block = 1; block <= 15; block += 1) {
       const start = lines.indexOf(`SAVEPOINT s${block};`)
 
       expect(start, `block ${block}`).toBeGreaterThan(-1)
@@ -85,6 +89,7 @@ describe('MB-003 EXPLAIN script', () => {
     }
 
     expect(script).toContain(":'item_keys'::TEXT[]")
+    expect(script).toMatch(/AS customer_ids \\gset/)
     expect(script).toMatch(/AS item_keys \\gset/)
   })
 
@@ -108,6 +113,10 @@ describe('MB-003 EXPLAIN script', () => {
       productRecoveryQuery('BELDEN', recovery, recovery.base[0]!, last),
       itemModelsQuery(['x'], '2026-11-26', 1, ['BELDEN']),
       openRuleActionsQuery('BELDEN', ['x']),
+      // MB-004: the customers that drive the sales.
+      driverCustomersQuery('BELDEN', window.comparison!, driverWindows('2026-11')),
+      driverProductsQuery('BELDEN', window.comparison!, minimum, BRAND_INTELLIGENCE_RULES.drivers.productRows),
+      driverCustomerProductsQuery('BELDEN', window.comparison!, ['x'], BRAND_INTELLIGENCE_RULES.drivers.productsPerCustomer),
     ]
 
     expected.forEach((query, index) => {
@@ -127,6 +136,10 @@ describe('MB-003 EXPLAIN script', () => {
     // There is no query for the articles with no brand any more (3C): the last block is the open actions.
     expect(executes[11]).toContain('q12(')
     expect(script).not.toContain('sin marca')
+    // MB-004: the same windows as the fall; the listed customers are a psql variable.
+    expect(executes[12]).toContain("q13('BELDEN', '2026-11-01', '2026-11-26', '2026-10-01', '2026-10-27', '2026-05-01')")
+    expect(executes[13]).toContain("'2026-10-27', 1000, 5)")
+    expect(executes[14]).toContain(":'customer_ids'::TEXT[], 3)")
   })
 
   it('a query without parameters would be executed without parentheses', () => {

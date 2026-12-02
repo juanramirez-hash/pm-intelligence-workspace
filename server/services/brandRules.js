@@ -53,7 +53,8 @@ export const BRAND_RULES = Object.freeze({
   workingDays: 'Lunes a viernes menos los feriados oficiales y los días de la empresa del calendario',
   exportMaxRows: 20000,
   pageLimit: Object.freeze({ default: 50, max: 500 }),
-  customerFilters: Object.freeze(['activos', 'por-recuperar', 'suben', 'bajan']),
+  // MB-004: "impulsan" = the customers that drive the sales (profile and action).
+  customerFilters: Object.freeze(['activos', 'por-recuperar', 'suben', 'bajan', 'impulsan']),
   productFilters: Object.freeze(['vendidos', 'por-recuperar', 'agotados']),
   notes: Object.freeze({
     missing:

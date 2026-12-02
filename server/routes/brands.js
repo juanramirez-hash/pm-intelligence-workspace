@@ -4,10 +4,10 @@
 // GET /api/brands/:brand                header: team, status, 4 indicators, open actions
 // GET /api/brands/:brand/sales          month vs month, year vs year, series, documents
 // GET /api/brands/:brand/sales/export   lines of the period for "Exportar detalle"
-// GET /api/brands/:brand/customers      filter = activos | por-recuperar | suben | bajan
+// GET /api/brands/:brand/customers      filter = activos | por-recuperar | suben | bajan | impulsan (MB-004)
 // GET /api/brands/:brand/products       filter = vendidos | por-recuperar | agotados
 // GET /api/brands/:brand/forecast       the month close of the brand (MB-002)
-// GET /api/brands/:brand/intelligence   state, summary, risks and plan of the brand (MB-003)
+// GET /api/brands/:brand/intelligence   state, summary, risks, plan (MB-003) and drivers (MB-004)
 //
 // The brand is identified by brand_key but the URL accepts the sales name,
 // the normalized name or the key (UNV (UNIVIEW), unv (uniview), UNVUNIVIEW).
@@ -70,7 +70,12 @@ import {
 
 import {
   computeBrandIntelligence,
+  loadDriverCustomerPage,
 } from '../services/brandIntelligenceService.js'
+
+import {
+  BRAND_INTELLIGENCE_RULES,
+} from '../services/brandIntelligenceRules.js'
 
 import {
   computeForecast,
@@ -758,6 +763,39 @@ export function createBrandsRouter(pool) {
 
       if (!window.comparison) {
         return res.json({ ...base, counts: null, hasMore: false, rows: [], reason: 'no-comparison-window' })
+      }
+
+      // MB-004: the customers that drive the sales, with the same wait for business day 10 as Inteligencia.
+      if (filter === 'impulsan') {
+        const evaluation = declineEvaluation(window)
+        const counts = (await loadCustomerRows(pool, brandKey, window.comparison, 'activos', { limit: 1, offset: 0 })).counts
+
+        if (!evaluation.evaluable) {
+          return res.json({
+            ...base,
+            comparison: window.comparison,
+            declineEvaluation: evaluation,
+            counts: { ...counts, 'por-recuperar': lostCount, impulsan: null },
+            hasMore: false,
+            rows: [],
+            reason: 'before-business-day-10',
+          })
+        }
+
+        const drivers = await loadDriverCustomerPage(pool, brandKey, window.comparison, context.period, { limit, offset })
+
+        return res.json({
+          ...base,
+          comparison: window.comparison,
+          declineEvaluation: evaluation,
+          rulesVersion: BRAND_INTELLIGENCE_RULES.drivers.version,
+          counts: { ...counts, 'por-recuperar': lostCount, impulsan: drivers.total },
+          hasMore: drivers.hasMore,
+          rows: drivers.rows.map((row) => ({
+            ...row,
+            variationPercentage: variationOf(row.revenue, row.previousRevenue),
+          })),
+        })
       }
 
       const result = await loadCustomerRows(pool, brandKey, window.comparison, filter, { limit, offset })

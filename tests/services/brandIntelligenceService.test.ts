@@ -530,3 +530,45 @@ describe('EX-001-HOTFIX2 Caída de venta waits for business day 10 of an open mo
     expect(result.declineEvaluation).toMatchObject({ evaluable: true })
   })
 })
+
+// MB-004: "Clientes que impulsan la venta" is a block of its own in the answer,
+// with the same window and the same wait for business day 10 as "Caída de venta".
+describe('MB-004 drivers inside computeBrandIntelligence', () => {
+  const sqlsOf = (pool: { query: unknown }) =>
+    (pool.query as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((call) => String(call[0]))
+
+  it('a closed month answers the block, read with the comparison window of the month', async () => {
+    const pool = fakePool()
+    const result = await run('2026-11', '2026-11-30', { pool })
+
+    expect(result.drivers).toMatchObject({ version: 'impulsores-v1', evaluable: true })
+    expect(result.drivers.customers).toMatchObject({ count: 0, rows: [] })
+    expect(result.drivers.products).toMatchObject({ count: 0, rows: [] })
+
+    const driverSql = sqlsOf(pool).find((sql) => sql.includes('per_customer_projects'))
+    const call = (pool.query as unknown as { mock: { calls: unknown[][] } }).mock.calls
+      .find((item) => String(item[0]).includes('per_customer_projects'))
+
+    expect(driverSql).toBeDefined()
+    expect(call?.[1]).toEqual(['BELDEN', '2026-11-01', '2026-11-30', '2026-10-01', '2026-10-31', '2026-05-01'])
+  })
+
+  it('an open month before business day 10 does not read it and says it cannot be judged yet', async () => {
+    const pool = fakePool()
+    const result = await run('2026-11', '2026-11-12', { pool })
+
+    expect(result.drivers).toEqual({ version: 'impulsores-v1', evaluable: false, customers: null, products: null })
+    expect(sqlsOf(pool).some((sql) => sql.includes('per_customer_projects') || sql.includes('rising_items'))).toBe(false)
+  })
+
+  it('a month after the data has no block (null)', async () => {
+    expect((await run('2026-12', '2026-11-30')).drivers).toBeNull()
+  })
+
+  it('the block does not change the signals nor the plan', async () => {
+    const result = await run('2026-11', '2026-11-30')
+
+    expect(result.signals.map((item: { code: string }) => item.code)).not.toContain('impulsan')
+    expect(result.plan.every((item: { code: string }) => !item.code.includes('impuls'))).toBe(true)
+  })
+})
