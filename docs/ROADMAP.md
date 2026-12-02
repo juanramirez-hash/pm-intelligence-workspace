@@ -654,6 +654,26 @@ Qué queda sin uso tras EX-001 (para EX-001B y C-001, solo listado):
 | `projects` y `project-billings` | Ninguno en el modelo; Centro de datos solo muestra sus resúmenes de carga |
 | `exchange-rates` | Ninguno en el modelo; el editor de tipo de cambio del Centro de datos lee y escribe sus filas |
 
+## Clientes que impulsan la venta — MB-004
+
+| Entrega | Alcance | Estado |
+|---|---|---|
+| MB-004 · Paso 1 | Servidor: reglas `impulsores-v1`, campo `drivers` de `GET /api/brands/:brand/intelligence`, filtro `impulsan` de `GET /api/brands/:brand/customers` y bloques de EXPLAIN (`9a9fb58`) | Validada en producción |
+| MB-004 · Paso 2 | Pantalla: bloque "Clientes que impulsan la venta" en Inteligencia, filtro "Impulsan" en Clientes y descarga a Excel (`cbac91b`) | Validada en producción |
+| MB-004-HOTFIX1 | Las columnas largas de las tablas parten el texto y ya no se encima (`541c809`) | Validada en producción |
+
+Documento: `docs/MB-004_CLIENTES_QUE_IMPULSAN_LA_VENTA.md`.
+
+- Objetivo: saber qué clientes y qué productos explican el alza del mes y si a cada cliente hay que darle seguimiento o fue una venta única. Es la contraparte de "Caída de venta".
+- Reglas (`impulsores-v1`, `brandIntelligenceRules.js`): ventana de la comparación de la pestaña Ventas; en mes abierto se espera al día hábil 10 (misma constante y función que "Caída de venta"). Se excluyen las cuentas de `brand_manufacturer_customers` (fabricantes y cuentas genéricas; el administrador puede cargar ahí otras, por ejemplo TVCenlinea) y los clientes sin id. Perfil: Nuevo (primera compra de la marca en el historial cargado), Recuperado (tenía historial y 2+ meses sin compra), Recurrente (compró en 3 de los 6 meses previos), Ocasional (el resto). Tipo de venta: Proyecto (factura en "Facturas por proyecto": `invoice`, no cancelada, con fecha de facturación en el periodo y cruce por número de documento normalizado), Una sola factura o Varias facturas. Acción: Nuevo o Recuperado → Dar seguimiento (aunque sea proyecto); Recurrente → Cuidar; Ocasional con proyecto o con una sola factura → Venta puntual; Ocasional con varias facturas → Dar seguimiento. Producto: Pico de un cliente (uno explica el 70 % o más del crecimiento), Tendencia (lo suben 3 o más clientes) o Pocos clientes.
+- Listas: en Inteligencia, top 10 clientes y top 5 productos desde $1,000 de crecimiento, con 3 productos por cliente y 3 clientes por producto (sin mínimo); en Clientes → Impulsan, todos los clientes que subieron, paginados. Los totales de clientes y el reparto por acción incluyen a todos; el total de productos cuenta los que crecieron $1,000 o más.
+- Decisiones del gerente: la regla de 3 de 6 meses; Nuevo con proyecto = Dar seguimiento; Ocasional con varias facturas = Dar seguimiento; mostrarlo en Inteligencia (resumen) y en Clientes → Impulsan (lista completa) con descarga a Excel (hojas Clientes y Productos); vista por producto.
+- Limitación conocida: "Nuevo" significa nuevo en el historial cargado (desde enero de 2024); un cliente con compras anteriores sale como Nuevo, no como Recuperado.
+- Endpoints: `GET /api/brands/:brand/intelligence` (campo `drivers`; `null` en un mes posterior al corte) y `GET /api/brands/:brand/customers?filter=impulsan` (paginado; `rulesVersion`, `declineEvaluation`; antes del día hábil 10 responde `reason: 'before-business-day-10'` con `counts.impulsan: null`).
+- Tiempos medidos por el gerente en producción el 2 dic 2026 (EXPLAIN, ZKTECO, noviembre 2026): clientes del mes 41 ms, productos que crecen 3 ms, productos de los clientes listados 140 ms.
+- Validación funcional en producción (2 dic 2026, ZKTECO, noviembre 2026): 154 clientes suben (+$2.98 M); Dar seguimiento 122, Cuidar 21, Venta puntual 11; SenseFace 2A = Tendencia (33 clientes, +$1.01 M); también SpeedFace V5L y MB460ID PLUS.
+- Sin migraciones ni dependencias nuevas.
+
 ## Pendientes de seguridad
 
 - S8 — Separar usuarios de PostgreSQL: la app usa pm_intelligence, dueño de casi todos los objetos (excepto app_users, app_roles y app_user_brand_assignments, que son de postgres). Crear un usuario de aplicación con solo SELECT/INSERT/UPDATE/DELETE/EXECUTE y dejar la propiedad y las migraciones a otro usuario.

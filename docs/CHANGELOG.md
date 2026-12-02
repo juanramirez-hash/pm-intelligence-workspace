@@ -1,3 +1,14 @@
+# 0.57.0-MB-004-HOTFIX1 wrapped columns in the drivers tables
+
+- The long columns of the tables of "Clientes que impulsan la venta" (customer, profile, kind of sale, products) wrap their text instead of overlapping the next column, in Inteligencia and in Clientes > Impulsan.
+
+# 0.57.0-MB-004 customers that drive the sales
+
+- Inteligencia > "Clientes que impulsan la venta" (`drivers` of `GET /api/brands/:brand/intelligence`, rules `impulsores-v1`): the customers that buy more than in the comparable period of the Ventas tab, with the split by action (Dar seguimiento, Cuidar, Venta puntual), the top 10 customers and the top 5 products from $1,000, and the reading of each product (Pico de un cliente, Tendencia, Pocos clientes). In an open month it waits for business day 10, like "Caída de venta".
+- Profile (Nuevo, Recuperado, Recurrente, Ocasional), kind of sale (Proyecto, Una sola factura, Varias facturas) and action of each customer; manufacturers, generic accounts and customers without an id are left out. "Nuevo" means new in the loaded history.
+- Clientes > Impulsan (`GET /api/brands/:brand/customers?filter=impulsan`, paged; `reason: 'before-business-day-10'` while the month cannot be judged) and "Descargar Excel" (sheets Clientes and Productos).
+- Three new blocks in `explainBrandIntelligenceQueries.js`. No migrations and no new dependencies. Document: `docs/MB-004_CLIENTES_QUE_IMPULSAN_LA_VENTA.md`.
+
 # 0.57.0-EX-001-HOTFIX2 shared first view; decline waits for business day 10
 
 - Mi día, Marcas and Pronóstico open on "Todas" for scope `all` and on "Mis marcas" for the rest, with ONE shared choice in sessionStorage (`src/shared/portfolioView/`, hook `usePortfolioView`; moved from `my-day/format/myDayView.ts`). A stored "all" never widens the scope. No screen reads the view from the URL.
