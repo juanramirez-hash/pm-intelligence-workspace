@@ -47,6 +47,10 @@ import {
 } from '../components/BrandPortfolioPanel'
 
 import {
+  AttentionReasonChip,
+} from '../../my-day/components/AttentionReasonChip'
+
+import {
   DIRECTORY_SORT_OPTIONS,
   brandReasonMessage,
   brandSegment,
@@ -93,15 +97,55 @@ type SalesFilter = '' | 'with' | 'without'
 // EX-001: ONE attention filter ("Requieren atención": lost, inactive or a drop of 15 % or worse).
 type AttentionFilter = '' | 'true'
 
+// EX-001-HOTFIX3: defined widths (the text columns wrap, the numbers never split), as in
+// MB-004-HOTFIX1. The sum is 1,035 px without the close column and 1,155 px with it: it fits the
+// content width at 1366 px (about 1,046 px next to the sidebar) when the month is closed, and the
+// table scrolls inside its own container (no overlap) when the close column is shown; at 1920 px
+// (content up to 1,520 px) both fit.
+const COLUMN_WIDTHS = {
+  brand: 'w-[160px]',
+  status: 'w-[150px]',
+  reason: 'w-[110px]',
+  revenue: 'w-[100px]',
+  attainment: 'w-[90px]',
+  close: 'w-[120px]',
+  variation: 'w-[80px]',
+  grossProfit: 'w-[100px]',
+  customers: 'w-[70px]',
+  products: 'w-[80px]',
+  lastSale: 'w-[95px]',
+} as const
+
+const TD_WRAP = TD.replace('whitespace-nowrap', 'whitespace-normal')
+
 export function BrandsDirectoryTable({
   rows,
   costHidden = false,
+  periodStatus,
 }: {
   rows: readonly BrandDirectoryRow[]
   costHidden?: boolean
+  // EX-001-HOTFIX3: in a CLOSED month the close is the real sales (it repeats Venta and Avance),
+  // so the column is hidden; in an open month it stays.
+  periodStatus?: BrandDirectoryResponse['periodStatus']
 }) {
+  const showClose = periodStatus !== 'closed'
+
   return (
-    <MyDayTable minWidth="min-w-[1400px]">
+    <MyDayTable minWidth={showClose ? 'min-w-[1155px]' : 'min-w-[1035px]'}>
+      <colgroup>
+        <col className={COLUMN_WIDTHS.brand} />
+        <col className={COLUMN_WIDTHS.status} />
+        <col className={COLUMN_WIDTHS.reason} />
+        <col className={COLUMN_WIDTHS.revenue} />
+        <col className={COLUMN_WIDTHS.attainment} />
+        {showClose ? <col className={COLUMN_WIDTHS.close} /> : null}
+        <col className={COLUMN_WIDTHS.variation} />
+        <col className={COLUMN_WIDTHS.grossProfit} />
+        <col className={COLUMN_WIDTHS.customers} />
+        <col className={COLUMN_WIDTHS.products} />
+        <col className={COLUMN_WIDTHS.lastSale} />
+      </colgroup>
       <thead>
         <tr>
           <th className={TH}>Marca</th>
@@ -109,7 +153,9 @@ export function BrandsDirectoryTable({
           <th className={TH}>Motivo de atención</th>
           <th className={`${TH} text-right`}>Venta</th>
           <th className={`${TH} text-right`}>Avance vs cuota</th>
-          <th className={`${TH} text-right`}>{CLOSE_LABEL}</th>
+          {showClose ? (
+            <th data-directory-close-column="true" className={`${TH} text-right`}>{CLOSE_LABEL}</th>
+          ) : null}
           <th className={`${TH} text-right`}>Variación</th>
           <th className={`${TH} text-right`}>Utilidad bruta</th>
           <th className={`${TH} text-right`}>Clientes</th>
@@ -124,7 +170,7 @@ export function BrandsDirectoryTable({
 
           return (
             <tr key={row.brandKey} data-brand-row={row.brandKey}>
-              <td className={`${TD} font-medium text-slate-900`}>
+              <td className={`${TD_WRAP} break-words font-medium text-slate-900`}>
                 <Link
                   to={`/brands/${encodeURIComponent(brandSegment(row.brandKey, row.brandLabel))}/ventas`}
                   className="text-blue-700 hover:underline"
@@ -133,7 +179,7 @@ export function BrandsDirectoryTable({
                 </Link>
               </td>
 
-              <td className={TD}>
+              <td className={TD_WRAP}>
                 <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${LIFECYCLE_CLASSES[row.lifecycleStatus]}`}>
                   {LIFECYCLE_LABELS[row.lifecycleStatus]}
                 </span>
@@ -142,36 +188,34 @@ export function BrandsDirectoryTable({
                 </span>
               </td>
 
-              <td className={`${TD} max-w-[260px] text-xs`}>
-                {row.requiresAttention && row.attentionReason ? (
-                  <span data-attention-reason="true" className="text-amber-700">
-                    {row.attentionReason}
-                  </span>
-                ) : EMPTY_VALUE}
+              <td className={TD}>
+                {row.requiresAttention ? <AttentionReasonChip brand={row} /> : EMPTY_VALUE}
               </td>
 
               <td className={TD_NUMBER}>{noSales ? EMPTY_VALUE : formatMoney(row.revenue)}</td>
               <td className={TD_NUMBER}>{noSales ? EMPTY_VALUE : formatPercent(row.attainment)}</td>
 
-              <td className={TD_NUMBER}>
-                {noSales || row.projectedAttainment === null ? EMPTY_VALUE : (
-                  <span
-                    data-pace-tone={tone}
-                    className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${PACE_TONE_CLASSES[tone]}`}
-                  >
-                    {formatPercent(row.projectedAttainment)}
-                  </span>
-                )}
-                {noSales ? null : (
-                  <div
-                    data-forecast-close-cell="true"
-                    title={compositionText(row.forecast)}
-                    className="mt-0.5 text-xs text-slate-500"
-                  >
-                    {formatMoney(row.projectedRevenue)}
-                  </div>
-                )}
-              </td>
+              {showClose ? (
+                <td className={TD_NUMBER}>
+                  {noSales || row.projectedAttainment === null ? EMPTY_VALUE : (
+                    <span
+                      data-pace-tone={tone}
+                      className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${PACE_TONE_CLASSES[tone]}`}
+                    >
+                      {formatPercent(row.projectedAttainment)}
+                    </span>
+                  )}
+                  {noSales ? null : (
+                    <div
+                      data-forecast-close-cell="true"
+                      title={compositionText(row.forecast)}
+                      className="mt-0.5 text-xs text-slate-500"
+                    >
+                      {formatMoney(row.projectedRevenue)}
+                    </div>
+                  )}
+                </td>
+              ) : null}
 
               <td className={`${TD_NUMBER} ${TREND_CLASSES[row.trendStatus]}`}>
                 {noSales ? EMPTY_VALUE : formatSignedPercent(row.revenueVariationPercentage)}
@@ -368,7 +412,7 @@ export function BrandsDirectoryPage() {
             <Pager offset={offset} limit={PAGE_SIZE} total={data.total} hasMore={data.hasMore} onChange={setOffset} />
           ) : null}
         >
-          {data ? <BrandsDirectoryTable rows={data.rows} costHidden={!user.costAccess} /> : null}
+          {data ? <BrandsDirectoryTable rows={data.rows} costHidden={!user.costAccess} periodStatus={data.periodStatus} /> : null}
         </MyDayBlock>
       </div>
     </main>

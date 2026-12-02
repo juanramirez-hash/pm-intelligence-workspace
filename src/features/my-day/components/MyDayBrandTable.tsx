@@ -4,12 +4,15 @@ import {
   Link,
 } from 'react-router-dom'
 
+import {
+  AttentionReasonChip,
+} from './AttentionReasonChip'
+
 import type {
   MyDayBrand,
 } from '../api/myDayTypes'
 
 import {
-  EMPTY_VALUE,
   formatInteger,
   formatMoney,
   formatPercent,
@@ -148,8 +151,8 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
               <td className={TD_NUMBER}>{formatInteger(brand.products)}</td>
               <td className={TD_NUMBER}>{formatPercent(brand.participation)}</td>
 
-              <td className={`${TD} max-w-[280px] whitespace-normal text-xs`}>
-                {brand.attentionReason ?? EMPTY_VALUE}
+              <td className={TD}>
+                <AttentionReasonChip brand={brand} />
               </td>
             </tr>
           )

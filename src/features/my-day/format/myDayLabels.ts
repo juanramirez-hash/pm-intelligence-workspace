@@ -131,6 +131,62 @@ export const INCOMPLETE_INVENTORY_WARNING =
 
 export const NOT_AVAILABLE_FOR_ACCESS = 'Mi día no está disponible para tu tipo de acceso'
 
+// EX-001-HOTFIX3: the attention reason as a short chip. The server sends the full sentence
+// (attentionReason); the chip is derived from the same rule (lost and inactive first, then the
+// drop) and the sentence stays as the tooltip and for screen readers. ONE function for the
+// brand directory and Mi día.
+export type AttentionReasonKind = 'lost' | 'inactive' | 'declining' | 'other'
+
+export interface AttentionReasonChip {
+  kind: AttentionReasonKind
+  label: string
+  className: string
+  /** The full sentence of the server: tooltip and screen readers. */
+  phrase: string
+}
+
+export const ATTENTION_CHIP_CLASSES: Record<AttentionReasonKind, string> = {
+  lost: LIFECYCLE_CLASSES.lost,
+  inactive: LIFECYCLE_CLASSES.inactive,
+  declining: 'border-amber-200 bg-amber-50 text-amber-800',
+  other: 'border-amber-200 bg-amber-50 text-amber-800',
+}
+
+/** "Caída −42 %": the variation as a whole percentage, with the real minus sign. */
+export function declineChipLabel(revenueVariationPercentage: number | null | undefined): string {
+  if (typeof revenueVariationPercentage !== 'number' || !Number.isFinite(revenueVariationPercentage)) {
+    return 'Caída'
+  }
+
+  return `Caída −${Math.round(Math.abs(revenueVariationPercentage) * 100)} %`
+}
+
+export function attentionReasonChip(brand: {
+  lifecycleStatus: MyDayLifecycleStatus
+  trendStatus: MyDayTrendStatus
+  revenueVariationPercentage: number | null
+  attentionReason: string | null
+}): AttentionReasonChip | null {
+  const phrase = brand.attentionReason
+
+  if (!phrase) {
+    return null
+  }
+
+  const kind: AttentionReasonKind = brand.lifecycleStatus === 'lost'
+    ? 'lost'
+    : brand.lifecycleStatus === 'inactive'
+      ? 'inactive'
+      : brand.trendStatus === 'declining' ? 'declining' : 'other'
+  const label = kind === 'lost'
+    ? 'Perdida'
+    : kind === 'inactive'
+      ? 'Inactiva'
+      : kind === 'declining' ? declineChipLabel(brand.revenueVariationPercentage) : 'Atención'
+
+  return { kind, label, className: ATTENTION_CHIP_CLASSES[kind], phrase }
+}
+
 // SEC-003D: the server sends GP and margin as null when the user has no cost access to a brand
 // of the view; the table shows "—" (never $0) and this note says why.
 export const COST_HIDDEN_NOTE =

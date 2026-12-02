@@ -1,3 +1,8 @@
+# 0.57.0-EX-001-HOTFIX3 brand directory columns no longer overlap
+
+- The "Motivo de atención" of the Marcas directory is a short colored chip like Estado ("Caída −42 %", "Inactiva", "Perdida"; "—" without a reason) instead of the full sentence, which overflowed onto Venta. The sentence is the tooltip (`title`) and a screen-reader text. Mi día brand table uses the same chip from the same function (`attentionReasonChip`).
+- Defined column widths (`colgroup`), wrapping text columns and unsplit numbers. "Cierre del mes" is hidden in a closed month (it repeats Venta and Avance) and stays in an open month. Frontend only; no JSON, server or migration changes.
+
 # 0.57.0-SEC-003D hide gross profit and margin without cost access
 
 - Without cost access (same rule as SEC-003A) gross profit and margin go out as `null` plus `costHidden: true`, never 0: `GET /api/data/sales` (per row and brand), `/api/data/targets`, `GET /api/my-day` and `/api/my-day/lost-customers`, the brand directory and header (also the nested `target`), `/api/metrics/brands*`, the project billing reconciliation, `/api/data/sales/analytics/*` and the actions with a profit or margin metric. With cost access the responses are the same as before.
