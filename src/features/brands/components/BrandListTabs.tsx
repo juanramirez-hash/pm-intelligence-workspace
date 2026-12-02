@@ -7,6 +7,7 @@ import {
 } from 'react'
 
 import {
+  Link,
   useSearchParams,
 } from 'react-router-dom'
 
@@ -59,6 +60,23 @@ import {
   useBrandContext,
 } from './brandContext'
 
+import {
+  ActionBadge,
+  DriverDownloadButton,
+} from '../../brand-insights/components/DriversBlock'
+
+import {
+  DRIVERS_NOTE,
+  customerLink,
+  driverProductsText,
+  lastPreviousText,
+  projectsText,
+} from '../../brand-insights/format/driversFormat'
+
+import {
+  downloadDriverCustomers,
+} from '../export/exportDriverCustomers'
+
 const PAGE_SIZE = 50
 
 interface FilterOption<T extends string> {
@@ -71,6 +89,8 @@ const CUSTOMER_FILTERS: ReadonlyArray<FilterOption<BrandCustomerFilter>> = [
   { id: 'por-recuperar', label: 'Por recuperar' },
   { id: 'suben', label: 'Suben' },
   { id: 'bajan', label: 'Bajan' },
+  // MB-004: the customers that drive the sales, with profile and action.
+  { id: 'impulsan', label: 'Impulsan' },
 ]
 
 const PRODUCT_FILTERS: ReadonlyArray<FilterOption<BrandProductFilter>> = [
@@ -89,7 +109,7 @@ function FilterTabs<T extends string>({
   label: string
   options: ReadonlyArray<FilterOption<T>>
   value: T
-  counts?: Partial<Record<T, number>> | null
+  counts?: Partial<Record<T, number | null>> | null
   onChange: (value: T) => void
 }) {
   return (
@@ -129,6 +149,10 @@ export function CustomersTable({
   filter: BrandCustomerFilter
   hidden: boolean
 }) {
+  if (filter === 'impulsan') {
+    return <DriverCustomerRowsTable rows={rows} />
+  }
+
   if (filter === 'por-recuperar') {
     return (
       <MyDayTable minWidth="min-w-[760px]">
@@ -188,6 +212,57 @@ export function CustomersTable({
   )
 }
 
+/** MB-004 "Impulsan": every customer that grew, its profile, its kind of sale, its products and its action. */
+export function DriverCustomerRowsTable({ rows, brandKey }: { rows: BrandCustomerRow[], brandKey?: string }) {
+  return (
+    <MyDayTable minWidth="min-w-[1180px]">
+      <thead>
+        <tr>
+          <th className={TH}>Cliente</th>
+          <th className={`${TH} text-right`}>Crecimiento</th>
+          <th className={`${TH} text-right`}>Venta</th>
+          <th className={`${TH} text-right`}>Periodo anterior</th>
+          <th className={TH}>Perfil</th>
+          <th className={TH}>Última compra previa</th>
+          <th className={TH}>Tipo de venta</th>
+          <th className={TH}>Productos que subieron</th>
+          <th className={TH}>Acción</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, index) => (
+          <tr key={row.customerId ?? `sin-id-${index}`} data-driver-customer={row.customerId ?? ''}>
+            <td className={`${TD} font-medium text-slate-900`}>
+              {row.customerId && brandKey ? (
+                <Link to={customerLink(row.customerId, brandKey)} className="text-blue-700 hover:underline">
+                  {row.customerName ?? row.customerId}
+                </Link>
+              ) : row.customerName ?? row.customerId ?? EMPTY_VALUE}
+            </td>
+            <td className={`${TD_NUMBER} font-semibold text-slate-900`}>{formatMoney(row.growth)}</td>
+            <td className={TD_NUMBER}>{formatMoney(row.revenue)}</td>
+            <td className={TD_NUMBER}>{formatMoney(row.previousRevenue)}</td>
+            <td className={`${TD} whitespace-normal`}>
+              <span className="font-medium text-slate-800">{row.profileLabel ?? EMPTY_VALUE}</span>
+              {row.reason ? <span className="block text-xs text-slate-500">{row.reason}</span> : null}
+            </td>
+            <td className={TD}>{lastPreviousText(row.lastPreviousSale)}</td>
+            <td className={`${TD} whitespace-normal`}>
+              {row.saleTypeLabel ?? EMPTY_VALUE}
+              <span className="block text-xs text-slate-500">
+                {formatInteger(row.documents)} {row.documents === 1 ? 'factura' : 'facturas'}
+                {row.projects && row.projects.length > 0 ? ` · ${projectsText(row.projects)}` : ''}
+              </span>
+            </td>
+            <td className={`${TD} max-w-[320px] whitespace-normal text-xs`}>{driverProductsText(row.products)}</td>
+            <td className={TD}>{row.action ? <ActionBadge action={row.action} label={row.actionLabel} /> : EMPTY_VALUE}</td>
+          </tr>
+        ))}
+      </tbody>
+    </MyDayTable>
+  )
+}
+
 export function BrandCustomersTab() {
   const { routeBrand, period, header } = useBrandContext()
   // MB-003: Inteligencia links here with ?filter=por-recuperar.
@@ -217,28 +292,45 @@ export function BrandCustomersTab() {
       <MyDayBlock
         title="Clientes de la marca"
         subtitle={data?.comparison ? `Periodo ${describeDates(data.comparison.currentFrom, data.comparison.currentTo)} contra ${describeDates(data.comparison.previousFrom, data.comparison.previousTo)}` : undefined}
-        note={data?.lossWindow
-          ? `Por recuperar: compraron entre ${formatDate(data.lossWindow.baseFrom)} y ${formatDate(data.lossWindow.baseTo)} y no compraron entre ${formatDate(data.lossWindow.inactiveFrom)} y ${formatDate(data.lossWindow.inactiveTo)}.`
-          : undefined}
+        note={filter === 'impulsan'
+          ? DRIVERS_NOTE
+          : data?.lossWindow
+            ? `Por recuperar: compraron entre ${formatDate(data.lossWindow.baseFrom)} y ${formatDate(data.lossWindow.baseTo)} y no compraron entre ${formatDate(data.lossWindow.inactiveFrom)} y ${formatDate(data.lossWindow.inactiveTo)}.`
+            : undefined}
         warnings={[noReason(data?.reason)]}
         status={status}
         errorMessage={block.error?.message}
         onRetry={block.reload}
         emptyMessage="No hay clientes para este filtro en el periodo."
         toolbar={(
-          <FilterTabs
-            label="Filtro de clientes"
-            options={CUSTOMER_FILTERS}
-            value={filter}
-            counts={data?.counts}
-            onChange={(next) => { setFilter(next); setOffset(0) }}
-          />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <FilterTabs
+              label="Filtro de clientes"
+              options={CUSTOMER_FILTERS}
+              value={filter}
+              counts={data?.counts}
+              onChange={(next) => { setFilter(next); setOffset(0) }}
+            />
+            {filter === 'impulsan' && data && data.rows.length > 0 ? (
+              <DriverDownloadButton
+                run={() => downloadDriverCustomers({
+                  brandKey: data.brandKey,
+                  period,
+                  loadPage: (pageOffset, limit) => loadBrandCustomers(routeBrand, { period, filter: 'impulsan', limit, offset: pageOffset }),
+                })}
+              />
+            ) : null}
+          </div>
         )}
         footer={data && (data.hasMore || offset > 0) ? (
           <Pager offset={offset} limit={PAGE_SIZE} total={data.counts?.[filter] ?? null} hasMore={data.hasMore} onChange={setOffset} />
         ) : null}
       >
-        {data ? <CustomersTable rows={data.rows} filter={filter} hidden={hidden} /> : null}
+        {data
+          ? filter === 'impulsan'
+            ? <DriverCustomerRowsTable rows={data.rows} brandKey={data.brandKey} />
+            : <CustomersTable rows={data.rows} filter={filter} hidden={hidden} />
+          : null}
       </MyDayBlock>
     </div>
   )

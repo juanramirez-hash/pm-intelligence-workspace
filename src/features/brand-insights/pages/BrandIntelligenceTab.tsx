@@ -2,7 +2,8 @@
 // reads only /api/brands/:brand/intelligence (plus the header of the frame): the
 // route is outside DataHydrationGate, so no /api/data/* dataset is downloaded.
 // The four blocks: a) the state of the brand, b) the summary, c) risks and
-// opportunities and d) the plan of action. The period is the one of the brand
+// opportunities and d) the plan of action; since MB-004, between c and d, the
+// customers that drive the sales. The period is the one of the brand
 // page.
 
 import {
@@ -38,6 +39,14 @@ import {
 } from '../../../shared/calendar/calendarText'
 
 import {
+  loadBrandCustomers,
+} from '../../brands/api/brandsApi'
+
+import {
+  downloadDriverCustomers,
+} from '../../brands/export/exportDriverCustomers'
+
+import {
   loadBrandIntelligence,
 } from '../api/insightsApi'
 
@@ -57,6 +66,10 @@ import {
 } from '../components/ActionPlanBlock'
 
 import {
+  DriversBlock,
+} from '../components/DriversBlock'
+
+import {
   HealthStateBlock,
 } from '../components/HealthStateBlock'
 
@@ -73,10 +86,12 @@ interface IntelligenceContentProps {
   linkTo: (link: InsightSignal['link']) => string
   // Injectable for the tests.
   create?: (body: CreateActionBody) => Promise<CreateActionResult>
+  // MB-004: "Descargar Excel" of the customers that drive the sales.
+  downloadDrivers?: () => Promise<{ fileName: string, rows: number }>
 }
 
 /** The four blocks of a loaded response. Presentational: testable without a server. */
-export function IntelligenceContent({ data, linkTo, create }: IntelligenceContentProps) {
+export function IntelligenceContent({ data, linkTo, create, downloadDrivers }: IntelligenceContentProps) {
   if (data.reason || !data.month) {
     return (
       <MyDayBlock
@@ -107,6 +122,8 @@ export function IntelligenceContent({ data, linkTo, create }: IntelligenceConten
       <SummaryBlock summary={data.summary} />
 
       <SignalsTable signals={data.signals ?? []} linkTo={linkTo} declineEvaluation={data.declineEvaluation} />
+
+      <DriversBlock drivers={data.drivers} brandKey={data.brandKey} linkTo={linkTo} download={downloadDrivers} />
 
       <ActionPlanBlock
         plan={data.plan ?? []}
@@ -142,6 +159,12 @@ export function BrandIntelligenceTab() {
     <IntelligenceContent
       data={block.data}
       linkTo={(link) => brandTabPath(routeBrand, header.brandLabel, link.tab, period, link.filter)}
+      downloadDrivers={() => downloadDriverCustomers({
+        brandKey: block.data?.brandKey ?? routeBrand,
+        period,
+        products: block.data?.drivers?.products?.rows ?? [],
+        loadPage: (offset, limit) => loadBrandCustomers(routeBrand, { period, filter: 'impulsan', limit, offset }),
+      })}
     />
   )
 }

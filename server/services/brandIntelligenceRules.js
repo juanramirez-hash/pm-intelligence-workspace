@@ -113,7 +113,7 @@ export const BRAND_INTELLIGENCE_RULES = Object.freeze({
 
   notes: Object.freeze({
     drivers:
-      'Clientes que impulsan la venta = clientes que compran más que en el periodo comparable de la pestaña Ventas (sin clientes-fabricante ni cuentas genéricas). Perfil con la marca: Nuevo (primera compra en su historial), Recuperado (tenía historial y 2+ meses sin compra), Recurrente (compró en 3 de los 6 meses previos), Ocasional (el resto). Acción: Nuevo o Recuperado → Dar seguimiento; Recurrente → Cuidar; Ocasional con factura de proyecto o con una sola factura → Venta puntual; Ocasional con varias facturas → Dar seguimiento. Producto: pico de un cliente si uno explica el 70 % o más de su crecimiento; tendencia si 3 o más clientes lo suben.',
+      'Clientes que impulsan la venta = clientes que compran más que en el periodo comparable de la pestaña Ventas (sin clientes-fabricante ni cuentas genéricas). Perfil con la marca: Nuevo (primera compra en el historial de ventas cargado en la app), Recuperado (tenía historial y 2+ meses sin compra), Recurrente (compró en 3 de los 6 meses previos), Ocasional (el resto). Acción: Nuevo o Recuperado → Dar seguimiento; Recurrente → Cuidar; Ocasional con factura de proyecto o con una sola factura → Venta puntual; Ocasional con varias facturas → Dar seguimiento. Producto: pico de un cliente si uno explica el 70 % o más de su crecimiento; tendencia si 3 o más clientes lo suben.',
     health:
       'Salud = cuatro semáforos de fondo sobre meses cerrados: venta y margen contra los mismos 3 meses del año anterior; clientes y productos activos contra los 3 meses previos. ≥ −5 % verde, −5 % a −15 % ámbar, < −15 % rojo. Riesgo = venta en rojo o dos componentes en rojo; Atención = un rojo que no sea venta o dos ámbar; si no, Estable. No usa el cumplimiento del mes.',
     month:
@@ -819,7 +819,7 @@ export function classifyDriverCustomer(customer, windows, rules = BRAND_INTELLIG
   }
 
   const reason = {
-    new: 'Primera compra de la marca.',
+    new: 'Primera compra de la marca en el historial cargado.',
     recovered: lastPreviousSale
       ? `Sin compra de la marca desde ${lastPreviousSale}.`
       : 'Sin compra previa registrada de la marca.',

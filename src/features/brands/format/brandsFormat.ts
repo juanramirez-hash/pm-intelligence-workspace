@@ -112,6 +112,8 @@ const REASONS: Record<string, string> = {
   'no-inventory-data': 'No hay inventario cargado: la existencia aparece como "—".',
   'catalog-status-missing': 'El inventario cargado no trae el estatus de catálogo: vuelve a cargarlo desde Data Center.',
   'no-comparison-window': 'No hay una ventana comparable para este periodo.',
+  // MB-004: the same wait as "Caída de venta".
+  'before-business-day-10': 'Los clientes que impulsan la venta se evalúan a partir del día hábil 10 del mes.',
 }
 
 /** Message of a server reason; null when there is none. */
@@ -151,7 +153,7 @@ export function brandTabPath(
   return query ? `${base}?${query}` : base
 }
 
-export const CUSTOMER_FILTER_IDS = ['activos', 'por-recuperar', 'suben', 'bajan'] as const
+export const CUSTOMER_FILTER_IDS = ['activos', 'por-recuperar', 'suben', 'bajan', 'impulsan'] as const
 export const PRODUCT_FILTER_IDS = ['vendidos', 'por-recuperar', 'agotados'] as const
 
 /** The filter of ?filter=, only when it is one of the tab's filters. */

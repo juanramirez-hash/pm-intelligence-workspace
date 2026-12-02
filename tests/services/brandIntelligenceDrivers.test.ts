@@ -360,3 +360,10 @@ describe('MB-004 reads', () => {
     expect(page.rows[0]).toMatchObject({ growth: 900, profile: 'new', action: 'follow_up', products: [{ itemCode: 'X', model: 'M' }] })
   })
 })
+
+describe('MB-004 "Nuevo" is new in the loaded sales history', () => {
+  it('the reason says so: a customer older than the loaded history reads as new', () => {
+    expect(classify({ firstSale: '2026-11-06', documents: 1 }).reason).toBe('Primera compra de la marca en el historial cargado.')
+    expect(BRAND_INTELLIGENCE_RULES.notes.drivers).toContain('historial de ventas cargado')
+  })
+})

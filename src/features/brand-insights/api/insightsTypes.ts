@@ -148,6 +148,87 @@ export interface PlanAction {
   existingAction: { id: string, status: string } | null
 }
 
+// -- MB-004: customers that drive the sales -----------------------------------------
+
+export type DriverProfile = 'new' | 'recovered' | 'recurrent' | 'occasional'
+export type DriverSaleType = 'project' | 'single' | 'multiple'
+export type DriverAction = 'follow_up' | 'care' | 'one_off'
+export type DriverReading = 'single_customer' | 'trend' | 'few_customers'
+
+/** A product that grew for one customer (its top 3). */
+export interface DriverCustomerProduct {
+  itemKey: string
+  itemCode: string | null
+  model: string | null
+  revenue: number
+  previousRevenue: number
+  growth: number
+}
+
+/** A customer that grew, with the facts of its profile and its action. */
+export interface DriverCustomer {
+  customerId: string
+  customerName: string | null
+  growth: number
+  revenue: number
+  previousRevenue: number
+  documents: number
+  projects: string[]
+  activeMonths: number
+  lastPreviousSale: string | null
+  firstSale: string | null
+  profile: DriverProfile
+  profileLabel: string
+  saleType: DriverSaleType
+  saleTypeLabel: string
+  action: DriverAction
+  actionLabel: string
+  reason: string
+  products: DriverCustomerProduct[]
+}
+
+export interface DriverProduct {
+  itemKey: string
+  itemCode: string | null
+  model: string | null
+  revenue: number
+  previousRevenue: number
+  growth: number
+  // null without sales in the comparable period (never 0 % or infinite).
+  growthPercentage: number | null
+  customersUp: number
+  profiles: Record<DriverProfile | 'unknown', number>
+  projectCustomers: number
+  topCustomerShare: number | null
+  reading: DriverReading | null
+  readingLabel: string | null
+  topCustomers: Array<{
+    customerId: string
+    customerName: string | null
+    growth: number
+    share: number | null
+    profile: DriverProfile | null
+    action: DriverAction | null
+  }>
+}
+
+/** The block "Clientes que impulsan la venta"; null parts while it cannot be judged. */
+export interface DriversBlockData {
+  version: string
+  evaluable: boolean
+  customers: {
+    count: number
+    amount: number
+    belowMinimum: number
+    byAction: Record<DriverAction, { count: number, amount: number }>
+    rows: DriverCustomer[]
+  } | null
+  products: {
+    count: number
+    rows: DriverProduct[]
+  } | null
+}
+
 export interface BrandIntelligenceResponse {
   ok: true
   brandKey: string
@@ -181,6 +262,8 @@ export interface BrandIntelligenceResponse {
   manufacturersExcluded?: number
   genericExcluded?: number
   outOfStockReason?: string | null
+  // MB-004: null for a month after the data cutoff.
+  drivers?: DriversBlockData | null
 }
 
 export type CreateActionResult =

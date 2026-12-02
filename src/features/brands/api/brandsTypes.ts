@@ -16,6 +16,13 @@ import type {
   DeclineEvaluation,
 } from '../../../shared/calendar/calendarText'
 
+import type {
+  DriverAction,
+  DriverCustomerProduct,
+  DriverProfile,
+  DriverSaleType,
+} from '../../brand-insights/api/insightsTypes'
+
 export type {
   MyDayLifecycleStatus,
   MyDayTrendStatus,
@@ -345,7 +352,8 @@ export interface BrandExportResponse extends BrandBase {
 
 // -- Customers --------------------------------------------------------------------
 
-export type BrandCustomerFilter = 'activos' | 'por-recuperar' | 'suben' | 'bajan'
+// MB-004: "impulsan" = the customers that drive the sales (profile and action).
+export type BrandCustomerFilter = 'activos' | 'por-recuperar' | 'suben' | 'bajan' | 'impulsan'
 
 export interface BrandCustomerRow {
   customerId: string | null
@@ -363,6 +371,20 @@ export interface BrandCustomerRow {
   baseGrossProfit?: number | null
   activeMonths?: number | null
   avgMonthlyRevenue?: number | null
+  // MB-004 "impulsan": the growth, the facts of the profile and the action.
+  growth?: number
+  projectDocuments?: number
+  projects?: string[]
+  lastPreviousSale?: string | null
+  firstSale?: string | null
+  profile?: DriverProfile
+  profileLabel?: string
+  saleType?: DriverSaleType
+  saleTypeLabel?: string
+  action?: DriverAction
+  actionLabel?: string
+  reason?: string
+  products?: DriverCustomerProduct[]
 }
 
 export interface BrandCustomersResponse extends BrandBase {
@@ -376,9 +398,13 @@ export interface BrandCustomersResponse extends BrandBase {
     inactiveFrom: string
     inactiveTo: string
   } | null
-  counts: Partial<Record<BrandCustomerFilter, number>> | null
+  // "impulsan" is null while an open month has not reached business day 10.
+  counts: Partial<Record<BrandCustomerFilter, number | null>> | null
   hasMore: boolean
   rows: BrandCustomerRow[]
+  // MB-004 "impulsan".
+  declineEvaluation?: DeclineEvaluation
+  rulesVersion?: string
 }
 
 // -- Products ---------------------------------------------------------------------
