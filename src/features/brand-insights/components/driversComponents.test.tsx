@@ -146,6 +146,14 @@ describe('MB-004 block "Clientes que impulsan la venta"', () => {
     expect(html).toContain('data-driver-action="care"')
   })
 
+  it('the long columns wrap (no whitespace-nowrap) and the products go one per line', () => {
+    const products = html.split('data-driver-products="true"')
+
+    expect(products.length).toBeGreaterThan(1)
+    expect(html).toMatch(/class="whitespace-normal [^"]*min-w-\[280px\]/)
+    expect(html).not.toMatch(/class="whitespace-nowrap [^"]*min-w-\[280px\]/)
+  })
+
   it('the rest of the list is the filter "Impulsan" of Clientes, and the Excel button is there', () => {
     expect(content).toContain('y 45 más.')
     expect(html).toContain('href="/brands/ZKTECO/clientes?filter=impulsan"')
@@ -274,6 +282,8 @@ describe('MB-004 Clientes → Impulsan', () => {
     expect(content).toContain('Varias facturas 2 facturas')
     expect(content).toContain('CC023ZKT40 · SENSEFACE 2A')
     expect(html).toContain('data-driver-action="follow_up"')
+    expect(html).toContain('data-driver-products="true"')
+    expect(html).not.toMatch(/class="whitespace-nowrap [^"]*min-w-\[280px\]/)
   })
 })
 

@@ -34,6 +34,7 @@ import {
 import type {
   DriverAction,
   DriverCustomer,
+  DriverCustomerProduct,
   DriverProduct,
   DriversBlockData,
   InsightSignal,
@@ -49,7 +50,6 @@ import {
   DRIVER_ACTION_ORDER,
   DRIVER_READING_CLASSES,
   customerLink,
-  driverProductsText,
   newOrRecoveredText,
   projectsText,
   topShareText,
@@ -59,6 +59,27 @@ import {
   productLabel,
   signedPercentText,
 } from '../format/insightsFormat'
+
+// The cells of MyDayTable never wrap (whitespace-nowrap); these columns must.
+const TD_WRAP = TD.replace('whitespace-nowrap', 'whitespace-normal')
+
+/** The top products of a customer, one per line: key · model and its growth. */
+export function DriverProductsList({ products }: { products: DriverCustomerProduct[] | null | undefined }) {
+  if (!products || products.length === 0) {
+    return <span>{EMPTY_VALUE}</span>
+  }
+
+  return (
+    <ul data-driver-products="true" className="flex flex-col gap-0.5">
+      {products.map((item) => (
+        <li key={item.itemKey} className="flex justify-between gap-3">
+          <span className="break-words">{productLabel(item.itemCode, item.model)}</span>
+          <span className="whitespace-nowrap tabular-nums text-slate-500">{formatMoney(item.growth)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export function ActionBadge({ action, label }: { action: DriverAction, label?: string }) {
   return (
@@ -91,7 +112,7 @@ function ActionSummary({ byAction }: { byAction: NonNullable<DriversBlockData['c
 
 export function DriverCustomersTable({ rows, brandKey }: { rows: DriverCustomer[], brandKey: string }) {
   return (
-    <MyDayTable minWidth="min-w-[980px]">
+    <MyDayTable minWidth="min-w-[1080px]">
       <thead>
         <tr>
           <th className={TH}>Cliente</th>
@@ -105,24 +126,24 @@ export function DriverCustomersTable({ rows, brandKey }: { rows: DriverCustomer[
       <tbody>
         {rows.map((row) => (
           <tr key={row.customerId} data-driver-customer={row.customerId}>
-            <td className={`${TD} font-medium text-slate-900`}>
+            <td className={`${TD_WRAP} min-w-[200px] max-w-[260px] font-medium text-slate-900`}>
               <Link to={customerLink(row.customerId, brandKey)} className="text-blue-700 hover:underline">
                 {row.customerName ?? row.customerId}
               </Link>
             </td>
             <td className={`${TD_NUMBER} font-semibold text-slate-900`}>{formatMoney(row.growth)}</td>
-            <td className={`${TD} whitespace-normal`}>
+            <td className={`${TD_WRAP} min-w-[170px] max-w-[220px]`}>
               <span className="font-medium text-slate-800">{row.profileLabel}</span>
               <span className="block text-xs text-slate-500">{row.reason}</span>
             </td>
-            <td className={`${TD} whitespace-normal`}>
+            <td className={`${TD_WRAP} min-w-[130px]`}>
               {row.saleTypeLabel}
               <span className="block text-xs text-slate-500">
                 {formatInteger(row.documents)} {row.documents === 1 ? 'factura' : 'facturas'}
                 {row.projects.length > 0 ? ` · ${projectsText(row.projects)}` : ''}
               </span>
             </td>
-            <td className={`${TD} max-w-[320px] whitespace-normal text-xs`}>{driverProductsText(row.products)}</td>
+            <td className={`${TD_WRAP} min-w-[280px] max-w-[360px] text-xs`}><DriverProductsList products={row.products} /></td>
             <td className={TD}><ActionBadge action={row.action} label={row.actionLabel} /></td>
           </tr>
         ))}
@@ -150,7 +171,7 @@ export function DriverProductsTable({ rows }: { rows: DriverProduct[] }) {
       <tbody>
         {rows.map((row) => (
           <tr key={row.itemKey} data-driver-product={row.itemKey}>
-            <td className={`${TD} max-w-[300px] whitespace-normal font-medium text-slate-900`}>
+            <td className={`${TD_WRAP} min-w-[240px] max-w-[320px] font-medium text-slate-900`}>
               {productLabel(row.itemCode, row.model)}
               {row.topCustomers.length > 0 ? (
                 <span className="mt-0.5 block text-xs font-normal text-slate-500">

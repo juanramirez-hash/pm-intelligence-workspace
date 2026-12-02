@@ -63,12 +63,12 @@ import {
 import {
   ActionBadge,
   DriverDownloadButton,
+  DriverProductsList,
 } from '../../brand-insights/components/DriversBlock'
 
 import {
   DRIVERS_NOTE,
   customerLink,
-  driverProductsText,
   lastPreviousText,
   projectsText,
 } from '../../brand-insights/format/driversFormat'
@@ -212,10 +212,13 @@ export function CustomersTable({
   )
 }
 
+// MB-004: the cells of MyDayTable never wrap (whitespace-nowrap); these columns must.
+const TD_WRAP = TD.replace('whitespace-nowrap', 'whitespace-normal')
+
 /** MB-004 "Impulsan": every customer that grew, its profile, its kind of sale, its products and its action. */
 export function DriverCustomerRowsTable({ rows, brandKey }: { rows: BrandCustomerRow[], brandKey?: string }) {
   return (
-    <MyDayTable minWidth="min-w-[1180px]">
+    <MyDayTable minWidth="min-w-[1320px]">
       <thead>
         <tr>
           <th className={TH}>Cliente</th>
@@ -232,7 +235,7 @@ export function DriverCustomerRowsTable({ rows, brandKey }: { rows: BrandCustome
       <tbody>
         {rows.map((row, index) => (
           <tr key={row.customerId ?? `sin-id-${index}`} data-driver-customer={row.customerId ?? ''}>
-            <td className={`${TD} font-medium text-slate-900`}>
+            <td className={`${TD_WRAP} min-w-[200px] max-w-[260px] font-medium text-slate-900`}>
               {row.customerId && brandKey ? (
                 <Link to={customerLink(row.customerId, brandKey)} className="text-blue-700 hover:underline">
                   {row.customerName ?? row.customerId}
@@ -242,19 +245,19 @@ export function DriverCustomerRowsTable({ rows, brandKey }: { rows: BrandCustome
             <td className={`${TD_NUMBER} font-semibold text-slate-900`}>{formatMoney(row.growth)}</td>
             <td className={TD_NUMBER}>{formatMoney(row.revenue)}</td>
             <td className={TD_NUMBER}>{formatMoney(row.previousRevenue)}</td>
-            <td className={`${TD} whitespace-normal`}>
+            <td className={`${TD_WRAP} min-w-[170px] max-w-[220px]`}>
               <span className="font-medium text-slate-800">{row.profileLabel ?? EMPTY_VALUE}</span>
               {row.reason ? <span className="block text-xs text-slate-500">{row.reason}</span> : null}
             </td>
             <td className={TD}>{lastPreviousText(row.lastPreviousSale)}</td>
-            <td className={`${TD} whitespace-normal`}>
+            <td className={`${TD_WRAP} min-w-[130px]`}>
               {row.saleTypeLabel ?? EMPTY_VALUE}
               <span className="block text-xs text-slate-500">
                 {formatInteger(row.documents)} {row.documents === 1 ? 'factura' : 'facturas'}
                 {row.projects && row.projects.length > 0 ? ` · ${projectsText(row.projects)}` : ''}
               </span>
             </td>
-            <td className={`${TD} max-w-[320px] whitespace-normal text-xs`}>{driverProductsText(row.products)}</td>
+            <td className={`${TD_WRAP} min-w-[280px] max-w-[360px] text-xs`}><DriverProductsList products={row.products} /></td>
             <td className={TD}>{row.action ? <ActionBadge action={row.action} label={row.actionLabel} /> : EMPTY_VALUE}</td>
           </tr>
         ))}
