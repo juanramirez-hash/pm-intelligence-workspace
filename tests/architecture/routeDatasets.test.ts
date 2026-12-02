@@ -48,7 +48,7 @@ describe('C-001A registry of datasets per route', () => {
     expect(datasetsForRoute('customers/:customerId')).toEqual(['sales', 'customers', 'products'])
     expect(datasetsForRoute('products')).toEqual(['sales', 'products'])
     expect(datasetsForRoute('products/:productId')).toEqual(['sales', 'products', 'customers', 'inventory'])
-    expect(datasetsForRoute('purchasing')).toEqual(['purchases', 'purchase-requests', 'inventory', 'products', 'sales'])
+    expect(datasetsForRoute('purchasing')).toEqual(['purchases', 'purchase-requests', 'inventory', 'products', 'sales', 'targets'])
     expect(datasetsForRoute('data-quality/products')).toEqual(['sales', 'products'])
   })
 
@@ -63,12 +63,21 @@ describe('C-001A registry of datasets per route', () => {
     }
   })
 
-  it('no route hydrates targets, projects, project-billings or exchange-rates', () => {
+  it('no route hydrates projects, project-billings or exchange-rates', () => {
     const used = new Set(ROUTE_DATASETS.flatMap((entry) => entry.datasets))
 
-    for (const id of ['targets', 'projects', 'project-billings', 'exchange-rates'] as const) {
+    for (const id of ['projects', 'project-billings', 'exchange-rates'] as const) {
       expect(used.has(id), id).toBe(false)
     }
+  })
+
+  // C-001A-HOTFIX1: no screen reads the targets, but the forecast engine of Compras does (working days
+  // of the quota template of the brand of each product): only Compras hydrates them.
+  it('only Compras hydrates the targets (the working days of its forecast engine)', () => {
+    const routes = ROUTE_DATASETS.filter((entry) => entry.datasets.includes('targets')).map((entry) => entry.path)
+
+    expect(routes).toEqual(['purchasing'])
+    expect(ROUTE_DATASETS.find((entry) => entry.path === 'purchasing')!.reason).toContain('working_days')
   })
 
   it('Mi día, Marcas and Pronóstico are outside the registry (they read their own endpoints)', () => {

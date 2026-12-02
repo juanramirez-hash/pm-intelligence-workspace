@@ -6,7 +6,10 @@
 //   has inventory;
 // - a customer whose name in the master differs from the one in sales, and one only in the master;
 // - inventory, purchase orders and requests of products that sell and products that do not;
-// - prices of products of the master.
+// - prices of products of the master;
+// - C-001A-HOTFIX1: a product with little demand, a lot of stock and an open purchase order (E-1):
+//   the coverage is in excess, and its demand depends on the working days of the quota template
+//   (targets), which no screen reads but the forecast engine of Compras does.
 
 import {
   buildPricingBusinessModel,
@@ -27,6 +30,12 @@ import type {
 import type {
   NormalizedProductMasterRow,
 } from '../../../src/features/data-center/importers/products/productMasterTypes'
+import type {
+  NormalizedProjectBillingRow,
+} from '../../../src/features/data-center/importers/project-billings/projectBillingTypes'
+import type {
+  NormalizedProjectRow,
+} from '../../../src/features/data-center/importers/projects/projectTypes'
 import type {
   NormalizedPurchaseOrderRow,
 } from '../../../src/features/data-center/importers/purchases/purchaseOrderTypes'
@@ -94,9 +103,25 @@ export const sales: NormalizedSalesRow[] = [
   // Only in sales (not in the master), with a status; it also has inventory.
   sale('2026-02-20', 'HIKVISION', 'S-ONLY', 'S-ONLY', 70, 7, 'C-3', 'Cliente Tres', 'B'),
   sale('2026-03-10', 'HIKVISION', 'S-ONLY', 'S-ONLY', 80, 8, 'C-2', 'Cliente Dos', 'B'),
+  // Little demand: 2 units a month.
+  sale('2026-01-30', 'UNV', 'E-1', 'E-1', 20, 2, 'C-1', 'Cliente Uno'),
+  sale('2026-02-27', 'UNV', 'E-1', 'E-1', 20, 2, 'C-1', 'Cliente Uno'),
+  sale('2026-03-13', 'UNV', 'E-1', 'E-1', 20, 2, 'C-2', 'Cliente Dos'),
 ]
 
-export const productMaster: NormalizedProductMasterRow[] = completeProductMaster
+export const productMaster: NormalizedProductMasterRow[] = [
+  ...completeProductMaster,
+  // No commercial status: the classification counts of Inventario do not move.
+  {
+    ...completeProductMaster[0]!,
+    erpInternalId: 'E-1',
+    name: 'E-1',
+    code: 'E-1',
+    model: 'E-1',
+    brand: 'UNV',
+    commercialStatus: null,
+  },
+]
 
 export const customers: NormalizedCustomerMasterRow[] = [
   customerRow('C-1', 'CLIENTE UNO SA DE CV'),
@@ -159,9 +184,38 @@ export const inventory: NormalizedInventoryRow[] = [
     inventoryValue: 300,
     currency: 'MXN',
   },
+  // 120 units available against 2 a month: excess coverage (E-1 has an open purchase order below).
+  {
+    ...completeInventory[0]!,
+    productName: 'E-1',
+    productCode: 'E-1',
+    model: 'E-1',
+    location: 'CDMX',
+    onHand: 120,
+    available: 120,
+    committed: 0,
+    inTransit: 0,
+    onOrder: 0,
+    unitCost: 10,
+    inventoryValue: 1200,
+  },
 ]
 
-export const purchaseOrders: NormalizedPurchaseOrderRow[] = completePurchaseOrders
+export const purchaseOrders: NormalizedPurchaseOrderRow[] = [
+  ...completePurchaseOrders,
+  {
+    ...completePurchaseOrders[0]!,
+    lineKey: 'PO-9:1',
+    purchaseOrderNumber: 'PO-9',
+    sourceInternalId: 'PO-9',
+    itemCode: 'E-1',
+    brand: 'UNV',
+    quantity: 50,
+    amountForeignCurrency: 500,
+    status: 'Pending Receipt',
+    expectedReceiptDate: '2026-04-15',
+  },
+]
 
 export const purchaseRequests: NormalizedPurchaseRequestRow[] = [
   purchaseRequest('PR-1', 'P-NEW', 'UNV', 20),
@@ -267,3 +321,74 @@ function pricingRow(
 export function pricingInputsFor(master: NormalizedProductMasterRow[]) {
   return buildPricingBusinessModel(pricingRows, 0, master)
 }
+
+// C-001A-HOTFIX1: projects and their billing documents (no screen reads them; the engine audit
+// loads them to prove that leaving them out changes nothing a screen computes).
+export const projects: NormalizedProjectRow[] = [
+  {
+    internalId: '3807',
+    projectId: 'PROY3807',
+    name: 'Proyecto de prueba',
+    endUser: 'Cliente Uno',
+    customerId: 'C-1',
+    customerName: 'Cliente Uno',
+    salesExecutive: 'Ana',
+    location: '002 CDMX',
+    assignedBusinessDeveloper: null,
+    assignedProductManager: 'PM',
+    group: 'Grupo 1',
+    primaryBrand: 'UNV',
+    createdAt: '2026-01-05',
+    elapsedDays: 60,
+    currency: 'USD',
+    statusCode: '06',
+    statusLabel: '06 Surtido parcialmente',
+    forecastStage: 'mature',
+    closingProbability: 1,
+    estimatedCloseDate: '2026-03-15',
+    estimatedBillingDate: '2026-03-31',
+    amountToClose: 1000,
+    observations: null,
+    assignedEngineer: null,
+    approximateAmount: 5000,
+    invoicedAmount: 4000,
+    reportAmountToInvoice: 1000,
+    amountToInvoice: 1000,
+    isDuplicate: false,
+  },
+]
+
+export const projectBillings: NormalizedProjectBillingRow[] = [
+  {
+    lineKey: 'line-1',
+    duplicateOccurrences: 0,
+    internalId: '701105',
+    projectId: 'PROY3807',
+    projectDescription: 'Proyecto de prueba',
+    endUser: 'Cliente Uno',
+    customerId: 'C-1',
+    customerName: 'Cliente Uno',
+    primaryBrand: 'UNV',
+    itemCode: 'P-1',
+    model: 'P-1',
+    brand: 'UNV',
+    quantity: 2,
+    amount: 10000,
+    date: '2026-03-10',
+    periodId: '2026-03',
+    documentNumber: 'C-1-2026-03-13-P-1',
+    documentType: 'invoice',
+    documentStatus: 'Open',
+    createdFrom: null,
+    relatedDocumentStatus: null,
+    currency: 'MXN',
+    isVoided: false,
+    estimatedCloseDate: null,
+    estimatedBillingDate: null,
+    estimatedDeliveryDate: null,
+    salesRepresentative: 'Ana',
+    salesLocation: '002 CDMX',
+    assignedBusinessDeveloper: null,
+    purchaseDescription: null,
+  },
+]

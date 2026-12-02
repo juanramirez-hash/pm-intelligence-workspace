@@ -1,3 +1,9 @@
+# 0.57.0-C-001A-HOTFIX1 Compras hydrates the targets again
+
+- C-001A took the targets out of the route of Compras, but its forecast engine reads the working days of the quota template of each product's brand: without them the demand, coverage and "posible sobrecompra" were computed without the pace of the month. Compras downloads `targets` again (registry reason documented).
+- The route parity test now audits the ENGINE: every repository call of a screen is recorded with its result and compared against all datasets loaded; the sample has an excess-coverage item with an open purchase order and projects and project billings. The other routes were re-checked this way: no other dataset feeds a calculation of a screen (known differences of Inventario and Laboratorio de precios documented).
+- No server change, no migrations.
+
 # 0.57.0-C-001A selective gate per route
 
 - Each route downloads ONLY the datasets it uses (one registry, `routeDatasets.ts`; one `DataHydrationGate` per route with its list; a route with none has no gate and no "Cargando datos…"). Datasets load on demand and are reused during the session; the browser keeps revalidating with the ETag. Targets, projects, project billings and exchange rates are no longer hydrated. Inventario and Laboratorio de precios download no sales; Acciones, Configuración and Centro de datos download no datasets.

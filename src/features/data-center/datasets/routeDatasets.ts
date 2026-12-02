@@ -84,8 +84,8 @@ export const ROUTE_DATASETS: readonly RouteDatasets[] = [
   },
   {
     path: 'purchasing',
-    datasets: ['purchases', 'purchase-requests', 'inventory', 'products', 'sales'],
-    reason: 'Compras: órdenes y solicitudes contra inventario, catálogo y la serie de venta por producto (pronóstico de inventario). Ventas se va en C-001B.',
+    datasets: ['purchases', 'purchase-requests', 'inventory', 'products', 'sales', 'targets'],
+    reason: 'Compras: órdenes y solicitudes contra inventario, catálogo y la serie de venta por producto (pronóstico de inventario). Los objetivos NO se leen en pantalla pero sí en el motor: los días laborables de la plantilla de cuotas de la marca del producto (brand_targets.working_days) definen el ritmo del mes (50 % de la demanda esperada), y de ahí salen la cobertura y la señal de posible sobrecompra (forecastBaselineEngine.resolveTarget). Ventas se va en C-001B.',
   },
   {
     path: 'data-quality/products',
