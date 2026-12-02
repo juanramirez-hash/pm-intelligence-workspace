@@ -29,8 +29,14 @@ import {
 } from '../services/actionValidation.js'
 
 import {
+  costVisibleForBrand,
+  costVisibleForPortfolio,
   declineEvaluation,
 } from '../services/brandRules.js'
+
+import {
+  maskCostFields,
+} from '../services/costMasking.js'
 
 import {
   loadBusinessCalendar,
@@ -351,6 +357,7 @@ export function createMyDayRouter(pool) {
 
       if (window.periodStatus === 'after-cutoff') {
         return res.json(emptyResponse({
+          costHidden: resolveCostScope(req.authUser).mode === 'none',
           period,
           dataCutoff,
           periodStatus: window.periodStatus,
@@ -362,6 +369,8 @@ export function createMyDayRouter(pool) {
       }
 
       const brandKeys = await resolveBrandKeys(pool, source, period)
+      const costScope = resolveCostScope(req.authUser)
+      const portfolioVisible = costVisibleForPortfolio(costScope, brandKeys)
       const lossWindow = resolveLossWindow(
         period,
         dataCutoff,
@@ -422,8 +431,16 @@ export function createMyDayRouter(pool) {
         lostCustomersWindow: lossWindow,
         declineEvaluation: decline,
         rules: MY_DAY_RULES,
-        portfolio: buildMyDayPortfolio(brands, window, forecast.portfolio),
-        brands,
+        // SEC-003D: gross profit and margin (actual and previous, the targets of gross profit
+        // and margin) hide as null outside the cost scope: brand by brand, and the portfolio
+        // only with cost access to every brand of the view. The portfolio is built from the
+        // complete rows first (it sums them) and masked after.
+        costHidden: !portfolioVisible,
+        portfolio: maskCostFields(
+          buildMyDayPortfolio(brands, window, forecast.portfolio),
+          portfolioVisible,
+        ),
+        brands: brands.map((brand) => maskCostFields(brand, costVisibleForBrand(costScope, brand.brandKey))),
       })
     } catch (error) {
       return handleRouteError(res, error, 'No se pudo consultar Mi día')
@@ -503,10 +520,15 @@ export function createMyDayRouter(pool) {
         ...base,
         window,
         hasMore: lost.hasMore,
-        rows: lost.rows.map((row) => ({
-          ...row,
-          brandLabel: brandLabels.get(row.brandKey) ?? row.brandKey,
-        })),
+        // SEC-003D: baseGrossProfit hides as null outside the cost scope of the brand of the row.
+        costHidden: !costVisibleForPortfolio(resolveCostScope(req.authUser), brandKeys),
+        rows: lost.rows.map((row) => maskCostFields(
+          {
+            ...row,
+            brandLabel: brandLabels.get(row.brandKey) ?? row.brandKey,
+          },
+          costVisibleForBrand(resolveCostScope(req.authUser), row.brandKey),
+        )),
       })
     } catch (error) {
       return handleRouteError(

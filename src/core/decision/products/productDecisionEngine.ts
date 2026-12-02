@@ -79,6 +79,7 @@ function buildHealthComponents(input: {
   activePeriods: number
   totalPeriods: number
   grossMargin: number | null
+  costHidden?: boolean
 }): ProductHealthComponent[] {
   const activityScore = input.inactiveMonths === 0 ? 100 : input.inactiveMonths === 1 ? 65 : input.inactiveMonths === 2 ? 35 : 10
   const trendScore = input.revenueVariation === null
@@ -96,7 +97,7 @@ function buildHealthComponents(input: {
     { id: 'trend', label: 'Tendencia', score: trendScore, weight: 0.25, explanation: input.revenueVariation === null ? 'No existe base comparable suficiente.' : `Variación de venta de ${(input.revenueVariation * 100).toFixed(1)}%.` },
     { id: 'penetration', label: 'Penetración', score: penetrationScore(input.commercialStatus), weight: 0.20, explanation: penetrationInterpretation(input.commercialStatus) },
     { id: 'recurrence', label: 'Recurrencia', score: recurrenceScore, weight: 0.15, explanation: `Activo en ${input.activePeriods} de ${input.totalPeriods} periodos analizados.` },
-    { id: 'margin', label: 'Margen', score: marginScore, weight: 0.15, explanation: input.grossMargin === null ? 'Sin margen calculable.' : `Margen acumulado de ${(input.grossMargin * 100).toFixed(1)}%.` },
+    { id: 'margin', label: 'Margen', score: marginScore, weight: 0.15, explanation: input.costHidden ? 'Sin acceso a costos.' : input.grossMargin === null ? 'Sin margen calculable.' : `Margen acumulado de ${(input.grossMargin * 100).toFixed(1)}%.` },
   ]
 }
 
@@ -125,8 +126,10 @@ export class ProductDecisionEngine {
     const quantityVariation = variation(current.quantity, previous?.quantity ?? 0)
     const customerVariation = variation(current.customers, previous?.customers ?? 0)
     const customerDelta = previous ? current.customers - previous.customers : null
-    const currentGrossMargin = current.revenue > 0 ? current.grossProfit / current.revenue : null
-    const previousGrossMargin = previous && previous.revenue > 0
+    // SEC-003D: without cost access the profit of the rows is not real (0): no margin is computed.
+    const costHidden = this.repository.salesCostHidden
+    const currentGrossMargin = !costHidden && current.revenue > 0 ? current.grossProfit / current.revenue : null
+    const previousGrossMargin = !costHidden && previous && previous.revenue > 0
       ? previous.grossProfit / previous.revenue
       : null
     const grossMarginVariation = currentGrossMargin !== null && previousGrossMargin !== null
@@ -137,7 +140,7 @@ export class ProductDecisionEngine {
     const inactiveMonths = lastActivePeriodId ? monthsBetween(lastActivePeriodId, currentPeriodId) : 0
     const totalRevenue = timeline.reduce((sum, item) => sum + item.revenue, 0)
     const totalGrossProfit = timeline.reduce((sum, item) => sum + item.grossProfit, 0)
-    const grossMargin = totalRevenue > 0 ? totalGrossProfit / totalRevenue : null
+    const grossMargin = !costHidden && totalRevenue > 0 ? totalGrossProfit / totalRevenue : null
     const commercialStatus: ProductCommercialStatus = product.commercialStatus ?? 'unclassified'
     const isNewProduct = commercialStatus === 'E'
     const lifecycleStage = resolveLifecycle(commercialStatus, inactiveMonths, revenueVariation)
@@ -150,6 +153,7 @@ export class ProductDecisionEngine {
       activePeriods: product.activePeriods.size,
       totalPeriods: Math.max(1, this.repository.getPeriods().length),
       grossMargin,
+      costHidden,
     })
     const healthScore = clamp(healthComponents.reduce((sum, item) => sum + item.score * item.weight, 0))
 
@@ -173,7 +177,7 @@ export class ProductDecisionEngine {
       : []
     const previousTotalRevenue = previousTimeline.reduce((sum, item) => sum + item.revenue, 0)
     const previousTotalGrossProfit = previousTimeline.reduce((sum, item) => sum + item.grossProfit, 0)
-    const previousCumulativeMargin = previousTotalRevenue > 0
+    const previousCumulativeMargin = !costHidden && previousTotalRevenue > 0
       ? previousTotalGrossProfit / previousTotalRevenue
       : null
     const previousActivePeriods = previousTimeline.filter((item) => item.revenue > 0).length
@@ -185,6 +189,7 @@ export class ProductDecisionEngine {
           activePeriods: previousActivePeriods,
           totalPeriods: Math.max(1, previousTimeline.length),
           grossMargin: previousCumulativeMargin,
+          costHidden,
         })
       : []
     const previousHealthScore = previousSource
@@ -301,6 +306,7 @@ export class ProductDecisionEngine {
       previous,
       totalRevenue,
       totalGrossProfit,
+      costHidden,
       grossMargin,
       revenueVariation,
       grossMarginVariation,

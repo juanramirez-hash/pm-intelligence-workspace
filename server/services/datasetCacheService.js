@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto'
 
 // Bump when the JSON shape returned by any GET /api/data/<dataset> changes,
 // so browsers holding the previous shape download the new one.
-export const DATASET_RESPONSE_FORMAT_VERSION = 2
+// 3 (SEC-003D): GET /api/data/sales hides the gross profit without cost access (grossProfit
+// null), and GET /api/data/targets hides the gross profit and margin targets.
+export const DATASET_RESPONSE_FORMAT_VERSION = 3
 
 /**
  * Reads the cheap state that identifies a dataset response:

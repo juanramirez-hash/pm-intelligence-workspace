@@ -11,6 +11,7 @@ import {
 
 import { AtlasCard } from '../../../atlas/components/AtlasCard'
 import { SectionHeader } from '../../../atlas/layout/SectionHeader'
+import { useCostVisibility } from '../../auth/useCostVisibility'
 import { useDataCenterStore } from '../store/dataCenterStore'
 
 function formatCurrency(value: number) {
@@ -80,6 +81,9 @@ function SummaryMetric({
 }
 
 export function SalesImportSummary() {
+  // SEC-003D: without cost access the profit and margin are not shown (never a 0).
+  const costHidden = useCostVisibility().mode !== 'all'
+
   const salesSummary =
     useDataCenterStore(
       (state) => state.salesSummary,
@@ -123,7 +127,7 @@ export function SalesImportSummary() {
 
         <SummaryMetric
           label="GP total"
-          value={formatCurrency(
+          value={costHidden ? 'Sin acceso a costos' : formatCurrency(
             salesSummary.totalGrossProfit,
           )}
           icon={<Building2 size={20} />}
@@ -131,7 +135,7 @@ export function SalesImportSummary() {
 
         <SummaryMetric
           label="Margen"
-          value={`${salesSummary.grossMargin.toFixed(
+          value={costHidden ? '—' : `${salesSummary.grossMargin.toFixed(
             2,
           )}%`}
           icon={

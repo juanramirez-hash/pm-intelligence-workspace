@@ -131,6 +131,11 @@ export const INCOMPLETE_INVENTORY_WARNING =
 
 export const NOT_AVAILABLE_FOR_ACCESS = 'Mi día no está disponible para tu tipo de acceso'
 
+// SEC-003D: the server sends GP and margin as null when the user has no cost access to a brand
+// of the view; the table shows "—" (never $0) and this note says why.
+export const COST_HIDDEN_NOTE =
+  'No tienes acceso a costos de alguna de las marcas incluidas: la utilidad bruta y el margen no se muestran.'
+
 export type MyDaySourceName = 'inventory' | 'purchases' | 'sales'
 
 const SOURCE_NAMES: Record<MyDaySourceName, string> = {

@@ -87,7 +87,8 @@ export interface MyDayBrand extends MyDayQuotaPace {
   previousRevenue: number
   revenueVariation: number
   revenueVariationPercentage: number | null
-  grossProfit: number
+  // SEC-003D: null (never 0) when the user has no cost access to the brand.
+  grossProfit: number | null
   grossMargin: number | null
   customers: number
   products: number
@@ -113,7 +114,8 @@ export interface MyDayPortfolio extends MyDayQuotaPace {
   previousRevenue: number
   revenueVariation: number
   revenueVariationPercentage: number | null
-  grossProfit: number
+  // SEC-003D: null (never 0) unless the user has cost access to every brand of the view.
+  grossProfit: number | null
   grossMargin: number | null
   brandsRequiringAttention: number
   lostCustomers: number
@@ -128,6 +130,8 @@ export interface MyDaySummaryResponse {
   workingDays?: MyDayWorkingDays
   // Years of the windows without a calendar (counted Monday to Friday).
   calendarMissingYears?: number[]
+  // SEC-003D: the user has no cost access to some brand of the view: GP and margin are null.
+  costHidden?: boolean
   // EX-001-HOTFIX2: the "en caída" attention of an open month waits for business day 10.
   declineEvaluation?: DeclineEvaluation
   portfolio: MyDayPortfolio | null

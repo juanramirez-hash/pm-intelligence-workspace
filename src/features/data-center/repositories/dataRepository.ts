@@ -52,6 +52,9 @@ export interface PersistedSalesDataset {
   lastImportedFile: string
   lastImportedAt: string
   importScope?: 'full-periods' | 'partial'
+  // SEC-003D: the server hid the gross profit of some rows (the user has no cost access).
+  // The rows carry 0 in grossProfit (never shown) and this flag says so.
+  costHidden?: boolean
 }
 
 export interface PersistedTargetDataset {

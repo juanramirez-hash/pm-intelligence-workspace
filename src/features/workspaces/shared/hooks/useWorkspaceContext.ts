@@ -25,6 +25,9 @@ export function useWorkspaceContext() {
           normalizedSales:
             store.normalizedSales,
 
+          salesCostHidden:
+            store.salesCostHidden,
+
           normalizedTargets:
             store.normalizedTargets,
 

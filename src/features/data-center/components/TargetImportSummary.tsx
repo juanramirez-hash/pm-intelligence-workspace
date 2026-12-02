@@ -9,6 +9,7 @@ import {
 
 import { AtlasCard } from '../../../atlas/components/AtlasCard'
 import { SectionHeader } from '../../../atlas/layout/SectionHeader'
+import { useCostVisibility } from '../../auth/useCostVisibility'
 import { useDataCenterStore } from '../store/dataCenterStore'
 
 function formatCurrency(value: number): string {
@@ -48,6 +49,8 @@ function SummaryMetric({ label, value, icon }: SummaryMetricProps) {
 }
 
 export function TargetImportSummary() {
+  // SEC-003D: the gross profit and margin targets hide without cost access (never a 0).
+  const costHidden = useCostVisibility().mode !== 'all'
   const targetSummary = useDataCenterStore((state) => state.targetSummary)
   const activeReportType = useDataCenterStore((state) => state.activeReportType)
   const importStatus = useDataCenterStore((state) => state.importStatus)
@@ -75,13 +78,15 @@ export function TargetImportSummary() {
         />
         <SummaryMetric
           label="Objetivo de GP"
-          value={formatCurrency(targetSummary.totalGrossProfitTarget)}
+          value={costHidden ? 'Sin acceso a costos' : formatCurrency(targetSummary.totalGrossProfitTarget)}
           icon={<Building2 size={20} />}
         />
         <SummaryMetric
           label="Margen objetivo promedio"
           value={
-            targetSummary.averageGrossMarginTarget === null
+            costHidden
+              ? '—'
+              : targetSummary.averageGrossMarginTarget === null
               ? 'Sin dato'
               : `${(targetSummary.averageGrossMarginTarget * 100).toFixed(1)}%`
           }

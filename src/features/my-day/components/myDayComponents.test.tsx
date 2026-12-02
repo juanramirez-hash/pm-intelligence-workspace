@@ -322,6 +322,20 @@ describe('MD-003 header and indicators', () => {
   })
 })
 
+describe('SEC-003D brand table without cost access', () => {
+  it('shows "—" for the profit and margin of the brands (never $0 nor 0 %) and keeps the revenue', () => {
+    const html = render(
+      <MyDayBrandTable brands={[brand({ grossProfit: null, grossMargin: null, target: { revenue: 600000, grossProfit: null, grossMargin: null, workingDays: 20 } })]} />,
+    )
+    const content = text(html)
+
+    expect(content).toContain('—')
+    expect(content).not.toMatch(/\$\s?0(?![0-9,.])/)
+    expect(content).not.toContain('0.0%')
+    expect(content).toMatch(/500,000/)
+  })
+})
+
 describe('MD-003 brand table', () => {
   it('orders by revenue, links the brand page and shows missing values as "—"', () => {
     const html = render(

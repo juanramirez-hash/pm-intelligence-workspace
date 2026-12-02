@@ -4,6 +4,14 @@ import {
 } from '../middleware/datasetCache.js'
 
 import {
+  resolveCostScope,
+} from '../middleware/requireBrandScope.js'
+
+import {
+  maskCostFields,
+} from '../services/costMasking.js'
+
+import {
   appendProjectBillingChunk,
   cancelProjectBillingChunkImport,
   finalizeProjectBillingChunkImport,
@@ -27,7 +35,7 @@ export function createProjectBillingsRouter(
 
   router.get(
     '/reconciliation',
-    async (_req, res) => {
+    async (req, res) => {
       try {
         const report =
           await loadProjectBillingReconciliationSummary(
@@ -39,11 +47,22 @@ export function createProjectBillingsRouter(
           'no-store',
         )
 
+        // SEC-003D: the report adds the gross profit of the sales of the project billings
+        // across brands: it shows only with cost access to every brand (mode all).
+        const costVisible =
+          resolveCostScope(
+            req.authUser,
+          ).mode === 'all'
+
         return res.json({
           ok: true,
           dataset:
             'projectBillingReconciliation',
-          data: report,
+          costHidden: !costVisible,
+          data: maskCostFields(
+            report,
+            costVisible,
+          ),
         })
       } catch (error) {
         console.error(

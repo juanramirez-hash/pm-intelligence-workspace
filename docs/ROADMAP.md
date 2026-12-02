@@ -323,6 +323,16 @@ Implementación:
 - No regresión: `tests/services/sec003cNoRegression.test.ts` compara, con datos completos, inventario (totales, grupos, estados, participaciones), riesgos y oportunidades, catálogo, compras, forecast (Valor de inventario, Valor afectado y rankings) y el resumen del Data Center contra una línea base generada con el código anterior a SEC-003C.
 - Executive Workspace, las colas de atención y Pulse no leen estos valores; no cambian.
 
+## Seguridad — SEC-003D
+
+| Entrega | Alcance | Estado |
+|---|---|---|
+| SEC-003D | Utilidad y margen ocultos a usuarios sin acceso a costos en ventas, Mi día, marcas, métricas, conciliación, analítica de ventas y acciones | Implementado · pendiente de validación funcional y despliegue |
+
+- Misma regla de SEC-003A. Sin acceso: `null` (nunca 0) y `costHidden: true`; con acceso, igual que antes. `GET /api/data/sales` y `/api/data/targets` ocultan por fila y marca, el ETag de ventas incluye el alcance de costos y `DATASET_RESPONSE_FORMAT_VERSION` sube a 3.
+- Un solo enmascarador (`server/services/costMasking.js`) aplicado a Mi día, directorio y encabezado de marca (incluido el `target` anidado), `/api/metrics/brands*`, la conciliación de proyectos, `/api/data/sales/analytics/*` y Acciones. Auditoría completa y efecto por rol en `docs/SEC-003D_OCULTAR_UTILIDAD_Y_MARGEN.md`.
+- Cliente: `salesCostHidden` en `BusinessRepository`; Clientes, Productos, Mi día y el Data Center muestran "Sin acceso a costos" o "—".
+
 ## Operación — OPS-001
 
 | Entrega | Alcance | Estado |
@@ -675,6 +685,35 @@ Documento: `docs/MB-004_CLIENTES_QUE_IMPULSAN_LA_VENTA.md`.
 - Tiempos medidos por el gerente en producción el 2 dic 2026 (EXPLAIN, ZKTECO, noviembre 2026): clientes del mes 41 ms, productos que crecen 3 ms, productos de los clientes listados 140 ms.
 - Validación funcional en producción (2 dic 2026, ZKTECO, noviembre 2026): 154 clientes suben (+$2.98 M); Dar seguimiento 122, Cuidar 21, Venta puntual 11; SenseFace 2A = Tendencia (33 clientes, +$1.01 M); también SpeedFace V5L y MB460ID PLUS.
 - Sin migraciones ni dependencias nuevas.
+
+## Carga de datos — C-001
+
+| Entrega | Alcance | Estado |
+|---|---|---|
+| C-001 | Dejar de descargar los datasets de `/api/data/*` al navegador: compuerta selectiva por ruta (C-001A), Compras (C-001B), Clientes (CU-001), Productos (PR-001) y retiro de la descarga de ventas, la compuerta y IndexedDB (C-001Z) | Diagnóstico hecho · orden aprobado: SEC-003D, C-001A, C-001B, CU-001, PR-001, C-001Z |
+
+Línea base medida en producción el 2 dic 2026 (pantalla Clientes, usuario admin, todas las marcas):
+
+| Medida | Valor |
+|---|---|
+| `/api/data/*` descomprimido | 247 MB |
+| · sales | 212 MB |
+| · customers | 11.9 MB |
+| · purchases | 10 MB |
+| · products | 3.9 MB |
+| · projects | 3.6 MB |
+| · pricing | 2.2 MB |
+| · inventory | 1.6 MB |
+| · purchase-requests | 1.3 MB |
+| Memoria de la pestaña | 1,092 MB |
+| `sales_facts` | 573,452 filas (257 MB en disco) |
+
+Metas:
+
+- C-001A: Acciones y Configuración descargan 0 MB; Inventario y Pricing Lab ya no descargan ventas.
+- C-001Z: ninguna pantalla descarga ventas.
+
+Nota (SEC-003D): `GET /api/data/targets` no filtra por marcas asignadas, solo oculta utilidad y margen según el alcance de costos. No se toca ahora; sale del gate en C-001A.
 
 ## Pendientes de seguridad
 

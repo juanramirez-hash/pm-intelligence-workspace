@@ -121,6 +121,8 @@ export interface CustomerDecisionModel {
   previous: CustomerPeriodMetrics | null
   totalRevenue: number
   totalGrossProfit: number
+  // SEC-003D: the user has no cost access: the profit and margin are not shown nor used.
+  costHidden: boolean
   grossMargin: number | null
   revenueVariation: number | null
   documentVariation: number | null

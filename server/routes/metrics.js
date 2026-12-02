@@ -1,5 +1,7 @@
 import { Router } from 'express'
-import { requireBrandScope,resolveRequestedBrandKey } from '../middleware/requireBrandScope.js'
+import { requireBrandScope,resolveCostScope,resolveRequestedBrandKey } from '../middleware/requireBrandScope.js'
+import { costVisibleForBrand } from '../services/brandRules.js'
+import { maskCostFields } from '../services/costMasking.js'
 import { handleRouteError,httpError,pageInteger,periodId } from '../services/actionValidation.js'
 import { comparisonWindow,lossWindow } from '../services/metricPeriods.js'
 function requestedBrand(req) {
@@ -27,7 +29,12 @@ export function createMetricsRouter(pool) {
       const limit=pageInteger(req.query.limit,100,500,1),offset=pageInteger(req.query.offset,0,1000000)
       const result=await pool.query(`SELECT * FROM brand_period_scorecard ${clauses.length?`WHERE ${clauses.join(' AND ')}`:''}
         ORDER BY period_id DESC,brand_key LIMIT $${params.length+1} OFFSET $${params.length+2}`,[...params,limit+1,offset])
-      return res.json({ok:true,comparisonBasis:'monthly-totals',limit,offset,hasMore:result.rows.length>limit,rows:result.rows.slice(0,limit)})
+      // SEC-003D: the gross profit and margin of a brand and the gross profit and margin targets
+      // hide, brand by brand, outside the cost scope (null, never 0).
+      const costScope=resolveCostScope(req.authUser)
+      const page=result.rows.slice(0,limit)
+      const rows=page.map((row)=>maskCostFields(row,costVisibleForBrand(costScope,row.brand_key)))
+      return res.json({ok:true,comparisonBasis:'monthly-totals',limit,offset,hasMore:result.rows.length>limit,costHidden:page.some((row)=>!costVisibleForBrand(costScope,row.brand_key)),rows})
     }catch(error){return handleRouteError(res,error,'No se pudieron consultar las métricas')}
   })
   router.get('/brands/:brand/comparison',async(req,res)=>{
@@ -46,7 +53,8 @@ export function createMetricsRouter(pool) {
         FROM windows w LEFT JOIN sales_facts f ON brand_key(f.brand)=$1 AND f.sale_date BETWEEN w.date_from AND w.date_to
         GROUP BY w.label,w.date_from,w.date_to ORDER BY w.date_from`,
       [brandKey,window.previousFrom,window.previousTo,window.currentFrom,window.currentTo])
-      return res.json({ok:true,brandKey,period,dataCutoff,window,rows:result.rows})
+      const costVisible=costVisibleForBrand(resolveCostScope(req.authUser),brandKey)
+      return res.json({ok:true,brandKey,period,dataCutoff,window,costHidden:!costVisible,rows:maskCostFields(result.rows,costVisible)})
     }catch(error){return handleRouteError(res,error,'No se pudo consultar el comparativo')}
   })
   router.get('/brands/:brand/lost-customers',async(req,res)=>{
@@ -66,8 +74,9 @@ export function createMetricsRouter(pool) {
           AND NOT EXISTS(SELECT 1 FROM brand_manufacturer_customers x WHERE (x.brand_key=m.brand_key OR x.brand_key IS NULL) AND x.customer_id=m.customer_id)
         GROUP BY m.customer_id HAVING SUM(m.revenue)>0 ORDER BY base_revenue DESC,m.customer_id LIMIT $6 OFFSET $7`,
       [brandKey,window.baseFrom,window.baseTo,window.inactiveFrom,window.inactiveTo,limit+1,offset])
-      return res.json({ok:true,brandKey,period,inactivePeriods,basePeriods,dataCutoff,window,limit,offset,
-        hasMore:result.rows.length>limit,rows:result.rows.slice(0,limit)})
+      const costVisible=costVisibleForBrand(resolveCostScope(req.authUser),brandKey)
+      return res.json({ok:true,brandKey,period,inactivePeriods,basePeriods,dataCutoff,window,limit,offset,costHidden:!costVisible,
+        hasMore:result.rows.length>limit,rows:maskCostFields(result.rows.slice(0,limit),costVisible)})
     }catch(error){return handleRouteError(res,error,'No se pudieron consultar los clientes sin recompra')}
   })
   return router

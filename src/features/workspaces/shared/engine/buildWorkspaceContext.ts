@@ -19,6 +19,7 @@ type WorkspaceContextState =
     DataCenterState,
     | 'salesSummary'
     | 'normalizedSales'
+    | 'salesCostHidden'
     | 'normalizedTargets'
     | 'normalizedProductMaster'
     | 'productMasterSummary'
@@ -200,6 +201,8 @@ export function buildWorkspaceContext(
               state.normalizedExchangeRates ?? [],
             prices:
               state.normalizedPricing ?? [],
+            salesCostHidden:
+              state.salesCostHidden,
           },
         )
       : null

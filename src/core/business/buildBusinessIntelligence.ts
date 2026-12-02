@@ -81,6 +81,8 @@ export interface BuildBusinessIntelligenceOptions {
   projectBillings?: readonly NormalizedProjectBillingRow[]
   exchangeRates?: readonly NormalizedExchangeRateRow[]
   prices?: readonly NormalizedPricingRow[]
+  // SEC-003D: the sales came with the gross profit hidden (no cost access).
+  salesCostHidden?: boolean
 }
 
 export function buildBusinessIntelligence(
@@ -119,6 +121,10 @@ export function buildBusinessIntelligence(
   const repository =
     new BusinessRepository(
       data,
+      {
+        salesCostHidden:
+          options.salesCostHidden,
+      },
     )
 
   const metrics =

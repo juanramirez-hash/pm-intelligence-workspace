@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { resolveCostScope } from '../middleware/requireBrandScope.js'
 import {
   loadSalesDataset,
 } from '../services/salesReadService.js'
@@ -84,6 +85,9 @@ export function createSalesRouter(
           {
             datasetType: 'sales',
             access: salesAccess,
+            // SEC-003D: the tag carries the cost scope too, because the rows hide
+            // the gross profit outside it.
+            costScope: resolveCostScope(access),
           },
         )
 
@@ -96,6 +100,7 @@ export function createSalesRouter(
           await loadSalesDataset(
             pool,
             salesAccess,
+            resolveCostScope(access),
           )
 
         return res.json({

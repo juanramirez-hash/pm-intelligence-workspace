@@ -367,6 +367,11 @@ describe('loadSalesDataset', () => {
             scope: 'assigned',
             brandIds: ['ALTER'],
           },
+          // SEC-003D: with cost access to the brand the gross profit goes out as before.
+          {
+            mode: 'assigned',
+            brandKeys: ['ALTER'],
+          },
         )
 
       const [
@@ -411,6 +416,7 @@ describe('loadSalesDataset', () => {
             date: '2026-09-11',
           },
         ],
+        costHidden: false,
         lastImportedFile: 'sales.xlsx',
         lastImportedAt:
           '2026-09-11T12:00:00.000Z',

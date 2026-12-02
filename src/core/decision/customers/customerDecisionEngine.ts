@@ -504,8 +504,10 @@ export class CustomerDecisionEngine {
       previous,
       totalRevenue,
       totalGrossProfit,
+      // SEC-003D: without cost access the profit of the rows is not real (0): no margin.
+      costHidden: this.repository.salesCostHidden,
       grossMargin:
-        totalRevenue > 0
+        !this.repository.salesCostHidden && totalRevenue > 0
           ? totalGrossProfit /
             totalRevenue
           : null,

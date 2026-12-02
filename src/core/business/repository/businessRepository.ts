@@ -179,10 +179,21 @@ export class BusinessRepository {
   readonly prices:
     PriceQueries
 
+  /**
+   * SEC-003D: true when the server sent the sales with the gross profit hidden (the user has
+   * no cost access). The rows then carry 0 in grossProfit only to keep the numbers flowing: the
+   * engines and the screens must NOT use or show profit and margin when this is true.
+   */
+  readonly salesCostHidden: boolean
+
   constructor(
     model: BusinessDataModel,
+    options: { salesCostHidden?: boolean } = {},
   ) {
     this.model = model
+
+    this.salesCostHidden =
+      options.salesCostHidden === true
 
     this.brand =
       new BrandQueries(

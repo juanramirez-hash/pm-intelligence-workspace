@@ -125,6 +125,7 @@ describe('Sales GET route access', () => {
     expect(mocks.loadSalesDataset).toHaveBeenCalledExactlyOnceWith(
       pool,
       { scope: 'all', brandIds: [] },
+      { mode: 'none' },
     )
     expect(res.json).toHaveBeenCalledWith({
       ok: true,
@@ -138,6 +139,7 @@ describe('Sales GET route access', () => {
       {
         datasetType: 'sales',
         access: { scope: 'all', brandIds: [] },
+        costScope: { mode: 'none' },
       },
     )
   })
@@ -164,6 +166,7 @@ describe('Sales GET route access', () => {
         scope: 'assigned',
         brandIds: ['ALTER', 'SONOFF', 'CDATA', 'MIKROTIK'],
       },
+      { mode: 'none' },
     )
     expect(res.json).toHaveBeenCalledWith({
       ok: true,
@@ -180,6 +183,7 @@ describe('Sales GET route access', () => {
           scope: 'assigned',
           brandIds: ['ALTER', 'SONOFF', 'CDATA', 'MIKROTIK'],
         },
+        costScope: { mode: 'none' },
       },
     )
   })
@@ -195,6 +199,7 @@ describe('Sales GET route access', () => {
     expect(mocks.loadSalesDataset).toHaveBeenCalledExactlyOnceWith(
       pool,
       { scope: 'assigned', brandIds: [] },
+      { mode: 'none' },
     )
     expect(res.json).toHaveBeenCalledWith({
       ok: true,
@@ -222,6 +227,7 @@ describe('Sales GET route access', () => {
     expect(mocks.loadSalesDataset).toHaveBeenCalledExactlyOnceWith(
       pool,
       { scope: 'assigned', brandIds: ['ALTER'] },
+      { mode: 'none' },
     )
   })
 
@@ -309,6 +315,7 @@ describe('Sales GET route access', () => {
       expect(mocks.loadSalesDataset).toHaveBeenCalledExactlyOnceWith(
         pool,
         { scope: 'assigned', brandIds: ['ALTER'] },
+        { mode: 'none' },
       )
       expect(res.json).toHaveBeenCalledWith({
         ok: false,

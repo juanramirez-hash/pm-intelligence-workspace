@@ -10,6 +10,7 @@ interface TestRequest {
   authUser?: {
     scope?: unknown
     brandIds?: unknown
+    costAccess?: boolean
   }
   body?: Record<string, unknown>
 }
@@ -188,6 +189,8 @@ describe(
           ok: true,
           dataset: 'sales',
           analytics: 'summary',
+          // SEC-003D: this user has no cost access.
+          costHidden: true,
           data: summary,
         })
       },
@@ -353,6 +356,7 @@ describe(
           dataset: 'sales',
           analytics: 'group-by',
           dimension: 'brand',
+          costHidden: true,
           data: groups,
         })
       },
@@ -569,3 +573,54 @@ describe(
     )
   },
 )
+
+// SEC-003D: the gross profit and margin of the analytics follow the cost scope of SEC-003A.
+describe('Sales analytics cost visibility (SEC-003D)', () => {
+  const rows = [
+    { id: 'UNV', revenue: 1000, grossProfit: 250, grossMargin: 25 },
+    { id: 'HIK', revenue: 500, grossProfit: 100, grossMargin: 20 },
+  ]
+  const rowsOf = (res: ReturnType<typeof buildResponse>) => (res.json.mock.calls[0]?.[0].data ?? []) as typeof rows
+  const grossValues = (res: ReturnType<typeof buildResponse>) =>
+    rowsOf(res).map((row) => [row.grossProfit, row.grossMargin])
+
+  beforeEach(() => {
+    mocks.groupSalesSegmentation.mockResolvedValue(rows)
+    mocks.summarizeSalesSegmentation.mockResolvedValue({ revenue: 1500, grossProfit: 350, grossMargin: 23.3 })
+    mocks.loadSalesSegmentationDetailRows.mockResolvedValue([{ document: 'F1', revenue: 10, grossProfit: 2 }])
+  })
+
+  const group = (authUser: TestRequest['authUser']) =>
+    invokeRoute('/group-by', { authUser, body: { dimension: 'brand' } })
+
+  it('cost access to everything: identical to before', async () => {
+    const res = await group({ scope: 'all', brandIds: [], costAccess: true })
+
+    expect(res.json.mock.calls[0]?.[0].costHidden).toBe(false)
+    expect(grossValues(res)).toEqual([[250, 25], [100, 20]])
+  })
+
+  it('no cost access: grossProfit and grossMargin null (never 0), revenue stays', async () => {
+    const res = await group({ scope: 'all', brandIds: [], costAccess: false })
+
+    expect(res.json.mock.calls[0]?.[0].costHidden).toBe(true)
+    expect(grossValues(res)).toEqual([[null, null], [null, null]])
+    expect(rowsOf(res).map((row) => row.revenue)).toEqual([1000, 500])
+  })
+
+  it('summary and detail rows hide it too', async () => {
+    const summary = await invokeRoute('/summary', { authUser: { scope: 'assigned', brandIds: ['UNV'], costAccess: false }, body: {} })
+    const detail = await invokeRoute('/detail-rows', { authUser: { scope: 'assigned', brandIds: ['UNV'], costAccess: false }, body: { periodId: '2026-11' } })
+
+    expect(summary.json.mock.calls[0]?.[0].data).toEqual({ revenue: 1500, grossProfit: null, grossMargin: null })
+    expect(detail.json.mock.calls[0]?.[0].data).toEqual([{ document: 'F1', revenue: 10, grossProfit: null }])
+  })
+
+  it('cost access to their own brands (assigned) or to all (all scope) shows it', async () => {
+    const same = await group({ scope: 'assigned', brandIds: ['UNV'], costAccess: true })
+    const wider = await group({ scope: 'all', brandIds: [], costAccess: true })
+
+    expect(same.json.mock.calls[0]?.[0].costHidden).toBe(false)
+    expect(wider.json.mock.calls[0]?.[0].costHidden).toBe(false)
+  })
+})

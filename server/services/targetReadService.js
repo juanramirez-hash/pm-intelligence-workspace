@@ -1,10 +1,30 @@
+import {
+  buildCostVisibilityCondition,
+} from '../middleware/requireBrandScope.js'
+
+/**
+ * SEC-003D: the gross profit and margin targets reveal the cost structure: without cost
+ * access to the brand of a row (SEC-003A rule) they go out null, never 0. The revenue target
+ * and the working days stay. A missing scope denies the cost.
+ *
+ * @param {{ mode: string, brandKeys?: string[] } | undefined} [costScope]
+ */
 export async function loadTargetDataset(
   pool,
+  costScope = undefined,
 ) {
   const client =
     await pool.connect()
 
   try {
+    const params = []
+    const costVisible =
+      buildCostVisibilityCondition(
+        costScope,
+        'brand_id',
+        params,
+      )
+
     const rowsResult =
       await client.query(
         `
@@ -12,8 +32,8 @@ export async function loadTargetDataset(
             brand_id,
             period_id,
             target_revenue,
-            target_gross_profit,
-            target_gross_margin,
+            CASE WHEN ${costVisible} THEN target_gross_profit END AS target_gross_profit,
+            CASE WHEN ${costVisible} THEN target_gross_margin END AS target_gross_margin,
             working_days
           FROM brand_targets
           ORDER BY
@@ -21,6 +41,9 @@ export async function loadTargetDataset(
             brand_id,
             id
         `,
+        params.length > 0
+          ? params
+          : undefined,
       )
 
     const importResult =

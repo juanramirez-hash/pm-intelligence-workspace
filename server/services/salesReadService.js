@@ -1,3 +1,28 @@
+import {
+  buildCostVisibilityCondition,
+  normalizeBrandKey,
+} from '../middleware/requireBrandScope.js'
+
+/**
+ * Does the cost scope show the gross profit of a row of this brand? The same rule as the SQL
+ * condition (buildCostVisibilityCondition), in JavaScript, to tell the browser whether any row
+ * went out with the gross profit hidden.
+ */
+function costVisibleForRow(
+  costScope,
+  brand,
+) {
+  if (costScope?.mode === 'all') {
+    return true
+  }
+
+  return costScope?.mode === 'assigned' &&
+    Array.isArray(costScope.brandKeys) &&
+    costScope.brandKeys.includes(
+      normalizeBrandKey(brand),
+    )
+}
+
 /**
  * @param {string[]} brandIds
  */
@@ -57,7 +82,12 @@ function buildBrandScopeFilter(
 }
 
 /**
+ * SEC-003D: gross profit reveals the cost. Without cost access to the brand of a row
+ * (the same rule as SEC-003A: resolveCostScope + buildCostVisibilityCondition), the row
+ * goes out with grossProfit null, never 0. A scope missing here denies the cost.
+ *
  * @param {{ scope: 'all' | 'assigned', brandIds: string[] }} [access]
+ * @param {{ mode: string, brandKeys?: string[] } | undefined} [costScope]
  */
 export async function loadSalesDataset(
   pool,
@@ -65,6 +95,7 @@ export async function loadSalesDataset(
     scope: 'all',
     brandIds: [],
   },
+  costScope = undefined,
 ) {
   const client =
     await pool.connect()
@@ -102,6 +133,17 @@ export async function loadSalesDataset(
         access,
       )
 
+    // The cost condition adds its parameter after the ones of the brand filter.
+    const rowParams =
+      [...(brandScopeFilter.params ?? [])]
+
+    const costVisible =
+      buildCostVisibilityCondition(
+        costScope,
+        'brand',
+        rowParams,
+      )
+
     // Sales accumulates history across imports.
     // The latest import supplies metadata only.
     const rowsResult =
@@ -111,7 +153,7 @@ export async function loadSalesDataset(
             sale_date,
             brand,
             revenue,
-            gross_profit,
+            CASE WHEN ${costVisible} THEN gross_profit END AS gross_profit,
             customer_id,
             customer_name,
             product_name,
@@ -129,7 +171,9 @@ export async function loadSalesDataset(
             sale_date,
             id
         `,
-        brandScopeFilter.params,
+        rowParams.length > 0
+          ? rowParams
+          : undefined,
       )
 
     if (
@@ -154,10 +198,13 @@ export async function loadSalesDataset(
               row.revenue,
             ),
 
+          // null stays null: a hidden cost is never turned into 0 (SEC-003D).
           grossProfit:
-            Number(
-              row.gross_profit,
-            ),
+            row.gross_profit === null
+              ? null
+              : Number(
+                  row.gross_profit,
+                ),
 
           customerId:
             row.customer_id,
@@ -198,6 +245,17 @@ export async function loadSalesDataset(
 
     return {
       normalizedRows,
+
+      // SEC-003D: true when some row went out with the gross profit hidden (null). The browser
+      // hides the profit and margin of its screens instead of showing a 0.
+      costHidden:
+        normalizedRows.some(
+          (row) =>
+            !costVisibleForRow(
+              costScope,
+              row.brand,
+            ),
+        ),
 
       lastImportedFile:
         latestImport.file_name ??

@@ -209,8 +209,16 @@ export const apiDataRepository:
           ok: true
           dataset: 'sales'
           data: {
-            normalizedRows:
-              PersistedSalesDataset['normalizedRows']
+            // SEC-003D: grossProfit is null for the rows the user has no cost access to.
+            normalizedRows: Array<
+              Omit<
+                PersistedSalesDataset['normalizedRows'][number],
+                'grossProfit'
+              > & {
+                grossProfit: number | null
+              }
+            >
+            costHidden?: boolean
             lastImportedFile: string
             lastImportedAt: string
           } | null
@@ -237,15 +245,34 @@ export const apiDataRepository:
         '../importers/sales/salesProcessor'
       )
 
+      // A hidden cost (null) is never a 0 to show: the rows keep 0 so the sums keep working,
+      // and costHidden tells the engines and the screens not to use nor show profit and margin.
+      const costHidden =
+        response.data.costHidden === true ||
+        response.data.normalizedRows.some(
+          (row) =>
+            row.grossProfit === null,
+        )
+
+      const normalizedRows =
+        response.data.normalizedRows.map(
+          (row) => ({
+            ...row,
+            grossProfit:
+              row.grossProfit ?? 0,
+          }),
+        )
+
       const model =
         buildSalesBusinessModel(
-          response.data.normalizedRows,
+          normalizedRows,
           0,
         )
 
       return {
-        normalizedRows:
-          response.data.normalizedRows,
+        normalizedRows,
+
+        costHidden,
 
         summary:
           processSalesBusinessModel(

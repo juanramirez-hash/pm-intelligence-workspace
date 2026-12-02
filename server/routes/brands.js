@@ -74,6 +74,10 @@ import {
 } from '../services/brandIntelligenceService.js'
 
 import {
+  maskCostFields,
+} from '../services/costMasking.js'
+
+import {
   BRAND_INTELLIGENCE_RULES,
 } from '../services/brandIntelligenceRules.js'
 
@@ -226,14 +230,6 @@ function withoutCost(row, fields, costVisible) {
   return hidden
 }
 
-const BRAND_COST_FIELDS = [
-  'grossProfit',
-  'grossMargin',
-  'previousGrossProfit',
-  'previousGrossMargin',
-  'marginVariation',
-]
-
 /**
  * One MD-001 brand row for each brand, without the portfolio-only share.
  * EX-001-HOTFIX2: the "en caída" attention waits for the business day
@@ -378,7 +374,8 @@ export function createBrandsRouter(pool) {
         lostCustomers,
         forecasts: forecast.byBrand,
       }).map((row) => ({
-        ...withoutCost(row, BRAND_COST_FIELDS, costVisibleForBrand(costScope, row.brandKey)),
+        // SEC-003D: also the gross profit and margin of its target (nested), not only the top level.
+        ...maskCostFields(row, costVisibleForBrand(costScope, row.brandKey)),
         hasSalesInPeriod: hasSalesIn(metrics.current.get(row.brandKey)),
         lastSaleDate: salesDates.get(row.brandKey)?.lastSaleDate ?? null,
         firstSaleDate: salesDates.get(row.brandKey)?.firstSaleDate ?? null,
@@ -497,7 +494,7 @@ export function createBrandsRouter(pool) {
         hasSalesInPeriod: hasSalesIn(current),
         firstSaleDate: context.identity.firstSaleDate,
         lastSaleDate: context.identity.lastSaleDate,
-        brand: withoutCost(row, BRAND_COST_FIELDS, context.costVisible),
+        brand: maskCostFields(row, context.costVisible),
         team,
         actions: {
           total: Number(actions.summary?.total ?? 0),

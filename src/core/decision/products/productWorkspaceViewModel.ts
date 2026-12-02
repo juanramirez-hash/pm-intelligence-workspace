@@ -3,6 +3,10 @@ import {
   formatBusinessNumber,
   formatBusinessPercent,
 } from '../../business'
+import {
+  HIDDEN_COST_CELL,
+  NO_COST_ACCESS_TEXT,
+} from '../costLabels'
 import type { ProductDecisionModel } from './productDecisionTypes'
 
 export interface ProductWorkspaceViewModel {
@@ -89,8 +93,9 @@ export function buildProductWorkspaceViewModel(
       },
       {
         id: 'gross-profit', label: 'GP del periodo',
-        value: formatBusinessCurrency(decision.current.grossProfit),
-        helper: `Margen ${formatBusinessPercent(decision.current.revenue > 0 ? decision.current.grossProfit / decision.current.revenue : null)}`, tone: 'emerald',
+        // SEC-003D: without cost access the profit is not shown (never a 0).
+        value: decision.costHidden ? NO_COST_ACCESS_TEXT : formatBusinessCurrency(decision.current.grossProfit),
+        helper: decision.costHidden ? 'Margen —' : `Margen ${formatBusinessPercent(decision.current.revenue > 0 ? decision.current.grossProfit / decision.current.revenue : null)}`, tone: 'emerald',
       },
       {
         id: 'customers', label: 'Clientes activos',
@@ -120,8 +125,8 @@ export function buildProductWorkspaceViewModel(
     timeline: decision.timeline.map((item) => ({
       periodId: item.periodId,
       revenueLabel: formatBusinessCurrency(item.revenue),
-      grossProfitLabel: formatBusinessCurrency(item.grossProfit),
-      marginLabel: formatBusinessPercent(item.revenue > 0 ? item.grossProfit / item.revenue : null),
+      grossProfitLabel: decision.costHidden ? HIDDEN_COST_CELL : formatBusinessCurrency(item.grossProfit),
+      marginLabel: decision.costHidden ? HIDDEN_COST_CELL : formatBusinessPercent(item.revenue > 0 ? item.grossProfit / item.revenue : null),
       quantityLabel: formatBusinessNumber(item.quantity),
       customersLabel: formatBusinessNumber(item.customers),
     })),

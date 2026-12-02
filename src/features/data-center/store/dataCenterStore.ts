@@ -120,6 +120,10 @@ export interface DataCenterState {
   normalizedSales:
     NormalizedSalesRow[]
 
+  // SEC-003D: the sales came without the gross profit (no cost access): the profit and margin
+  // are not shown nor used.
+  salesCostHidden: boolean
+
   targetSummary:
     TargetDatasetSummary | null
 
@@ -401,6 +405,8 @@ export const useDataCenterStore =
       salesSummary: null,
 
       normalizedSales: [],
+
+      salesCostHidden: false,
 
       targetSummary: null,
 
@@ -793,6 +799,9 @@ export const useDataCenterStore =
                 normalizedSales:
                   result.normalizedRows,
 
+                // An uploaded file carries its own gross profit.
+                salesCostHidden: false,
+
                 importStatus:
                    'processing',
 
@@ -841,6 +850,9 @@ export const useDataCenterStore =
 
                       normalizedSales:
                         persistedSales.normalizedRows,
+
+                      salesCostHidden:
+                        persistedSales.costHidden === true,
 
                       lastImportedFile:
                         persistedSales.lastImportedFile,
@@ -1765,6 +1777,7 @@ case 'purchases': {
               importErrors: [],
               salesSummary: persistedSales?.summary ?? null,
               normalizedSales: persistedSales?.normalizedRows ?? [],
+              salesCostHidden: persistedSales?.costHidden === true,
               lastImportedFile: persistedSales?.lastImportedFile ?? null,
               lastImportedAt: persistedSales?.lastImportedAt ?? null,
               targetSummary: persistedTargets?.summary ?? null,
@@ -1949,6 +1962,8 @@ case 'purchases': {
               salesSummary: null,
 
               normalizedSales: [],
+
+              salesCostHidden: false,
 
               targetSummary: null,
 

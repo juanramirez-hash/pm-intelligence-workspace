@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { resolveCostScope } from '../middleware/requireBrandScope.js'
 import {
   datasetCache,
 } from '../middleware/datasetCache.js'
@@ -20,12 +21,17 @@ export function createTargetsRouter(
     '/',
     datasetCache(pool, {
       datasetType: 'salesTargets',
+      // SEC-003D: the gross profit and margin targets hide outside the cost scope.
+      costScoped: true,
     }),
-    async (_req, res) => {
+    async (req, res) => {
       try {
         const dataset =
           await loadTargetDataset(
             pool,
+            resolveCostScope(
+              req.authUser,
+            ),
           )
 
         return res.json({

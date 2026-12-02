@@ -3,6 +3,19 @@ import {
 } from 'express'
 
 import {
+  normalizeBrandKeys,
+  resolveCostScope,
+} from '../middleware/requireBrandScope.js'
+
+import {
+  costVisibleForPortfolio,
+} from '../services/brandRules.js'
+
+import {
+  maskCostFields,
+} from '../services/costMasking.js'
+
+import {
   groupSalesSegmentation,
   loadSalesSegmentationDetailRows,
   loadSalesSegmentationFilterOptions,
@@ -200,9 +213,18 @@ function prepareSalesAnalyticsRequest(
     'no-store',
   )
 
+  // SEC-003D: the gross profit and margin of the analytics reveal the cost. They are shown only to
+  // a user with cost access to EVERY brand their sales access includes (the same rule as SEC-003A).
+  const costScope = resolveCostScope(req.authUser)
+  const costVisible =
+    access.scope === 'all'
+      ? costScope.mode === 'all'
+      : costVisibleForPortfolio(costScope, normalizeBrandKeys(access.brandIds))
+
   return {
     access,
     filter: parsedFilter.filter,
+    costVisible,
   }
 }
 
@@ -236,7 +258,8 @@ export function createSalesAnalyticsRouter(
           ok: true,
           dataset: 'sales',
           analytics: 'summary',
-          data,
+          costHidden: !request.costVisible,
+          data: maskCostFields(data, request.costVisible),
         })
       } catch (error) {
         console.error(
@@ -296,7 +319,8 @@ export function createSalesAnalyticsRouter(
           dataset: 'sales',
           analytics: 'group-by',
           dimension,
-          data,
+          costHidden: !request.costVisible,
+          data: maskCostFields(data, request.costVisible),
         })
       } catch (error) {
         console.error(
@@ -354,7 +378,8 @@ export function createSalesAnalyticsRouter(
           dataset: 'sales',
           analytics: 'filter-options',
           periodId,
-          data,
+          costHidden: !request.costVisible,
+          data: maskCostFields(data, request.costVisible),
         })
       } catch (error) {
         console.error(
@@ -411,7 +436,8 @@ export function createSalesAnalyticsRouter(
           ok: true,
           dataset: 'sales',
           analytics: 'detail-rows',
-          data,
+          costHidden: !request.costVisible,
+          data: maskCostFields(data, request.costVisible),
         })
       } catch (error) {
         console.error(

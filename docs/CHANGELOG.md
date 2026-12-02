@@ -1,3 +1,9 @@
+# 0.57.0-SEC-003D hide gross profit and margin without cost access
+
+- Without cost access (same rule as SEC-003A) gross profit and margin go out as `null` plus `costHidden: true`, never 0: `GET /api/data/sales` (per row and brand), `/api/data/targets`, `GET /api/my-day` and `/api/my-day/lost-customers`, the brand directory and header (also the nested `target`), `/api/metrics/brands*`, the project billing reconciliation, `/api/data/sales/analytics/*` and the actions with a profit or margin metric. With cost access the responses are the same as before.
+- The sales ETag includes the cost scope and `DATASET_RESPONSE_FORMAT_VERSION` goes from 2 to 3 (browser caches are invalidated). New JSON field `costHidden` in those responses.
+- One masking module (`server/services/costMasking.js`). Client: `salesCostHidden` reaches `BusinessRepository`; the customer and product engines compute no margin and Mi día, Clientes, Productos and the Data Center show "—" or "Sin acceso a costos". Audit table in `docs/SEC-003D_OCULTAR_UTILIDAD_Y_MARGEN.md`. No migrations.
+
 # 0.57.0-EX-001B cleanup
 
 - The code of the retired Panorama ejecutivo is deleted: `src/features/executive-workspace/` (32 files) and the two engines only it used, `core/business/executiveBrief/` and `core/business/opportunityRadar/` (14 files), plus `workspaces/shared/brand/` (2 files): 48 files, about 12,400 lines. `buildWorkspaceContext` no longer builds `executiveBrief` and `opportunityRadar` and the barrel `core/business` no longer exports them (nothing used them).

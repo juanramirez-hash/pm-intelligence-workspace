@@ -4,6 +4,11 @@ import {
   formatBusinessPercent,
 } from '../../business'
 
+import {
+  HIDDEN_COST_CELL,
+  NO_COST_ACCESS_TEXT,
+} from '../costLabels'
+
 import type {
   CustomerDecisionModel,
 } from './customerDecisionTypes'
@@ -103,12 +108,17 @@ export function buildCustomerWorkspaceViewModel(
       {
         id: 'gross-profit',
         label: 'GP histórico',
-        value: formatBusinessCurrency(
-          decision.totalGrossProfit,
-        ),
-        helper: `Margen ${formatBusinessPercent(
-          decision.grossMargin,
-        )}`,
+        // SEC-003D: without cost access the profit is not shown (never a 0).
+        value: decision.costHidden
+          ? NO_COST_ACCESS_TEXT
+          : formatBusinessCurrency(
+              decision.totalGrossProfit,
+            ),
+        helper: decision.costHidden
+          ? 'Margen —'
+          : `Margen ${formatBusinessPercent(
+              decision.grossMargin,
+            )}`,
         tone: 'emerald',
       },
       {
@@ -170,16 +180,20 @@ export function buildCustomerWorkspaceViewModel(
             item.revenue,
           ),
         grossProfitLabel:
-          formatBusinessCurrency(
-            item.grossProfit,
-          ),
+          decision.costHidden
+            ? HIDDEN_COST_CELL
+            : formatBusinessCurrency(
+                item.grossProfit,
+              ),
         marginLabel:
-          formatBusinessPercent(
-            item.revenue > 0
-              ? item.grossProfit /
-                item.revenue
-              : null,
-          ),
+          decision.costHidden
+            ? HIDDEN_COST_CELL
+            : formatBusinessPercent(
+                item.revenue > 0
+                  ? item.grossProfit /
+                    item.revenue
+                  : null,
+              ),
         productsLabel:
           formatBusinessNumber(
             item.products,

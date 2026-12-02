@@ -1,5 +1,7 @@
 import { Router } from 'express'
-import { requireBrandScope, resolveRequestedBrandKey } from '../middleware/requireBrandScope.js'
+import { requireBrandScope, resolveCostScope, resolveRequestedBrandKey } from '../middleware/requireBrandScope.js'
+import { costVisibleForBrand } from '../services/brandRules.js'
+import { maskActionEventsForCost, maskActionForCost } from '../services/costMasking.js'
 import { requireWriteAccess, isTeamWideRole } from '../middleware/requireWriteAccess.js'
 import {
   ACTION_HORIZONS,ACTION_METRIC_KINDS,ACTION_PRIORITIES,ACTION_STATUSES,
@@ -42,7 +44,10 @@ export function createActionsRouter(pool) {
       }
       if (req.query.brand !== undefined) filters.brandKey = brand(req,req.query.brand)
       if (req.query.period !== undefined) filters.periodId = periodId(req.query.period)
-      return res.json({ok:true,...await listActions(pool,req.brandScope,filters,{limit:req.query.limit,offset:req.query.offset})})
+      // SEC-003D: the figures of an action with a gross profit or margin metric hide without cost access to its brand.
+      const costScope = resolveCostScope(req.authUser)
+      const page = await listActions(pool,req.brandScope,filters,{limit:req.query.limit,offset:req.query.offset})
+      return res.json({ok:true,...page,rows:page.rows.map((row)=>maskActionForCost(row,costVisibleForBrand(costScope,row.brand_key)))})
     } catch (error) { return handleRouteError(res,error,'No se pudieron consultar las acciones') }
   })
   router.get('/scorecard', async (req,res) => {
@@ -58,7 +63,9 @@ export function createActionsRouter(pool) {
       const id = positiveId(req.params.id)
       const action = await getActionById(pool,req.brandScope,id)
       if (!action) throw httpError(404,'Acción no encontrada')
-      return res.json({ok:true,action,events:await listActionEvents(pool,id)})
+      const costVisible = costVisibleForBrand(resolveCostScope(req.authUser),action.brand_key)
+      const masked = maskActionForCost(action,costVisible)
+      return res.json({ok:true,action:masked,events:maskActionEventsForCost(await listActionEvents(pool,id),masked!==action)})
     } catch (error) { return handleRouteError(res,error,'No se pudo consultar la acción') }
   })
   router.post('/',requireWriteAccess, async (req,res) => {
