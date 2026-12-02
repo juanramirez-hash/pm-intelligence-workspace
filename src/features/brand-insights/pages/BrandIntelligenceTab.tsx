@@ -106,7 +106,7 @@ export function IntelligenceContent({ data, linkTo, create }: IntelligenceConten
 
       <SummaryBlock summary={data.summary} />
 
-      <SignalsTable signals={data.signals ?? []} linkTo={linkTo} />
+      <SignalsTable signals={data.signals ?? []} linkTo={linkTo} declineEvaluation={data.declineEvaluation} />
 
       <ActionPlanBlock
         plan={data.plan ?? []}

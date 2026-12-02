@@ -35,6 +35,11 @@ const TYPE_CLASSES = {
   opportunity: 'border-emerald-200 bg-emerald-50 text-emerald-700',
 } as const
 
+import {
+  declineNote,
+  type DeclineEvaluation,
+} from '../../../shared/calendar/calendarText'
+
 export function SignalRows({ signal }: { signal: InsightSignal }) {
   if (signal.rows.length === 0) {
     return null
@@ -67,8 +72,11 @@ export function SignalRows({ signal }: { signal: InsightSignal }) {
 export function SignalsTable({
   signals,
   linkTo,
+  declineEvaluation,
 }: {
   signals: InsightSignal[]
+  // EX-001-HOTFIX2: while an open month has too few business days, the note of the drop.
+  declineEvaluation?: DeclineEvaluation
   // Path of a tab with its filter (the brand and the period are known by the page).
   linkTo: (link: InsightSignal['link']) => string
 }) {
@@ -77,6 +85,7 @@ export function SignalsTable({
       title="Riesgos y oportunidades"
       subtitle={signals.length > 0 ? `${signals.length} ${signals.length === 1 ? 'señal' : 'señales'}` : undefined}
       note="Solo señales con número. El impacto incluye todos los montos; las listas muestran desde $1,000."
+      warnings={[declineNote(declineEvaluation)]}
       status={signals.length === 0 ? 'empty' : 'ready'}
       emptyMessage="No hay señales con impacto en pesos para este periodo."
     >

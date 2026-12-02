@@ -41,6 +41,10 @@ import {
 } from '../../auth/useAuth'
 
 import {
+  usePortfolioView,
+} from '../../../shared/portfolioView/usePortfolioView'
+
+import {
   loadForecast,
 } from '../api/forecastApi'
 
@@ -271,7 +275,8 @@ export function ForecastPage() {
   const { user } = useAuth()
   const hasCommercialScope = user.scope === 'all' || user.scope === 'assigned'
   const canViewAll = user.scope === 'all'
-  const [view, setView] = useState<ForecastView>('mine')
+  // EX-001-HOTFIX2: the same first view and the same shared choice as Mi día and Marcas.
+  const [view, setView] = usePortfolioView(canViewAll)
   const [period, setPeriod] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)

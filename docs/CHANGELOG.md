@@ -1,3 +1,8 @@
+# 0.57.0-EX-001-HOTFIX2 shared first view; decline waits for business day 10
+
+- Mi día, Marcas and Pronóstico open on "Todas" for scope `all` and on "Mis marcas" for the rest, with ONE shared choice in sessionStorage (`src/shared/portfolioView/`, hook `usePortfolioView`; moved from `my-day/format/myDayView.ts`). A stored "all" never widens the scope. No screen reads the view from the URL.
+- Marcas pages: in an open month the "en caída" reason of the attention counts only from business day 10 (`MIN_BUSINESS_DAYS_FOR_DECLINE`); the variation is still shown, lost and inactive count from day 1, closed months are unchanged, and the screens show "La caída se evalúa a partir del día hábil 10 (hoy: día X de N)". The same wait (same constant and function) applies to Mi día (reason column and counter) and to the "Caída de venta" signal of Inteligencia; the sales semaphore of the health and Pronóstico are untouched. `GET /api/my-day` and `GET /api/brands/:brand/intelligence` add `declineEvaluation`.
+
 # 0.57.0-EX-001-HOTFIX1 target margin of the portfolio
 
 - One rule for the monthly target of a set of brands (`combineMonthTarget`, used by the brand page and the portfolio): margin target = sum(revenue target x margin target) / sum(revenue target); gross profit target = sum; both only when EVERY brand with a revenue target has the figure, otherwise null. A set of one brand returns the stored figures as they are. Fixes the production parity: the brand page carried the margin target and the portfolio returned null.

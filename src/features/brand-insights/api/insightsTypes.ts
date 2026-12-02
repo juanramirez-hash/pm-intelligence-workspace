@@ -12,6 +12,10 @@ import type {
   BrandTabId,
 } from '../../brands/api/brandsTypes'
 
+import type {
+  DeclineEvaluation,
+} from '../../../shared/calendar/calendarText'
+
 export type HealthBand = 'green' | 'amber' | 'red'
 export type HealthState = 'stable' | 'attention' | 'risk'
 export type Outlook = 'alta' | 'posible' | 'improbable'
@@ -158,6 +162,8 @@ export interface BrandIntelligenceResponse {
   periodStatus?: MyDayPeriodStatus
   workingDays?: MyDayWorkingDays
   calendarMissingYears?: number[]
+  // EX-001-HOTFIX2: the "Caída de venta" signal of an open month waits for business day 10.
+  declineEvaluation?: DeclineEvaluation
   last?: string
   month?: MonthStatus
   health?: BrandHealth | null

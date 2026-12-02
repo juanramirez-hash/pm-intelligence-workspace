@@ -12,6 +12,10 @@ import type {
   MyDayWorkingDays,
 } from '../../my-day/api/myDayTypes'
 
+import type {
+  DeclineEvaluation,
+} from '../../../shared/calendar/calendarText'
+
 export type {
   MyDayLifecycleStatus,
   MyDayTrendStatus,
@@ -60,6 +64,9 @@ export interface BrandDirectoryResponse {
   periodStatus?: MyDayPeriodStatus
   workingDays?: MyDayWorkingDays
   calendarMissingYears?: number[]
+  // EX-001-HOTFIX2: in an open month the "en caída" attention counts from the business day
+  // minWorkingDays; `evaluable` false = it cannot be judged yet (elapsed of total business days).
+  declineEvaluation?: DeclineEvaluation
   summary: {
     brands: number
     withSales: number

@@ -94,12 +94,11 @@ describe('EX-001 what was rescued is served by the server', () => {
     expect(query).not.toContain('sales_facts')
   })
 
-  it('Mi día opens on Todas for scope all and keeps the manual choice (sessionStorage, with try/catch)', () => {
+  it('Mi día opens on Todas for scope all and keeps the manual choice (sessionStorage, with try/catch), shared with Marcas and Pronóstico (HOTFIX2)', () => {
     const page = read('src/features/my-day/pages/MyDayPage.tsx')
-    const view = read('src/features/my-day/format/myDayView.ts')
+    const view = read('src/shared/portfolioView/portfolioView.ts')
 
-    expect(page).toContain('useState<MyDayView>(() => initialMyDayView(canViewAll))')
-    expect(page).toContain('storeMyDayView(next)')
+    expect(page).toContain('usePortfolioView(canViewAll)')
     expect(view).toContain('sessionStorage')
     expect(view.match(/try \{/g)?.length).toBeGreaterThanOrEqual(3)
   })

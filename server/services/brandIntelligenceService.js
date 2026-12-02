@@ -20,6 +20,10 @@ import {
 } from './brandsService.js'
 
 import {
+  declineEvaluation,
+} from './brandRules.js'
+
+import {
   BRAND_INTELLIGENCE_RULES,
   buildHealth,
   buildMonthStatus,
@@ -539,10 +543,13 @@ export async function computeBrandIntelligence({
   now = new Date(),
   rules = BRAND_INTELLIGENCE_RULES,
 }) {
+  // EX-001-HOTFIX2: the "Caída de venta" signal of an open month waits for business day 10.
+  const decline = declineEvaluation(window)
   const base = {
     version: rules.version,
     periodStatus: window.periodStatus,
     workingDays: window.workingDays,
+    declineEvaluation: decline,
     calendarMissingYears: window.calendarMissingYears ?? [],
     costHidden: !costVisible,
   }
@@ -578,7 +585,8 @@ export async function computeBrandIntelligence({
       lossWindow ? loadLostCustomerSignal(pool, brandKey, lossWindow, minimum, limit) : null,
       lossWindow ? loadLostProductSignal(pool, brandKey, lossWindow, minimum, limit) : null,
       // The customers that explain a sales fall are the ones that fell the most in the SAME comparison window.
-      window.comparison ? loadFallingCustomerSignal(pool, brandKey, window.comparison, minimum, rules.decline.explainRows) : null,
+      // (Only the signal uses them: while the drop cannot be judged yet they are not read.)
+      window.comparison && decline.evaluable ? loadFallingCustomerSignal(pool, brandKey, window.comparison, minimum, rules.decline.explainRows) : null,
       loadOutOfStockSignal(pool, brandKey, dataCutoff, minimum, limit),
       loadRecoveryRates(pool, brandKey, last),
       window.comparison ? loadWindowMetrics(pool, [brandKey], window.comparison) : null,
@@ -600,6 +608,7 @@ export async function computeBrandIntelligence({
     lostProducts,
     outOfStock: outOfStock.signal,
     revenueChange: current && previous ? { current: current.revenue, previous: previous.revenue } : null,
+    declineEvaluable: decline.evaluable,
     fallingCustomers: falling,
     opportunity: opportunitySignal(forecast.projects, minimum, limit),
     margin: costVisible && current && current.revenue > 0 && typeof targetMargin === 'number'

@@ -29,6 +29,10 @@ import {
 } from '../services/actionValidation.js'
 
 import {
+  declineEvaluation,
+} from '../services/brandRules.js'
+
+import {
   loadBusinessCalendar,
 } from '../services/businessCalendar.js'
 
@@ -387,7 +391,11 @@ export function createMyDayRouter(pool) {
           }),
         ])
 
+      // EX-001-HOTFIX2: in an open month the "en caída" attention waits for business day 10
+      // (the same constant and function as the Marcas pages and Inteligencia).
+      const decline = declineEvaluation(window)
       const brands = buildMyDayBrands({
+        declineEvaluable: decline.evaluable,
         window,
         brands: labelBrands(brandKeys, labels, req.authUser.brandIds),
         current: metrics.current,
@@ -412,6 +420,7 @@ export function createMyDayRouter(pool) {
         calendarMissingYears: window.calendarMissingYears,
         comparison: window.comparison,
         lostCustomersWindow: lossWindow,
+        declineEvaluation: decline,
         rules: MY_DAY_RULES,
         portfolio: buildMyDayPortfolio(brands, window, forecast.portfolio),
         brands,

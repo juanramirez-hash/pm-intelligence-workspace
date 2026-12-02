@@ -73,3 +73,27 @@ export function calendarNotes(
     (note): note is string => note !== null,
   )
 }
+
+/**
+ * EX-001-HOTFIX2: can the "en caída" attention be judged yet? Sent by the server (brandRules
+ * declineEvaluation) with the Marcas directory, Mi día and Inteligencia: in an open month the drop
+ * counts from the business day minWorkingDays; evaluable false = it cannot be judged yet.
+ */
+export interface DeclineEvaluation {
+  minWorkingDays: number
+  elapsed: number
+  total: number
+  evaluable: boolean
+}
+
+/**
+ * The short note of the three screens while an open month has too few business days to judge a
+ * drop. null once it can be judged (or when the server did not send it).
+ */
+export function declineNote(evaluation: DeclineEvaluation | null | undefined): string | null {
+  if (!evaluation || evaluation.evaluable) {
+    return null
+  }
+
+  return `La caída se evalúa a partir del día hábil ${evaluation.minWorkingDays} (hoy: día ${evaluation.elapsed} de ${evaluation.total})`
+}

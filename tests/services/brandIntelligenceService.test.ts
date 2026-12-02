@@ -35,6 +35,7 @@ vi.mock('../../server/services/myDayAvailabilityService.js', async (importOrigin
 
 import {
   EMPTY_CALENDAR,
+  createBusinessCalendar,
 } from '../../server/services/businessCalendar.js'
 
 import {
@@ -423,5 +424,109 @@ describe('MB-003 computeBrandIntelligence', () => {
 
   it('the same version and notes as the rules file', async () => {
     expect((await run('2026-11', '2026-11-30')).version).toBe('inteligencia-v1')
+  })
+})
+
+// EX-001-HOTFIX2: the "Caída de venta" signal of an OPEN month waits for business day 10 (the same
+// constant and function as the Marcas pages and Mi día). The sales semaphore of the health
+// (3 closed months) and the other signals do not wait; closed months are unchanged.
+describe('EX-001-HOTFIX2 Caída de venta waits for business day 10 of an open month', () => {
+  // November 2026 starts on a Sunday: business day 1 = Mon 2, day 9 = Thu 12, day 10 = Fri 13.
+  const FALLING = {
+    current: new Map([['BELDEN', { revenue: 700, grossProfit: 100, quantity: 1, documents: 1, customers: 1, products: 1 }]]),
+    previous: new Map([['BELDEN', { revenue: 1000, grossProfit: 250, quantity: 1, documents: 1, customers: 1, products: 1 }]]),
+  }
+
+  const runWith = (period: string, cutoff: string, calendar = EMPTY_CALENDAR) => computeBrandIntelligence({
+    pool: fakePool(),
+    brandKey: 'BELDEN',
+    brandLabel: 'BELDEN',
+    period,
+    dataCutoff: cutoff,
+    calendar,
+    costScope: { mode: 'all' },
+    costVisible: true,
+    window: resolvePeriodWindow(period, cutoff, calendar),
+    now: new Date('2026-12-01T12:00:00Z'),
+  })
+  const codes = (result: { signals: Array<{ code: string }> }) => result.signals.map((item) => item.code)
+
+  beforeEach(() => {
+    mocks.loadWindowMetrics.mockResolvedValue(FALLING)
+  })
+
+  it.each([
+    ['day 1', '2026-11-02', 1],
+    ['day 9', '2026-11-12', 9],
+  ])('%s: a fall of 30 percent is NOT a signal nor an action; the note data says so', async (_name, cutoff, elapsed) => {
+    const result = await runWith('2026-11', cutoff)
+
+    expect(result.periodStatus).toBe('open')
+    expect(codes(result)).not.toContain('caida-de-venta')
+    expect(result.plan.map((item: { code: string }) => item.code)).not.toContain('caida-de-venta')
+    expect(result.declineEvaluation).toEqual({ minWorkingDays: 10, elapsed, total: 21, evaluable: false })
+  })
+
+  it('day 10: the fall is a signal and an action', async () => {
+    const result = await runWith('2026-11', '2026-11-13')
+
+    expect(codes(result)).toContain('caida-de-venta')
+    expect(result.plan.filter((item: { code: string }) => item.code === 'caida-de-venta')).toHaveLength(1)
+    expect(result.declineEvaluation).toEqual({ minWorkingDays: 10, elapsed: 10, total: 21, evaluable: true })
+  })
+
+  it('a closed month is unchanged: the fall counts', async () => {
+    const result = await runWith('2026-11', '2026-11-30')
+
+    expect(result.periodStatus).toBe('closed')
+    expect(codes(result)).toContain('caida-de-venta')
+    expect(result.declineEvaluation).toMatchObject({ elapsed: 21, total: 21, evaluable: true })
+  })
+
+  it('the days are the business calendar ones: a company day off before the cutoff delays day 10', async () => {
+    const calendar = createBusinessCalendar([{ date: '2026-11-03', kind: 'company', name: 'Día de la empresa' }])
+    const delayed = await runWith('2026-11', '2026-11-13', calendar)
+
+    expect(delayed.declineEvaluation).toMatchObject({ elapsed: 9, total: 20, evaluable: false })
+    expect(codes(delayed)).not.toContain('caida-de-venta')
+    expect(codes(await runWith('2026-11', '2026-11-16', calendar))).toContain('caida-de-venta')
+  })
+
+  it('only that signal waits: the rest of the signals, the health and its sales semaphore do not change', async () => {
+    const early = await runWith('2026-11', '2026-11-02')
+    const judged = await runWith('2026-11', '2026-11-13')
+
+    expect(codes(judged).filter((code) => code !== 'caida-de-venta')).toEqual(codes(early))
+    // The health reads closed months: the same on day 1 and on day 10.
+    expect(early.health).toEqual(judged.health)
+  })
+
+  it('the customers that explain the fall are not read while the fall cannot be judged yet', async () => {
+    const pool = fakePool()
+
+    await computeBrandIntelligence({
+      pool,
+      brandKey: 'BELDEN',
+      brandLabel: 'BELDEN',
+      period: '2026-11',
+      dataCutoff: '2026-11-02',
+      calendar: EMPTY_CALENDAR,
+      costScope: { mode: 'all' },
+      costVisible: true,
+      window: resolvePeriodWindow('2026-11', '2026-11-02', EMPTY_CALENDAR),
+      now: new Date('2026-12-01T12:00:00Z'),
+    })
+
+    const sqls = (pool.query as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((call) => String(call[0]))
+
+    expect(sqls.some((sql) => sql.includes('FILTER (WHERE revenue < previous_revenue) AS falling'))).toBe(false)
+  })
+
+  it('a month after the data keeps answering only the message, with the evaluation', async () => {
+    const result = await runWith('2026-12', '2026-11-30')
+
+    expect(result.periodStatus).toBe('after-cutoff')
+    expect(result.signals).toEqual([])
+    expect(result.declineEvaluation).toMatchObject({ evaluable: true })
   })
 })

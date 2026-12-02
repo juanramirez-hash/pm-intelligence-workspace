@@ -2,6 +2,10 @@
 // the fields of /api/actions that "Mi día" uses. Every amount the server
 // sends as null stays null here: it is shown as "—", never as 0.
 
+import type {
+  DeclineEvaluation,
+} from '../../../shared/calendar/calendarText'
+
 export type MyDayView = 'mine' | 'all'
 
 export type MyDayBrandSource =
@@ -124,6 +128,8 @@ export interface MyDaySummaryResponse {
   workingDays?: MyDayWorkingDays
   // Years of the windows without a calendar (counted Monday to Friday).
   calendarMissingYears?: number[]
+  // EX-001-HOTFIX2: the "en caída" attention of an open month waits for business day 10.
+  declineEvaluation?: DeclineEvaluation
   portfolio: MyDayPortfolio | null
   brands: MyDayBrand[]
   reason?: string

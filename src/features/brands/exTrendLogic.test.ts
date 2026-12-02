@@ -13,6 +13,24 @@ import {
   directorySortParams,
 } from './format/brandsFormat'
 
+import { declineNote } from '../../shared/calendar/calendarText'
+
+// EX-001-HOTFIX2: the short note of the directory while the drop cannot be judged yet.
+describe('EX-001-HOTFIX2 note of the "en caída" attention', () => {
+  it('says from which business day the drop is judged and which day it is today', () => {
+    expect(declineNote({ minWorkingDays: 10, elapsed: 4, total: 21, evaluable: false }))
+      .toBe('La caída se evalúa a partir del día hábil 10 (hoy: día 4 de 21)')
+    expect(declineNote({ minWorkingDays: 10, elapsed: 1, total: 20, evaluable: false }))
+      .toBe('La caída se evalúa a partir del día hábil 10 (hoy: día 1 de 20)')
+  })
+
+  it('shows nothing once the drop can be judged, or when the server did not send it', () => {
+    expect(declineNote({ minWorkingDays: 10, elapsed: 10, total: 21, evaluable: true })).toBeNull()
+    expect(declineNote({ minWorkingDays: 10, elapsed: 21, total: 21, evaluable: true })).toBeNull()
+    expect(declineNote(undefined)).toBeNull()
+  })
+})
+
 function stubFetch() {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
 

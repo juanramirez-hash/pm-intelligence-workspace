@@ -538,8 +538,11 @@ export function buildSignals(input, rules = BRAND_INTELLIGENCE_RULES) {
     ? (change.current - change.previous) / change.previous
     : null
   const falling = input.fallingCustomers
+  // EX-001-HOTFIX2: in an open month the signal waits for business day 10 (brandRules
+  // declineEvaluation); closed months and an unknown value (undefined) are judged as always.
+  const declineEvaluable = input.declineEvaluable !== false
 
-  if (variation !== null && variation < rules.decline.salesFallBelow) {
+  if (declineEvaluable && variation !== null && variation < rules.decline.salesFallBelow) {
     signals.push(signal(
       'caida-de-venta',
       'risk',

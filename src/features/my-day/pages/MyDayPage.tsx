@@ -27,6 +27,7 @@ import {
 } from '../../../layouts/navigation/navigationConfig'
 
 import {
+  declineNote,
   missingCalendarNote,
   summaryNote,
 } from '../../../shared/calendar/calendarText'
@@ -64,9 +65,8 @@ import {
 } from '../format/myDaySummary'
 
 import {
-  initialMyDayView,
-  storeMyDayView,
-} from '../format/myDayView'
+  usePortfolioView,
+} from '../../../shared/portfolioView/usePortfolioView'
 
 import {
   useMyDayBlock,
@@ -189,7 +189,7 @@ function SummarySection({
         title={title}
         sourceLine={periodLine(data)}
         note={summaryNote(data?.workingDays)}
-        warnings={[missingCalendarNote(data?.calendarMissingYears)]}
+        warnings={[missingCalendarNote(data?.calendarMissingYears), declineNote(data?.declineEvaluation)]}
         status={status}
         errorMessage={blockErrorMessage(state.error)}
         emptyMessage={reasonMessage(data?.reason) ?? 'Sin marcas con venta o meta en el periodo.'}
@@ -206,8 +206,9 @@ export function MyDayPage() {
   const hasCommercialScope = user.scope === 'all' || user.scope === 'assigned'
   const canViewAll = user.scope === 'all'
 
-  // EX-001: "Todas" for scope 'all', "Mis marcas" for the rest; the manual choice is kept.
-  const [view, setView] = useState<MyDayView>(() => initialMyDayView(canViewAll))
+  // EX-001-HOTFIX2: "Todas" for scope 'all', "Mis marcas" for the rest; the manual choice is
+  // shared with Marcas and Pronóstico (shared/portfolioView).
+  const [view, changeView] = usePortfolioView(canViewAll)
   const [period, setPeriod] = useState<string | null>(null)
   const [arrivalsTab, setArrivalsTab] = useState<MyDayArrivalTab>('upcoming')
   const [arrivalsOffset, setArrivalsOffset] = useState(0)
@@ -252,9 +253,8 @@ export function MyDayPage() {
     arrivals.data?.dataCutoff ??
     null
 
-  const changeView = (next: MyDayView) => {
-    setView(next)
-    storeMyDayView(next)
+  const changeMyDayView = (next: MyDayView) => {
+    changeView(next)
     setArrivalsOffset(0)
   }
 
@@ -270,7 +270,7 @@ export function MyDayPage() {
         dataCutoff={dataCutoff}
         canViewAll={canViewAll}
         view={view}
-        onViewChange={changeView}
+        onViewChange={changeMyDayView}
         period={period}
         onPeriodChange={setPeriod}
       />

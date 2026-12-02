@@ -116,6 +116,9 @@ export function attentionReason(
   trend,
   revenueVariationPercentage,
   declineThreshold = MY_DAY_RULES.attentionDeclineThreshold,
+  // EX-001-HOTFIX2: false = the drop cannot be judged yet (an open month with too few business
+  // days); lost and inactive are not affected. The routes pass brandRules.declineEvaluation(window).
+  declineEvaluable = true,
 ) {
   if (lifecycle === 'lost') {
     return ATTENTION_REASONS.lost
@@ -126,6 +129,7 @@ export function attentionReason(
   }
 
   if (
+    declineEvaluable &&
     trend === 'declining' &&
     revenueVariationPercentage !== null &&
     revenueVariationPercentage <= declineThreshold
@@ -342,6 +346,7 @@ export function buildMyDayBrands({
   lostCustomers,
   forecasts = null,
   rules = MY_DAY_RULES,
+  declineEvaluable = true,
 }) {
   const portfolioRevenue = brands.reduce(
     (total, brand) => total + (current.get(brand.brandKey)?.revenue ?? 0),
@@ -362,6 +367,7 @@ export function buildMyDayBrands({
         trend,
         revenueVariationPercentage,
         rules.attentionDeclineThreshold,
+        declineEvaluable,
       )
       const currentMargin = margin(now.revenue, now.grossProfit)
       const previousMargin = margin(before.revenue, before.grossProfit)

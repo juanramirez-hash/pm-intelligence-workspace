@@ -42,6 +42,7 @@ import {
   buildMonthlySeries,
   buildYearWindowPlan,
   costVisibleForBrand,
+  declineEvaluation,
   periodOptions,
   resolveBrandPeriod,
 } from '../services/brandRules.js'
@@ -228,9 +229,14 @@ const BRAND_COST_FIELDS = [
   'marginVariation',
 ]
 
-/** One MD-001 brand row for each brand, without the portfolio-only share. */
+/**
+ * One MD-001 brand row for each brand, without the portfolio-only share.
+ * EX-001-HOTFIX2: the "en caída" attention waits for the business day
+ * MIN_BUSINESS_DAYS_FOR_DECLINE of an open month (same function as Mi día and Inteligencia).
+ */
 function buildBrandRows({ window, brands, metrics, targets, activeBeforePrevious, lostCustomers, forecasts = null }) {
   return buildMyDayBrands({
+    declineEvaluable: declineEvaluation(window).evaluable,
     window,
     brands,
     current: metrics.current,
@@ -407,6 +413,8 @@ export function createBrandsRouter(pool) {
         ),
         calendarMissingYears: window.calendarMissingYears,
         comparison: window.comparison,
+        // EX-001-HOTFIX2: can the "en caída" attention be judged yet? (open month: from business day 10)
+        declineEvaluation: declineEvaluation(window),
         summary: {
           brands: all.length,
           withSales: all.filter((row) => row.hasSalesInPeriod).length,

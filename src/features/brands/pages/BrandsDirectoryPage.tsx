@@ -19,10 +19,13 @@ import {
   loadBrandDirectory,
 } from '../api/brandsApi'
 
+import {
+  usePortfolioView,
+} from '../../../shared/portfolioView/usePortfolioView'
+
 import type {
   BrandDirectoryResponse,
   BrandDirectoryRow,
-  MyDayView,
 } from '../api/brandsTypes'
 
 import {
@@ -36,6 +39,7 @@ import {
 
 import {
   calendarNotes,
+  declineNote,
 } from '../../../shared/calendar/calendarText'
 
 import {
@@ -190,7 +194,8 @@ export function BrandsDirectoryTable({
 export function BrandsDirectoryPage() {
   const { user } = useAuth()
   const canViewAll = user.scope === 'all'
-  const [view, setView] = useState<MyDayView>('mine')
+  // EX-001-HOTFIX2: the same first view and the same shared choice as Mi día and Pronóstico.
+  const [view, changeView] = usePortfolioView(canViewAll)
   const [period, setPeriod] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
@@ -268,7 +273,7 @@ export function BrandsDirectoryPage() {
                     key={value}
                     type="button"
                     aria-pressed={view === value}
-                    onClick={() => { setView(value); reset() }}
+                    onClick={() => { changeView(value); reset() }}
                     className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                       view === value ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'
                     }`}
@@ -301,7 +306,7 @@ export function BrandsDirectoryPage() {
         <MyDayBlock
           title="Directorio de marcas"
           subtitle={data ? `${formatInteger(data.total)} marcas` : undefined}
-          warnings={[brandReasonMessage(data?.reason)]}
+          warnings={[brandReasonMessage(data?.reason), declineNote(data?.declineEvaluation)]}
           status={status}
           errorMessage={block.error?.message}
           onRetry={block.reload}

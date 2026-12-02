@@ -25,7 +25,24 @@ import {
   variationPercentage,
 } from './myDayRules.js'
 
+/**
+ * EX-001-HOTFIX2: in an OPEN month, the "en caída" reason of the attention of a brand
+ * (a drop of 15 % or worse against the comparable period) counts only from this business
+ * day on. Before it, the month to date is too short to judge a drop: the variation is still
+ * shown, but it does not mark the brand as requiring attention. Lost and inactive brands
+ * count from day 1 and closed months are not affected. Business days are the ones of
+ * businessCalendar.js (Monday to Friday minus the calendar of non-working days).
+ *
+ * ONE constant and ONE function (declineEvaluation) for the three places that judge a drop in an
+ * open month: the Marcas pages, Mi día (reason column and counter) and the "Caída de venta"
+ * signal of Inteligencia. The sales semaphore of the health (3 closed months) and Pronóstico do
+ * not use it.
+ */
+export const MIN_BUSINESS_DAYS_FOR_DECLINE = 10
+
 export const BRAND_RULES = Object.freeze({
+  // The "en caída" attention of the Marcas pages counts from this business day of an open month.
+  minBusinessDaysForDecline: MIN_BUSINESS_DAYS_FOR_DECLINE,
   // Selectable months: the data cutoff month and the 11 before it.
   periodOptions: 12,
   // Monthly series ending at the selected month.
@@ -571,6 +588,25 @@ export function assembleMonthComparison(window, current, previous, costVisible =
       products: { amount: now.products - before.products, percentage: variationPercentage(now.products, before.products) },
       documents: { amount: now.documents - before.documents, percentage: variationPercentage(now.documents, before.documents) },
     },
+  }
+}
+
+/**
+ * EX-001-HOTFIX2: can the "en caída" reason be judged in this period window? An open month
+ * only from the business day MIN_BUSINESS_DAYS_FOR_DECLINE (elapsed days counted with the
+ * business calendar); a closed month always (it has all its days).
+ *
+ * window = the one of resolvePeriodWindow: { periodStatus, workingDays: { elapsed, total } }
+ */
+export function declineEvaluation(window, minWorkingDays = MIN_BUSINESS_DAYS_FOR_DECLINE) {
+  const elapsed = window?.workingDays?.elapsed ?? 0
+  const total = window?.workingDays?.total ?? 0
+
+  return {
+    minWorkingDays,
+    elapsed,
+    total,
+    evaluable: window?.periodStatus !== 'open' || elapsed >= minWorkingDays,
   }
 }
 
