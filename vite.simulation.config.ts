@@ -9,7 +9,7 @@ import {
 
 import {
   appDefine,
-} from './vite.config'
+} from './vite.config.ts'
 
 export default defineConfig({
   define: appDefine,
