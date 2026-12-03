@@ -1,3 +1,12 @@
+# 0.57.0-PRJ-001A Project analysis, server side
+
+- The month close (Mi día, Pronóstico, brand page, Inteligencia) counts ONLY the projects of the latest projects load: a project that is no longer in the file left the report and stops weighing in the close. `pipelineProjectsReport.js` shows the impact of the rule (projects, net and weighted amount that leave the close, by brand) and which projects would have entered without it.
+- Security: `/api/data/projects` and `/api/data/project-billings` are now only for the Data Center (team-wide scope and write access, like `/api/data/summary`); before, any signed-in user could download every project.
+- Migration 046 `project_snapshots` (with rollback and startup check): the history of the projects from the deploy, only the changes, written in the same transaction as each projects load; the migration seeds the baseline and bumps `data_cache_version`.
+- New `GET /api/projects` and `GET /api/projects/export` (brand scope: primary or billed brand, the pipeline is never counted twice): indicators of the month, concentration with alert, pipeline by month and stage, filter options, table and Excel. Named constants: "muy poco facturado" < 10 %, "fecha recorrida" >= 60 days, concentration alert >= 30 %.
+- New read-only script `server/scripts/measureProjects.js`.
+- No screens yet (PRJ-001B).
+
 # 0.57.0-CU-001B-HOTFIX2 "Requieren atención" is por recuperar and caída only
 
 - Clientes: "requieren atención" (filter, counter, indicator and reason) = only "por recuperar" and "caída". Inactivo and Perdido stay as the STATUS (chip and column) with their own filter "Inactivos y perdidos" and their own counter, and no longer count as attention.

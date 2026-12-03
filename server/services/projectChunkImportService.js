@@ -1,4 +1,8 @@
 import {
+  recordProjectSnapshots,
+} from './projectSnapshots.js'
+
+import {
   cancelDataImport,
   completeDataImport,
   createDataImport,
@@ -463,6 +467,7 @@ export async function finalizeProjectChunkImport(
 
     let replacedRows = 0
     let insertedRows = 0
+    let snapshotRows = 0
 
     if (stagedRows > 0) {
       const identityConflictResult =
@@ -588,6 +593,13 @@ export async function finalizeProjectChunkImport(
 
       insertedRows =
         insertResult.rowCount ?? 0
+
+      // PRJ-001A: the history of the projects (what changed since the last load), in this same transaction.
+      snapshotRows =
+        await recordProjectSnapshots(
+          client,
+          importId,
+        )
     }
 
     const completed =
@@ -627,6 +639,7 @@ export async function finalizeProjectChunkImport(
       import: completed,
       insertedRows,
       replacedRows,
+      snapshotRows,
     }
   } catch (error) {
     try {

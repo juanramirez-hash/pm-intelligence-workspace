@@ -12,6 +12,7 @@ import { createForecastRouter } from './routes/forecast.js'
 import { createBrandsRouter } from './routes/brands.js'
 import { createCustomerIntelligenceRouter } from './routes/customerIntelligence.js'
 import { createMyDayRouter } from './routes/myDay.js'
+import { createProjectAnalysisRouter } from './routes/projectAnalysis.js'
 import { createDataStatusRouter } from './routes/dataStatus.js'
 import { createSearchRouter } from './routes/search.js'
 import { createImportBodyParser } from './http/requestLimits.js'
@@ -77,6 +78,15 @@ export function registerBusinessRoutes(app, pool) {
     requireAuth,
     authenticatedUser,
     createCustomerIntelligenceRouter(pool),
+  )
+
+  // PRJ-001: the project analysis module (scope by brand). It is NOT /api/data/projects (the whole file, Data Center
+  // only). Rate limited in index.js.
+  app.use(
+    '/api/projects',
+    requireAuth,
+    authenticatedUser,
+    createProjectAnalysisRouter(pool),
   )
 
   app.use(

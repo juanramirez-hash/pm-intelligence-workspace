@@ -550,3 +550,24 @@ describe('MB-002 orchestration', () => {
     expect(result.byBrand.get('BELDEN')!.close).toBeNull()
   })
 })
+
+describe('PRJ-001A the close counts only the projects of the latest load', () => {
+  it('the pipeline query keeps only the projects whose import is the latest completed projects import', () => {
+    const { sql } = pipelineProjectsQuery('2026-12-01', '2026-12-31', ['UNVUNIVIEW'], true)
+
+    expect(sql).toContain("p.import_id = (")
+    expect(sql).toContain("i.dataset_type = 'projects' AND i.status = 'completed'")
+    expect(sql).toContain('ORDER BY i.completed_at DESC NULLS LAST, i.id DESC')
+    // The same ordering as loadLatestImports (the import the freshness of the pipeline is read from).
+    expect(sql).toContain('LIMIT 1')
+  })
+
+  it('every pipeline of the close (Mi día, Pronóstico, brand, Inteligencia) reads the projects through that one query', async () => {
+    const { readFileSync } = await import('node:fs')
+    const source = readFileSync('server/services/forecastService.js', 'utf8')
+
+    // The only read of the pipeline of projects (the other mention is the brand of an invoice, a LEFT JOIN).
+    expect(source.match(/FROM projects p/g)).toHaveLength(1)
+    expect(source).toContain("projectInLatestImportSql('p')")
+  })
+})

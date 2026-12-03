@@ -329,6 +329,11 @@ app.use(
   createApiRateLimit(),
 )
 
+app.use(
+  '/api/projects',
+  createApiRateLimit(),
+)
+
 registerBusinessRoutes(app, pool)
 
 // C-001A: the catalog of the Data Center (summary of the 11 datasets, no rows). Same access as the
@@ -392,17 +397,23 @@ app.use(
   createPurchaseRequestsRouter(pool),
 )
 
+// PRJ-001A: the whole project file (customers, BD, executives, amounts of every brand) is for the Data Center only:
+// team-wide scope and write access, like the imports and /api/data/summary. The project analysis module reads
+// GET /api/projects, which applies the brand scope of the user.
 app.use(
   '/api/data/projects',
   requireAuth,
   authenticatedUser,
+  requireDataImportAccess,
   createProjectsRouter(pool),
 )
 
+// PRJ-001A: the same access as /api/data/projects (invoices of every project, summary and reconciliation).
 app.use(
   '/api/data/project-billings',
   requireAuth,
   authenticatedUser,
+  requireDataImportAccess,
   createProjectBillingsRouter(pool),
 )
 

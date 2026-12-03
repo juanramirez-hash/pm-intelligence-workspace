@@ -29,6 +29,7 @@ import { loadLatestImports } from '../services/myDayAvailabilityService.js'
 import { monthEnd, shiftMonth } from '../services/metricPeriods.js'
 import { resolvePeriodWindow } from '../services/myDayRules.js'
 import { loadActiveBrandKeys, loadDataCutoff } from '../services/myDayService.js'
+import { isFromLatestImport } from '../services/projectsLatestImport.js'
 import { openReadOnlyPool } from './lib/readOnlyPool.js'
 
 const argument = (name) => process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null
@@ -97,6 +98,13 @@ export function buildPipelineRows({ projects, rates, billed, billings, imports, 
     else if (!closing) reason = 'mes cerrado o sin días hábiles restantes'
     else if (!projectsImport) reason = 'sin carga de proyectos'
 
+    // PRJ-001A: the close counts ONLY the projects of the latest load (the same rule as forecastService). The reason
+    // above (without this rule) says whether it WOULD have entered: that is the impact of the rule.
+    const fromLatest = isFromLatestImport(project, latestImportId)
+    const enteredBeforeRule = reason === null
+
+    if (reason === null && !fromLatest) reason = 'no viene en la última carga de proyectos'
+
     const origin = importById.get(project.importId)
     const invoices = billings.get(project.projectId) ?? { lines: 0, documents: 0, lastBillingDate: null, linesAfterImport: 0, linesInMonth: 0 }
 
@@ -109,14 +117,32 @@ export function buildPipelineRows({ projects, rates, billed, billings, imports, 
       netMxn: contribution.netMxn,
       weightedMxn: contribution.weightedMxn,
       enters: reason === null,
+      enteredBeforeRule,
       reason,
       importId: project.importId,
       importFile: origin?.file_name ?? null,
       importDate: origin ? localDateKey(origin.uploaded_at, MY_DAY_AVAILABILITY_RULES.freshness.timeZone) : null,
-      fromLatestImport: project.importId === latestImportId,
+      fromLatestImport: fromLatest,
       invoices,
     }
   })
+}
+
+/**
+ * PRJ-001A: what the rule "only the latest load" takes out of the close: the projects that WOULD have entered before it
+ * (same stage, date, scope, rate) and come from an older load, with their weighted amount.
+ */
+export function ruleImpact(rows) {
+  const out = rows.filter((row) => row.enteredBeforeRule && !row.fromLatestImport)
+  const sum = (key) => out.reduce((total, row) => total + (row[key] ?? 0), 0)
+
+  return {
+    projects: out.length,
+    amountMxn: sum('netMxn'),
+    weightedMxn: sum('weightedMxn'),
+    byBrand: totalsBy(out, (row) => row.brandLabel ?? '(sin marca)'),
+    top: [...out].sort((a, b) => (b.weightedMxn ?? 0) - (a.weightedMxn ?? 0)),
+  }
 }
 
 /** Totals by group: count, amount to close in MXN, net, weighted, and how many come from an earlier import. */
@@ -150,14 +176,14 @@ export function formatTotals(title, groups) {
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
 
 export function formatCsv(rows) {
-  const header = ['proyecto', 'nombre', 'cliente', 'marca', 'etapa', 'estado_forecast', 'fecha_por_facturar', 'clase', 'moneda', 'monto_por_cerrar', 'tipo_cambio', 'monto_mxn', 'facturado_despues_de_la_carga_mxn', 'neto_mxn', 'ponderado_mxn', 'entra_al_cierre', 'motivo', 'carga_id', 'carga_archivo', 'carga_fecha', 'de_la_ultima_carga', 'lineas_facturas', 'documentos_activos', 'ultima_factura', 'lineas_despues_de_la_carga', 'lineas_en_el_mes']
+  const header = ['proyecto', 'nombre', 'cliente', 'marca', 'etapa', 'estado_forecast', 'fecha_por_facturar', 'clase', 'moneda', 'monto_por_cerrar', 'tipo_cambio', 'monto_mxn', 'facturado_despues_de_la_carga_mxn', 'neto_mxn', 'ponderado_mxn', 'entra_al_cierre', 'motivo', 'carga_id', 'carga_archivo', 'carga_fecha', 'de_la_ultima_carga', 'habria_entrado_sin_la_regla', 'lineas_facturas', 'documentos_activos', 'ultima_factura', 'lineas_despues_de_la_carga', 'lineas_en_el_mes']
 
   return [
     header.join(','),
     ...rows.map((row) => [
       row.projectId, row.name, row.customerName, row.brandLabel, row.statusCode, row.stage, row.estimatedBillingDate, row.class, row.currency,
       row.amountToClose, row.rate, row.amountMxn, row.billedAfterImportMxn, row.netMxn, row.weightedMxn, row.enters ? 'sí' : 'no', row.reason,
-      row.importId, row.importFile, row.importDate, row.fromLatestImport ? 'sí' : 'no',
+      row.importId, row.importFile, row.importDate, row.fromLatestImport ? 'sí' : 'no', row.enteredBeforeRule ? 'sí' : 'no',
       row.invoices.lines, row.invoices.documents, row.invoices.lastBillingDate, row.invoices.linesAfterImport, row.invoices.linesInMonth,
     ].map(csvCell).join(',')),
   ].join('\n')
@@ -255,6 +281,7 @@ async function main() {
     })
     const entering = rows.filter((row) => row.enters)
     const enteringWeighted = entering.reduce((total, row) => total + row.weightedMxn, 0)
+    const impact = ruleImpact(rows)
 
     const lines = [
       `Pipeline de proyectos 05–06 · ${period} · "Todas" · corte ${dataCutoff}`,
@@ -268,6 +295,12 @@ async function main() {
       `  pipeline bruto del cierre ${money(forecast.portfolio.pipelineRaw)} · ponderado ${money(forecast.portfolio.pipelineWeighted)}`,
       `  esta lista (los que entran) bruto ${money(entering.reduce((total, row) => total + row.netMxn, 0))} · ponderado ${money(enteringWeighted)} · ${entering.length} proyectos`,
       `  diferencia de ponderado ${money(forecast.portfolio.pipelineWeighted - enteringWeighted)}`,
+      '',
+      'Regla "el cierre cuenta SOLO proyectos de la última carga" (PRJ-001A):',
+      `  sale del cierre: ${impact.projects} proyectos, monto neto ${money(impact.amountMxn)}, PONDERADO ${money(impact.weightedMxn)}`,
+      `  el ponderado del cierre sin la regla habría sido ${money(forecast.portfolio.pipelineWeighted + impact.weightedMxn)} (con la regla: ${money(forecast.portfolio.pipelineWeighted)})`,
+      ...impact.byBrand.map((group) => `    ${pad(group.key, 26)} ${pad(group.count, 4)} proyectos · ponderado ${money(group.weightedMxn)}`),
+      ...impact.top.slice(0, 15).map((row) => `    ${pad(row.projectId, 12)} ${pad(row.brandLabel ?? '(sin marca)', 20)} et ${row.statusCode} · fecha ${row.estimatedBillingDate} · ponderado ${money(row.weightedMxn)} · carga #${row.importId} ${row.importDate ?? ''}`),
       '',
       ...formatTotals('Por etapa y clase de fecha por facturar (todos los 05–06):', totalsBy(rows, (row) => `${row.statusCode} · ${row.class}`)),
       '  (el ponderado de las filas "vencida", "futura" o "sin fecha" NO entra al cierre: se muestra solo para ver su tamaño)',

@@ -53,6 +53,10 @@ import {
   loadTargets,
 } from './myDayService.js'
 
+import {
+  projectInLatestImportSql,
+} from './projectsLatestImport.js'
+
 const toNumber = (value) => {
   const parsed = Number(value)
 
@@ -62,7 +66,7 @@ const toNumber = (value) => {
 // -- SQL building blocks ---------------------------------------------------------
 
 /** Same normalization as the reconciliation (document numbers). */
-const normalized = (column) =>
+export const normalized = (column) =>
   `REGEXP_REPLACE(UPPER(BTRIM(COALESCE(${column}, ''))), '[[:space:]]+', ' ', 'g')`
 
 /**
@@ -72,7 +76,7 @@ const normalized = (column) =>
  * rules as projectBillingReconciliationReadService.js and the client
  * reconciliation (a project document is "matched" when it exists in sales).
  */
-const PROJECT_DOCUMENTS_CTE = `
+export const PROJECT_DOCUMENTS_CTE = `
   billing_lines AS (
     SELECT project_id, billing_date, is_voided, line_key,
            CASE WHEN NULLIF(BTRIM(internal_id), '') IS NOT NULL
@@ -242,6 +246,10 @@ export async function loadDatasetPeriods(pool) {
  * Projects of stages 03-06 billing inside the month, not repeated. The brand is
  * the primary brand of the project; a project without one only counts in the
  * portfolio when includeUnattributed (view "Todas").
+ *
+ * PRJ-001A (Juan): ONLY the projects of the LATEST projects load. A project that is no
+ * longer in the file keeps its last stage and date but left the report (billed,
+ * cancelled or filtered out): it does not weigh in the close (projectsLatestImport.js).
  */
 export function pipelineProjectsQuery(from, to, brandKeys, includeUnattributed) {
   return {
@@ -253,6 +261,7 @@ export function pipelineProjectsQuery(from, to, brandKeys, includeUnattributed) 
             FROM projects p
            WHERE p.forecast_stage IN ('mature', 'potential')
              AND NOT p.is_duplicate
+             AND ${projectInLatestImportSql('p')}
              AND p.estimated_billing_date BETWEEN $1::DATE AND $2::DATE
              AND (brand_key(p.primary_brand) = ANY($3::TEXT[])
                   OR ($4::BOOLEAN AND brand_key(p.primary_brand) IS NULL))`,

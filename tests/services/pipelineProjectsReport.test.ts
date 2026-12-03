@@ -14,6 +14,7 @@ import {
   classOfDate,
   formatCsv,
   formatTotals,
+  ruleImpact,
   totalsBy,
 } from '../../server/scripts/pipelineProjectsReport.js'
 
@@ -136,11 +137,11 @@ describe('MB-002-HOTFIX1 pipeline report: totals and output', () => {
     expect(totals.find((group: { key: string }) => group.key === '05 · del mes')).toMatchObject({ earlierImport: 1 })
   })
 
-  it('totals of what enters, by origin import', () => {
+  it('totals of what enters, by origin import: PRJ-001A, only the latest load enters', () => {
     const entering = rows.filter((row: { enters: boolean }) => row.enters)
     const byImport = totalsBy(entering, (row: { importId: number, fromLatestImport: boolean }) => `#${row.importId} ${row.fromLatestImport ? '(última)' : '(anterior)'}`)
 
-    expect(byImport.map((group: { key: string, count: number }) => [group.key, group.count])).toEqual([['#12 (anterior)', 1], ['#20 (última)', 1]])
+    expect(byImport.map((group: { key: string, count: number }) => [group.key, group.count])).toEqual([['#20 (última)', 1]])
     expect(formatTotals('Titulo', byImport)[0]).toBe('Titulo')
   })
 
@@ -152,6 +153,44 @@ describe('MB-002-HOTFIX1 pipeline report: totals and output', () => {
     expect(csv[3]).toContain('"la fecha por facturar es vencida"')
     expect(csv[2]).toContain('"proyectos-oct.xlsx"')
     expect(csv[2]).toContain('"no"')
+  })
+})
+
+describe('PRJ-001A pipeline report: the close counts ONLY the projects of the latest load', () => {
+  const rows = rowsFor([
+    project({ projectId: 'LIVE', amountToClose: 1000 }),
+    project({ projectId: 'GONE', amountToClose: 5000, importId: 12 }),
+    project({ projectId: 'GONE-OCT', amountToClose: 700, importId: 12, estimatedBillingDate: '2026-10-01' }),
+  ])
+  const byId = (id: string) => rows.find((row: { projectId: string }) => row.projectId === id)
+
+  it('a project of an older load does not enter, and the reason says why', () => {
+    expect(byId('LIVE')).toMatchObject({ enters: true, fromLatestImport: true, reason: null })
+    expect(byId('GONE')).toMatchObject({ enters: false, fromLatestImport: false, reason: 'no viene en la última carga de proyectos', weightedMxn: 80_000 })
+  })
+
+  it('the other reasons keep their priority (a project of an older load with a past date is "vencida" first)', () => {
+    expect(byId('GONE-OCT')).toMatchObject({ enters: false, reason: 'la fecha por facturar es vencida', enteredBeforeRule: false })
+  })
+
+  it('the impact of the rule: what would have entered and no longer does, by brand, with its weighted amount', () => {
+    const impact = ruleImpact(rows)
+
+    expect(impact.projects).toBe(1)
+    expect(impact.weightedMxn).toBe(80_000)
+    expect(impact.amountMxn).toBe(100_000)
+    expect(impact.byBrand.map((group: { key: string, count: number }) => [group.key, group.count])).toEqual([['UNV (UNIVIEW)', 1]])
+    expect(impact.top[0]).toMatchObject({ projectId: 'GONE' })
+  })
+
+  it('without a projects load nothing is "from the latest load" and nothing enters', () => {
+    const none = rowsFor([project()], { latestImportId: null, projectsImport: null })
+
+    expect(none[0]).toMatchObject({ enters: false, fromLatestImport: false })
+  })
+
+  it('the CSV says which ones would have entered without the rule', () => {
+    expect(formatCsv(rows).split('\n')[0]).toContain('habria_entrado_sin_la_regla')
   })
 })
 
