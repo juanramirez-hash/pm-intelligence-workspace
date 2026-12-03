@@ -305,3 +305,38 @@ export const SORT_OPTIONS: ReadonlyArray<{ id: string, label: string, sort: Proj
 export function sortOptionId(sort: ProjectsSort, dir: ProjectsDirection): string {
   return (SORT_OPTIONS.find((option) => option.sort === sort && option.dir === dir) ?? SORT_OPTIONS[0]!).id
 }
+
+// -- PRJ-001C: year over year of the project invoicing ---------------------------------------------------
+
+export const YEAR_PANEL_TITLE = 'Año contra año de la facturación de proyectos'
+export const YEAR_LOADING_ALL = 'Calculando comparativo de todas las marcas…'
+export const YEAR_COST_HIDDEN_NOTE = 'Utilidad bruta y margen no se muestran: no tienes acceso a los costos de todas las marcas de esta selección.'
+
+/**
+ * Request key of the year over year; null = do not call. Mis marcas loads at once; Todas only after the user opens it
+ * (the panel is collapsed as the one of Marcas is). The key carries what the call depends on: the view, the month and
+ * the filters (the stage, the search, the order and the page do not apply to invoices).
+ */
+export function yearRequestKey(view: ProjectsView, expanded: boolean, state: ProjectsFilters & { month: string }): string | null {
+  if (view !== 'mine' && !expanded) {
+    return null
+  }
+
+  return ['project-year', view, state.month, state.brand, state.pm, state.bd, state.executive, state.branch].join('|')
+}
+
+/** "Sin datos de facturas de proyecto antes de 2 de enero de 2025" (never a zero for what is not covered). */
+export function coverageNote(from: string | null | undefined): string {
+  return from
+    ? `Sin datos de facturas de proyecto antes de ${formatDate(from)}`
+    : 'Sin facturas de proyecto registradas'
+}
+
+/** Percentage points of the share of the total sales: "+0.4 pp". */
+export function sharePointsText(points: number | null | undefined): string {
+  if (typeof points !== 'number' || !Number.isFinite(points)) {
+    return EMPTY_VALUE
+  }
+
+  return `${points > 0 ? '+' : ''}${points.toFixed(1)} pp`
+}

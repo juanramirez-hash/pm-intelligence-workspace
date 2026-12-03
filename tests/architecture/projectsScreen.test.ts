@@ -72,10 +72,21 @@ describe('PRJ-001B the screens read /api/projects only', () => {
     }
   })
 
-  it('the only server paths are /api/projects and /api/projects/export', () => {
+  it('the only server paths are /api/projects, /api/projects/export and (PRJ-001C) /api/projects/year-over-year', () => {
     const api = code(join(ROOT, 'src', 'features', 'projects', 'api', 'projectsApi.ts'))
+    const allowed = ['/api/projects', '/api/projects/export', '/api/projects/year-over-year']
+    const paths = api.match(/\/api\/[a-z/-]+/g) ?? []
 
-    expect(api.match(/\/api\/[a-z/-]+/g)?.every((path) => path === '/api/projects' || path === '/api/projects/export')).toBe(true)
+    expect(paths.every((path) => allowed.includes(path))).toBe(true)
+    expect(paths).toContain('/api/projects/year-over-year')
+  })
+
+  it('PRJ-001C: the year over year only says what the server sent (no windows, calendar, costs or sums of its own)', () => {
+    const panel = code(join(ROOT, 'src', 'features', 'projects', 'components', 'ProjectsYearComparison.tsx'))
+
+    expect(panel).not.toMatch(/new Date|Date\.parse|weekdays|businessDays|grossProfit\s*[-/*]|revenue\s*[-/*]/)
+    expect(panel).toContain('variationNote')
+    expect(panel).toContain('missingCalendarNote')
   })
 
   it('the old browser code of projects (core/business) is not used by the screen', () => {

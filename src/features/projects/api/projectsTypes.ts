@@ -185,3 +185,79 @@ export interface ProjectsExportResponse {
   columns: Array<{ key: string, label: string }>
   rows: Array<Record<string, string | number | null>>
 }
+
+// -- PRJ-001C: year over year of the project invoicing ---------------------------------------------------
+
+/** One window (month equivalent, year to date or a whole year) of the project invoices. */
+export interface ProjectYearWindow {
+  year: number
+  periodId: string
+  dateFrom: string
+  dateTo: string
+  workingDays: number
+  revenue: number
+  // The sales of ALL the documents of the scope in the same window (the denominator of the share).
+  totalRevenue: number | null
+  share: number | null
+  grossProfit: number | null
+  grossMargin: number | null
+  projects: number
+  clients: number
+}
+
+export interface ProjectYearVariationSet {
+  revenue: { amount: number | null, percentage: number | null }
+  grossProfit: { amount: number | null, percentage: number | null }
+  grossMarginPoints: number | null
+  projects: { amount: number | null, percentage: number | null }
+  clients: { amount: number | null, percentage: number | null }
+  sharePoints: number | null
+}
+
+export interface ProjectYearSlots {
+  current: ProjectYearWindow | null
+  previousYear: ProjectYearWindow | null
+  twoYearsBack: ProjectYearWindow | null
+  // True when the project invoices on record do not cover the window: its column is "—", never 0.
+  incomplete: { previousYear: boolean, twoYearsBack: boolean }
+  variations: {
+    vsPreviousYear: ProjectYearVariationSet | null
+    vsTwoYearsBack: ProjectYearVariationSet | null
+  }
+}
+
+export interface ProjectYearDecline {
+  minWorkingDays: number
+  elapsed: number
+  total: number
+  evaluable: boolean
+}
+
+export interface ProjectYearOverYear {
+  available: boolean
+  currentYear: number
+  closed?: boolean
+  description?: string
+  calendarMissingYears?: number[]
+  holidaysExcluded?: boolean
+  costHidden: boolean
+  realizedOnly?: boolean
+  declineEvaluation: ProjectYearDecline | null
+  // The first and the last project invoice on record, and the windows (keys of the plan) it does not cover.
+  coverage: { from: string | null, to: string | null, incomplete: string[] }
+  monthly?: ProjectYearSlots
+  ytd?: ProjectYearSlots
+  annual?: ProjectYearSlots
+}
+
+export interface ProjectsYearResponse {
+  ok: true
+  view: ProjectsView
+  brandScope: string
+  dataCutoff: string | null
+  brand?: string | null
+  period?: string
+  costHidden?: boolean
+  reason?: string
+  yearOverYear: ProjectYearOverYear | null
+}

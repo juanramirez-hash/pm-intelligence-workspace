@@ -3,6 +3,10 @@
 // the pipeline and the table with its order, the Excel and the pager. The page (ProjectsPage) owns the URL, the view
 // and the call; the tests render this view with sample answers.
 
+import type {
+  ReactNode,
+} from 'react'
+
 import {
   CalendarDays,
   FolderKanban,
@@ -75,6 +79,8 @@ export interface ProjectsViewProps {
   onClear: () => void
   // The call of the Excel: the same filters as the table.
   loadExport: () => Promise<ProjectsExportResponse>
+  // PRJ-001C: the year over year of the project invoicing (its own call, loading and error; the page provides it).
+  yearPanel?: ReactNode
 }
 
 /** The options of a select, plus the value of the URL when the server no longer lists it (a stale link still shows). */
@@ -133,6 +139,7 @@ export function ProjectsView({
   onViewChange,
   onClear,
   loadExport,
+  yearPanel = null,
 }: ProjectsViewProps) {
   const options = data?.options
   const month = data?.month ?? state.month
@@ -255,6 +262,8 @@ export function ProjectsView({
         {data ? (
           <>
             <ProjectsIndicatorsGrid indicators={data.indicators} history={data.history} month={data.month} />
+
+            {yearPanel}
 
             <div className="grid gap-6 xl:grid-cols-2">
               <ProjectsConcentrationBlock concentration={data.concentration} month={data.month} />

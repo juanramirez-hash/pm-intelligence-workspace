@@ -48,6 +48,10 @@ import {
 } from '../components/ProjectsView'
 
 import {
+  ProjectsYearPanel,
+} from '../components/ProjectsYearComparison'
+
+import {
   DEFAULT_URL_STATE,
   EMPTY_FILTERS,
   parseProjectsSearch,
@@ -121,6 +125,8 @@ export function ProjectsPage() {
       onViewChange={(next) => { changeView(next); apply({ ...state, offset: 0 }) }}
       onClear={() => apply({ ...DEFAULT_URL_STATE, ...EMPTY_FILTERS, month: state.month, sort: state.sort, dir: state.dir })}
       loadExport={() => loadProjectsExport(request)}
+      // Keyed by the view: Todas starts collapsed again and Mis marcas opens by itself.
+      yearPanel={<ProjectsYearPanel key={view} view={view} request={request} />}
     />
   )
 }

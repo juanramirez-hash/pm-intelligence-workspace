@@ -10,9 +10,25 @@
 // in memory, after the reads.
 
 import {
+  buildYearWindowPlan,
+  costVisibleForPortfolio,
+  declineEvaluation,
+} from './brandRules.js'
+
+import {
+  loadWindowRevenue,
+  mapYearWindows,
+  yearWindowsStatement,
+} from './brandsService.js'
+
+import {
   FORECAST_RULES,
   pipelineContribution,
 } from './forecastRules.js'
+
+import {
+  assembleProjectYear,
+} from './projectYearRules.js'
 
 import {
   PROJECT_DOCUMENTS_CTE,
@@ -516,5 +532,120 @@ export async function loadProjectsModule(pool, input) {
     total: sorted.length,
     hasMore: paged ? offset + limit < sorted.length : false,
     rows: (paged ? sorted.slice(offset, offset + limit) : sorted).map(decorate),
+  }
+}
+
+// -- Year over year of the project invoicing (PRJ-001C) -----------------------------------------------
+
+/**
+ * The first and the last project invoice on record (active lines of project_billings): where the coverage of the
+ * comparison starts. A window that starts before the first one has no data (it is "—", never 0).
+ */
+export const projectCoverageQuery = () => ({
+  sql: `SELECT MIN(billing_date)::TEXT AS first_date, MAX(billing_date)::TEXT AS last_date
+          FROM project_billings
+         WHERE NOT is_voided`,
+  params: [],
+})
+
+export async function loadProjectCoverage(pool) {
+  const { sql, params } = projectCoverageQuery()
+  const row = (await pool.query(sql, params)).rows[0] ?? {}
+
+  return { from: toDate(row.first_date), to: toDate(row.last_date) }
+}
+
+// The text of the file that each filter compares with (the same columns as the table of the module).
+const FILTER_COLUMNS = Object.freeze({
+  pm: 'p.assigned_product_manager',
+  bd: 'p.assigned_business_developer',
+  executive: 'p.sales_executive',
+  branch: 'p.location',
+})
+
+/**
+ * The sums of the project invoices in each window of the comparison of the portfolio (MB-001C: the SAME statement,
+ * yearWindowsStatement, with the project invoices as the sales): the sales lines whose document is a project document
+ * of the month close (PROJECT_DOCUMENTS_CTE, the rule of "Facturado del mes"), in the brands of the selection
+ * (the brand of each ITEM; null = every brand) and, when a filter of the screen is on, of the projects that have that
+ * PM, BD, executive or branch (the text of the file; "sin asignar" = empty). The stage and the search do not apply.
+ * "products" counts the distinct projects; "customers", the customers with a project invoice.
+ */
+export function projectYearWindowsQuery(selection, filters, windows) {
+  const params = []
+  const conditions = []
+
+  if (selection !== null) {
+    params.push(selection)
+    conditions.push(`brand_key(f.brand) = ANY($${params.length}::TEXT[])`)
+  }
+
+  for (const [name, column] of Object.entries(FILTER_COLUMNS)) {
+    const value = filters?.[name]
+
+    if (value === undefined || value === null || value === '') {
+      continue
+    }
+
+    if (value === PROJECT_RULES.noValue) {
+      conditions.push(`NULLIF(BTRIM(${column}), '') IS NULL`)
+    } else {
+      params.push(value)
+      conditions.push(`NULLIF(BTRIM(${column}), '') = $${params.length}`)
+    }
+  }
+
+  return yearWindowsStatement(windows, conditions.length > 0 ? conditions.join(' AND ') : null, params, {
+    prefix: `${PROJECT_DOCUMENTS_CTE},`,
+    source: `sales_facts f
+              JOIN project_documents d ON d.document_number = ${normalized('f.document_number')} AND f.document_number <> ''
+              LEFT JOIN projects p ON p.project_id = d.project_id`,
+    productKey: 'd.project_id',
+  })
+}
+
+export async function loadProjectYearWindows(pool, selection, filters, windows) {
+  const { sql, params } = projectYearWindowsQuery(selection, filters, windows)
+
+  return mapYearWindows((await pool.query(sql, params)).rows)
+}
+
+/**
+ * Year over year of the project invoicing for a view, a month and the filters of the screen.
+ *
+ * @param {{ query: Function }} pool
+ * @param {{ brandKeys: string[] | null, brand?: string | null, month?: string, filters?: object, dataCutoff: string,
+ *   calendar: object, costScope: object }} input
+ *   brandKeys = the brands of the view (null = every brand); brand = the brand filter (inside the view);
+ *   month = YYYY-MM; "all" or empty compares the month of the data cutoff.
+ */
+export async function loadProjectYearOverYear(pool, input) {
+  const { brandKeys, brand = null, filters = {}, dataCutoff, calendar, costScope } = input
+  const selection = brand ? [brand] : brandKeys
+  const period = input.month && input.month !== 'all' ? input.month : dataCutoff.slice(0, 7)
+  // The windows are the ones of the comparison of the portfolio of brands (CAL-001: the same calendar).
+  const plan = buildYearWindowPlan(period, dataCutoff, calendar)
+  const costVisible = costVisibleForPortfolio(costScope, selection)
+  const evaluation = declineEvaluation(resolvePeriodWindow(period, dataCutoff, calendar))
+  const coverage = await loadProjectCoverage(pool)
+  const [metrics, totals] = plan.available
+    ? await Promise.all([
+      loadProjectYearWindows(pool, selection, filters, plan.windows),
+      loadWindowRevenue(pool, selection, plan.windows),
+    ])
+    : [new Map(), new Map()]
+
+  return {
+    period,
+    costHidden: !costVisible,
+    yearOverYear: assembleProjectYear({
+      plan,
+      metrics,
+      totals,
+      coverage,
+      costVisible,
+      evaluation,
+      calendar,
+    }),
   }
 }

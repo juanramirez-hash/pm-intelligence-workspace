@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const services = vi.hoisted(() => ({ loadProjectsModule: vi.fn() }))
+const services = vi.hoisted(() => ({ loadProjectsModule: vi.fn(), loadProjectYearOverYear: vi.fn() }))
 
 vi.mock('../../server/services/projectsService.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -80,6 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   myDay.loadDataCutoff.mockResolvedValue('2026-12-03')
   services.loadProjectsModule.mockResolvedValue(MODULE)
+  services.loadProjectYearOverYear.mockResolvedValue({ period: '2026-12', costHidden: false, yearOverYear: { available: true } })
 })
 
 const inputOf = () => services.loadProjectsModule.mock.calls[0]![1]
@@ -215,5 +216,50 @@ describe('PRJ-001 the mount', () => {
     expect(read('server', 'registerBusinessRoutes.js')).toMatch(/'\/api\/projects',\s+requireAuth,\s+authenticatedUser,\s+createProjectAnalysisRouter\(pool\)/)
     expect(read('server', 'index.js')).toMatch(/'\/api\/projects',\s+createApiRateLimit\(\)/)
     expect(read('server', 'routes', 'projectAnalysis.js')).toContain('router.use(requireBrandScope)')
+  })
+})
+
+describe('PRJ-001C GET /api/projects/year-over-year', () => {
+  const yearInput = () => services.loadProjectYearOverYear.mock.calls[0]![1]
+
+  it('the same scope as the table: mine by default, "all" only with team-wide scope, a brand inside the view', async () => {
+    await call('/year-over-year', request(PM))
+    await call('/year-over-year', request(ADMIN, { view: 'all' }))
+
+    expect(services.loadProjectYearOverYear.mock.calls[0]![1].brandKeys).toEqual(['UNVUNIVIEW', 'ZKTECO'])
+    expect(services.loadProjectYearOverYear.mock.calls[1]![1].brandKeys).toBeNull()
+    expect((await call('/year-over-year', request(PM, { view: 'all' }))).status).toHaveBeenCalledWith(403)
+    expect((await call('/year-over-year', request(PM, { brand: 'HIKVISION' }))).status).toHaveBeenCalledWith(403)
+    expect((await call('/year-over-year', request(ADMIN, { month: '2026-13' }))).status).toHaveBeenCalledWith(400)
+  })
+
+  it('passes the month, the filters of the screen and the cost scope of the user to the read', async () => {
+    await call('/year-over-year', request(PM, { month: '2026-11', brand: 'zkteco', pm: 'RH100 ANA PM', bd: '__none__', executive: 'RH300', branch: 'CDMX', stage: '05', q: 'torre' }))
+
+    expect(yearInput()).toMatchObject({
+      month: '2026-11',
+      brand: 'ZKTECO',
+      dataCutoff: '2026-12-03',
+      filters: { pm: 'RH100 ANA PM', bd: '__none__', executive: 'RH300', branch: 'CDMX', stage: '05', q: 'torre' },
+    })
+    // The cost scope is the one of the user (SEC-003D): this PM has no cost access.
+    expect(yearInput().costScope).toBeDefined()
+  })
+
+  it('answers the comparison with the view, the rules and no cache; without sales loaded it says so', async () => {
+    const res = await call('/year-over-year', request(ADMIN))
+
+    expect(bodyOf(res)).toMatchObject({ ok: true, view: 'mine', period: '2026-12', costHidden: false, yearOverYear: { available: true }, dataCutoff: '2026-12-03' })
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
+
+    myDay.loadDataCutoff.mockResolvedValue(null)
+
+    const empty = await call('/year-over-year', request(ADMIN))
+
+    expect(bodyOf(empty)).toMatchObject({ reason: 'no-sales-data', yearOverYear: null })
+  })
+
+  it('no session 401; it is part of the same mount (nothing new to register)', async () => {
+    expect((await call('/year-over-year', request(undefined))).status).toHaveBeenCalledWith(401)
   })
 })

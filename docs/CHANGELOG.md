@@ -1,3 +1,13 @@
+# 0.57.0-PRJ-001C Year over year of the project invoicing
+
+- New `GET /api/projects/year-over-year` and a panel in /projects ("Año contra año de la facturación de proyectos"): Mes equivalente, Acumulado YTD and Cierre anual with the columns of the portfolio of Marcas (year, year -1, year -2, vs year -1, vs year -2), the same windows and business-day calendar, for the project invoices of the scope and filters of the screen (Mis marcas / Todas, brand, PM, BD, executive, branch; stage and search do not apply).
+- Concepts: project invoicing (same rule as "Facturado del mes"), its % of the total sales of the scope, gross profit and margin ("—" without access to the costs of every brand of the selection, SEC-003D), projects invoiced and customers with a project invoice (distinct). Only what was realized: no projection.
+- Coverage: a window that starts before the first project invoice on record is "—" (with its variations) and says "Sin datos de facturas de proyecto antes de <fecha>", never 0; a covered window without invoices is a real 0. An open month does not compare before business day 10 (same rule as Marcas). The annual close shows the year in course up to the cutoff, with no variation.
+- Mis marcas opens by itself; Todas is collapsed with "Ver comparativo" until asked. Own call, loading and error.
+- `yearWindowsStatement` (brandsService) takes options (prefix, source, productKey; the SQL of Marcas does not change) and `windowRevenueQuery` gives the total sales per window; the rules specific to projects are in `projectYearRules.js`.
+- New read-only script `server/scripts/measureProjectYear.js` (coverage by month, time of Todas and of a PM, EXPLAIN).
+- No migrations.
+
 # 0.57.0-PRJ-001B Project analysis screen
 
 - New screen `/projects` (menu Análisis > Proyectos, after Pronóstico) on `GET /api/projects`: filters (brand, PM, BD, executive, branch, stage, search) and the billing month in the URL, the 5 indicators, the concentration with the red alert from 30 %, the pipeline by month and stage, the table of 50 with the billed brands, the date notices, USD and MXN, % facturado ("—" without data) and the weighted amount, 6 orders and the Excel of the whole list (same button as the brand lists).

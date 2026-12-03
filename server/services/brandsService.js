@@ -174,7 +174,19 @@ export async function loadBrandSalesDates(pool, brandKeys) {
  *   counted. Same result as COUNT(DISTINCT key) FILTER (WHERE window): a key
  *   counts in a window if and only if one of its rows falls inside it.
  */
-function yearWindowsStatement(windows, brandCondition, leadingParams) {
+/**
+ * PRJ-001C: the same statement for another set of sales lines (the project invoices of the project analysis). The defaults
+ * are the sales of the brand comparisons (the SQL does not change for them). options:
+ *   prefix     CTEs written BEFORE `scoped` (each one ends with a comma);
+ *   source     the FROM of `scoped` (the sales_facts alias is f);
+ *   productKey what the "products" count counts (the project id for the project invoices).
+ */
+export function yearWindowsStatement(windows, brandCondition, leadingParams, options = {}) {
+  const {
+    prefix = '',
+    source = 'sales_facts f',
+    productKey = "NULLIF(UPPER(BTRIM(f.product_name)), '')",
+  } = options
   const params = [...leadingParams]
   const refs = windows.map((window) => {
     params.push(window.key, window.dateFrom, window.dateTo)
@@ -211,12 +223,12 @@ function yearWindowsStatement(windows, brandCondition, leadingParams) {
     : 'WHERE f.sale_date BETWEEN'
 
   return {
-    sql: `WITH scoped AS (
+    sql: `WITH ${prefix}scoped AS (
             SELECT f.sale_date, f.revenue, f.gross_profit, f.quantity,
                    NULLIF(f.document_number, '') AS document_key,
                    NULLIF(f.customer_id, '') AS customer_key,
-                   NULLIF(UPPER(BTRIM(f.product_name)), '') AS product_key
-              FROM sales_facts f
+                   ${productKey} AS product_key
+              FROM ${source}
              ${where} LEAST(${refs.map((ref) => ref.from).join(', ')})
                                      AND GREATEST(${refs.map((ref) => ref.to).join(', ')})
           ),
@@ -255,7 +267,7 @@ export function portfolioYearWindowsQuery(brandKeys, windows) {
     : yearWindowsStatement(windows, 'brand_key(f.brand) = ANY($1::TEXT[])', [brandKeys])
 }
 
-function mapYearWindows(rows) {
+export function mapYearWindows(rows) {
   return new Map(
     rows.map((row) => [
       row.key,
@@ -270,6 +282,48 @@ function mapYearWindows(rows) {
       },
     ]),
   )
+}
+
+/**
+ * PRJ-001C: the revenue of ALL the sales of the scope in each window (key -> revenue), one pass with SUM ... FILTER and
+ * no distinct counts (they are not needed and the full portfolio statement is much heavier). brandKeys = the brands;
+ * null = all the sales (no brand filter). Same windows as the comparison of the brands (buildYearWindowPlan).
+ */
+export function windowRevenueQuery(brandKeys, windows) {
+  const params = brandKeys === null ? [] : [brandKeys]
+  const refs = windows.map((window) => {
+    params.push(window.key, window.dateFrom, window.dateTo)
+    const base = params.length
+
+    return { key: `$${base - 2}::TEXT`, from: `$${base - 1}::DATE`, to: `$${base}::DATE` }
+  })
+  const sums = refs.map((ref, index) => `SUM(revenue) FILTER (WHERE sale_date BETWEEN ${ref.from} AND ${ref.to}) AS revenue_${index}`)
+  const rows = refs.map((ref, index) => `(${ref.key}, COALESCE(a.revenue_${index}, 0))`)
+  // The index expression of idx_sales_facts_brand_key_sale_date (the same one as every read of this file).
+  const where = brandKeys === null ? '' : 'brand_key(f.brand) = ANY($1::TEXT[]) AND '
+
+  return {
+    sql: `WITH scoped AS (
+            SELECT f.sale_date, f.revenue
+              FROM sales_facts f
+             WHERE ${where}f.sale_date BETWEEN LEAST(${refs.map((ref) => ref.from).join(', ')})
+                                    AND GREATEST(${refs.map((ref) => ref.to).join(', ')})
+          ),
+          amounts AS (
+            SELECT ${sums.join(', ')}
+              FROM scoped
+          )
+          SELECT t.key, t.revenue
+            FROM amounts a
+           CROSS JOIN LATERAL (VALUES ${rows.join(', ')}) AS t(key, revenue)`,
+    params,
+  }
+}
+
+export async function loadWindowRevenue(pool, brandKeys, windows) {
+  const { sql, params } = windowRevenueQuery(brandKeys, windows)
+
+  return new Map((await pool.query(sql, params)).rows.map((row) => [row.key, toCount(row.revenue)]))
 }
 
 export async function loadYearWindows(pool, brandKey, windows) {

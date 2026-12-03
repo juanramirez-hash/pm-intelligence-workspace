@@ -3,13 +3,18 @@
 // GET /api/projects          indicators, concentration, pipeline by month and stage, the filter options and a page of
 //                            the table (view, month, filters, order, paging)
 // GET /api/projects/export   every row of the same list (up to the maximum of an Excel), with its columns
+// GET /api/projects/year-over-year   PRJ-001C: the project invoicing against the two previous years (Mes equivalente /
+//                            Acumulado YTD / Cierre anual), the comparison of the portfolio of brands applied to the
+//                            project invoices, with the same scope and filters (the stage and the search do not apply)
 //
 // Scope (the same rule as Mi día, Pronóstico and Clientes): view = mine (default: the brands of the user) | all
 // (team-wide scope only: 403 without it). A project is in the view if its PRIMARY brand OR any brand billed on its
 // items is in it; only the primary brand counts in the amounts to close and the weighted. A brand filter outside the
 // view is a 403. The unbranded projects only appear in "Todas" without a brand filter.
 //
-// Costs: a project has no cost nor margin; every figure is an amount to close or an invoice. Nothing to hide.
+// Costs: a project has no cost nor margin; every figure of the table is an amount to close or an invoice. The year over
+// year adds the gross profit and the margin of the project invoices: null plus costHidden unless the user has cost
+// access to every brand of the selection (SEC-003D, the rule of the portfolio of brands).
 //
 // This is NOT /api/data/projects (the whole file, for the Data Center only: PRJ-001A).
 // The rules are in services/projectRules.js; the reads in services/projectsService.js.
@@ -19,6 +24,7 @@ import { Router } from 'express'
 import {
   normalizeBrandKey,
   requireBrandScope,
+  resolveCostScope,
 } from '../middleware/requireBrandScope.js'
 
 import {
@@ -41,6 +47,7 @@ import {
 } from '../services/projectExport.js'
 
 import {
+  loadProjectYearOverYear,
   loadProjectsModule,
 } from '../services/projectsService.js'
 
@@ -226,6 +233,37 @@ export function createProjectAnalysisRouter(pool) {
       })
     } catch (error) {
       return handleRouteError(res, error, 'No se pudo preparar la descarga de proyectos')
+    }
+  })
+
+  // PRJ-001C: year over year of the project invoicing. Its own call (the screen collapses it in "Todas" if it is slow).
+  router.get('/year-over-year', async (req, res) => {
+    try {
+      const [dataCutoff, calendar] = await Promise.all([loadDataCutoff(pool), loadBusinessCalendar(pool)])
+      const query = resolveProjectQuery(req, dataCutoff)
+
+      if (!dataCutoff) {
+        return res.json({ ...base(query.view, null), reason: 'no-sales-data', yearOverYear: null })
+      }
+
+      const result = await loadProjectYearOverYear(pool, {
+        brandKeys: query.view.brandKeys,
+        brand: query.brand,
+        month: query.month,
+        filters: query.filters,
+        dataCutoff,
+        calendar,
+        costScope: resolveCostScope(req.authUser),
+      })
+
+      return res.json({
+        ...base(query.view, dataCutoff),
+        brand: query.brand,
+        filters: { ...query.filters, brand: query.brand, month: query.month },
+        ...result,
+      })
+    } catch (error) {
+      return handleRouteError(res, error, 'No se pudo consultar el comparativo año contra año de proyectos')
     }
   })
 

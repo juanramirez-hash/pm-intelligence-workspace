@@ -1,4 +1,5 @@
-// PRJ-001B: the only server calls of the project analysis. It reads GET /api/projects and GET /api/projects/export;
+// PRJ-001B: the only server calls of the project analysis. It reads GET /api/projects, GET /api/projects/export and, since
+// PRJ-001C, GET /api/projects/year-over-year;
 // it never reads the /api/data/* datasets (the whole project file is for the Data Center only). authenticatedFetch
 // sends the session cookie and, on 401, sends the user back to the login screen.
 
@@ -10,6 +11,7 @@ import type {
   ProjectsExportResponse,
   ProjectsRequest,
   ProjectsResponse,
+  ProjectsYearResponse,
 } from './projectsTypes'
 
 export class ProjectsApiError extends Error {
@@ -109,4 +111,23 @@ export function loadProjects(request: ProjectsRequest, signal?: AbortSignal): Pr
 /** EVERY row of the filters (up to the maximum of the server), for "Descargar Excel". */
 export function loadProjectsExport(request: ProjectsRequest, signal?: AbortSignal): Promise<ProjectsExportResponse> {
   return requestJson(exportPath(request), signal)
+}
+
+/**
+ * PRJ-001C: the query of the year over year: the same scope and filters as the table, without what does not apply to
+ * invoices (the stage, the search, the order and the page).
+ */
+export const yearPath = (request: ProjectsRequest): string =>
+  projectsPath('/api/projects/year-over-year', {
+    view: request.view === 'all' ? 'all' : undefined,
+    month: request.month,
+    brand: request.brand,
+    pm: request.pm,
+    bd: request.bd,
+    executive: request.executive,
+    branch: request.branch,
+  })
+
+export function loadProjectsYearOverYear(request: ProjectsRequest, signal?: AbortSignal): Promise<ProjectsYearResponse> {
+  return requestJson(yearPath(request), signal)
 }
