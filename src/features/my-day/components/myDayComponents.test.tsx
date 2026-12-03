@@ -220,9 +220,9 @@ describe('MD-003 header and indicators', () => {
     expect(html).toContain('126.0% de la cuota')
     expect(html).not.toContain('Todas las marcas')
     expect(html).not.toContain('$1,120,000')
-    expect(html).toContain('Brecha diaria $16,667')
+    expect(html).toContain('Venta diaria necesaria $16,667')
     expect(html).toContain('6 días hábiles restantes')
-    expect(html).toContain('Avance, ritmo y brecha comparan la venta de todas las marcas contra la cuota total (1 marca sin cuota)')
+    expect(html).toContain('Avance, cierre y venta diaria necesaria comparan la venta de todas las marcas contra la cuota total (1 marca sin cuota)')
     expect(html).not.toContain('solo marcas con meta')
     // The pace color follows the new projected attainment (126 % → green).
     expect(markup).toContain('bg-emerald-50')

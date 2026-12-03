@@ -124,7 +124,8 @@ describe('MB-002 assembly: the close of a brand', () => {
     expect(belden.close).not.toBeCloseTo((4_000_000 / 18) * 20, 0)
     expect(belden.attainment).toBeCloseTo(5_740_000 / 6_000_000, 10)
     expect(belden.gap).toBeCloseTo(260_000, 6)
-    expect(belden.neededDaily).toBeCloseTo((6_000_000 - 4_000_000 - 1_340_000) / 2, 6)
+    // MB-002-HOTFIX1: the total needed to reach the quota, the weighted projects are not subtracted.
+    expect(belden.neededDaily).toBe(1_000_000)
   })
 
   it('scenarios scale only the unrealized part with the confidence spread', () => {

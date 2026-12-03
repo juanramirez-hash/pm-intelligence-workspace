@@ -378,6 +378,7 @@ export function buildMonthStatus({ periodStatus, forecast }) {
     closeAttainment: forecast?.attainment ?? null,
     gap: forecast?.gap ?? null,
     neededDaily: forecast?.neededDaily ?? null,
+    neededDailyStatus: forecast?.neededDailyStatus ?? null,
     outlook: outlookOf(target, forecast?.scenarios),
     outlookLabel: OUTLOOK_LABELS[outlookOf(target, forecast?.scenarios)] ?? null,
     scenarios: forecast?.scenarios ?? null,

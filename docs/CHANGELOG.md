@@ -1,3 +1,8 @@
+# 0.57.0-MB-002-HOTFIX1 daily sales needed and December pipeline diagnostic
+
+- "Venta diaria necesaria" = (quota − real sales) ÷ business days remaining (CAL-001), rounded to the peso: the TOTAL needed to reach 100 %, the weighted projects are NOT subtracted. Closed month or no quota: "—"; quota reached: $0 "Cuota alcanzada". One function (`neededDailySales`, forecastRules.js) for Mi día, Pronóstico (portfolio and brand), the brand page, Inteligencia and the exports; one label in every screen (Mi día said "Brecha diaria"); "Cómo se calcula" explains it. The close of the month does not change.
+- New read-only script `server/scripts/pipelineProjectsReport.js`: the projects 05–06 that enter the pipeline of a month (id, brand, stage, billing date and class, amounts, billed after the import, whether it enters and why not, invoices in project_billings, the import it comes from) with totals and the reconciliation against the close of Mi día "Todas". No change to the rule of the close.
+
 # 0.57.0-CU-001A Clientes in the server
 
 - New `GET /api/customers` (directory: indicators, Top 10, table of 50, search, "requieren atención", orders) and `GET /api/customers/:customerId` (ficha: indicators, 24 months, brand mix with the PM of each brand, products, signals with "Crear acción"). One place for the rules, `server/services/customerRules.js`: lifecycle (Nuevo, Recuperado, Activo, Inactivo 90-179 days, Perdido 180+), reason of attention (perdido, inactivo, por recuperar, caída -15 % from business day 10), signals per customer x brand. "Mis clientes" = the brands of the user; "Todos" only with team-wide scope.

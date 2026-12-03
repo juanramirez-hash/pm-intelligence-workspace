@@ -58,6 +58,7 @@ export interface MonthStatus {
   closeAttainment?: number | null
   gap?: number | null
   neededDaily?: number | null
+  neededDailyStatus?: 'needed' | 'reached' | 'closed' | 'no-target' | 'no-days' | null
   outlook?: Outlook | null
   outlookLabel?: string | null
 }

@@ -21,6 +21,14 @@ export const CLOSE_LABEL = 'Cierre del mes'
 export const CLOSE_RULE_NOTE =
   'Cierre del mes = venta real + ritmo sin proyectos × días hábiles restantes + proyectos 05–06 ponderados por etapa.'
 
+// MB-002-HOTFIX1: ONE label and ONE rule for the daily sales needed, in every screen.
+export const NEEDED_DAILY_LABEL = 'Venta diaria necesaria'
+
+export const NEEDED_DAILY_NOTE =
+  'Venta diaria necesaria = (cuota − venta real) ÷ días hábiles restantes: el total diario para llegar al 100 % de la cuota. No resta los proyectos por facturar; su facturación se suma a la diaria. Mes cerrado o sin cuota: —; cuota alcanzada: cero, con la leyenda «Cuota alcanzada».'
+
+export type NeededDailyStatus = 'needed' | 'reached' | 'closed' | 'no-target' | 'no-days'
+
 export const SCENARIOS_NOTE =
   'Los escenarios mueven solo lo que aún no ocurre (ritmo restante y proyectos ponderados); la venta real no cambia.'
 
@@ -218,9 +226,39 @@ export function spreadText(spread: number | null | undefined): string {
     : EMPTY_VALUE
 }
 
-/** Daily sales needed; "—" when there is no quota or no day left. */
-export function neededDailyText(value: number | null | undefined): string {
-  return formatMoney(value)
+/**
+ * Daily sales needed; "—" when there is no quota or the month is closed, "$0" once the quota is reached (with the
+ * status, "$0 · Cuota alcanzada").
+ */
+export function neededDailyText(
+  value: number | null | undefined,
+  status?: NeededDailyStatus | null,
+): string {
+  return status === 'reached'
+    ? `${formatMoney(value)} · Cuota alcanzada`
+    : formatMoney(value)
+}
+
+/** The line under the daily sales needed: why there is no number, or how many business days are left. */
+export function neededDailySubtitle(
+  status: NeededDailyStatus | null | undefined,
+  remaining: number | null,
+): string {
+  if (status === 'reached') {
+    return 'Cuota alcanzada'
+  }
+
+  if (status === 'closed') {
+    return 'Mes cerrado'
+  }
+
+  if (status === 'no-target') {
+    return 'Sin cuota'
+  }
+
+  return remaining === null
+    ? 'Sin días hábiles restantes'
+    : `${formatInteger(remaining)} ${remaining === 1 ? 'día hábil restante' : 'días hábiles restantes'}`
 }
 
 /** Probability of the stage as "80 %"; "—" without one. */

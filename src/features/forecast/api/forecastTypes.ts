@@ -48,8 +48,10 @@ export interface ForecastClose {
   attainment: number | null
   // Quota − close, never negative.
   gap: number | null
-  // Daily sales still needed, per remaining business day.
+  // Daily sales needed to reach 100 % of the quota: (quota − real sales) ÷ business days remaining
+  // (the weighted projects are not subtracted). null without a quota or in a closed month.
   neededDaily: number | null
+  neededDailyStatus?: 'needed' | 'reached' | 'closed' | 'no-target' | 'no-days'
   spread: number
   scenarios: ForecastScenarios
   target: number | null

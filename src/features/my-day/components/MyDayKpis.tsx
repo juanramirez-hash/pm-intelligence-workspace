@@ -23,7 +23,6 @@ import type {
 
 import {
   expectedProgress,
-  formatInteger,
   formatMoney,
   formatPercent,
 } from '../format/myDayFormat'
@@ -43,7 +42,9 @@ import {
 
 import {
   CLOSE_LABEL,
+  NEEDED_DAILY_LABEL,
   closeCalendar,
+  neededDailySubtitle,
 } from '../../forecast/format/forecastFormat'
 
 const PACE_KPI_TONES: Record<PaceTone, KpiCardTone> = {
@@ -99,11 +100,9 @@ export function MyDayKpis({
         <KpiCard
           icon={CalendarClock}
           tone="amber"
-          title="Brecha diaria"
+          title={NEEDED_DAILY_LABEL}
           value={formatMoney(portfolio.dailyGap)}
-          subtitle={remaining === null
-            ? 'Sin días hábiles restantes'
-            : `${formatInteger(remaining)} días hábiles restantes`}
+          subtitle={neededDailySubtitle(portfolio.dailyGapStatus, remaining)}
         />
       </div>
 

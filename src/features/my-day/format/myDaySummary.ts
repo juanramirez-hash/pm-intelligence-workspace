@@ -21,7 +21,7 @@ export function targetScopeNote(
 ): string {
   const withoutTarget = Math.max(portfolio.brands - portfolio.brandsWithTarget, 0)
 
-  return `Avance, ritmo y brecha comparan la venta de todas las marcas contra la cuota total (${withoutTarget} ${withoutTarget === 1 ? 'marca' : 'marcas'} sin cuota)`
+  return `Avance, cierre y venta diaria necesaria comparan la venta de todas las marcas contra la cuota total (${withoutTarget} ${withoutTarget === 1 ? 'marca' : 'marcas'} sin cuota)`
 }
 
 /** By revenue, highest first (negative revenue last), then by name. */

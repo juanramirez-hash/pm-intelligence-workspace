@@ -66,7 +66,9 @@ export interface MyDayQuotaPace {
   gap: number | null
   projectedRevenue: number | null
   projectedAttainment: number | null
+  // MB-002-HOTFIX1: the daily sales needed to reach 100 % of the quota (the label is "Venta diaria necesaria").
   dailyGap: number | null
+  dailyGapStatus?: 'needed' | 'reached' | 'closed' | 'no-target' | 'no-days'
   // The close above (projectedRevenue) is the month close: its parts.
   forecast?: MyDayForecastSummary | null
 }

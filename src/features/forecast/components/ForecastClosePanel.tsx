@@ -24,7 +24,6 @@ import {
 } from '../../my-day/components/MyDayBlock'
 
 import {
-  formatInteger,
   formatMoney,
   formatPercent,
 } from '../../my-day/format/myDayFormat'
@@ -41,6 +40,7 @@ import type {
 import {
   CLOSE_LABEL,
   CLOSE_RULE_NOTE,
+  NEEDED_DAILY_LABEL,
   COST_HIDDEN_NOTE,
   COST_HIDDEN_PORTFOLIO_NOTE,
   CONFIDENCE_CLASSES,
@@ -48,6 +48,7 @@ import {
   closeCalendar,
   SCENARIOS_NOTE,
   confidenceLabel,
+  neededDailySubtitle,
   neededDailyText,
   spreadText,
   stageRuleNote,
@@ -141,11 +142,9 @@ export function ForecastClosePanel({
           <KpiCard
             icon={CalendarClock}
             tone="blue"
-            title="Venta diaria necesaria"
+            title={NEEDED_DAILY_LABEL}
             value={neededDailyText(close.neededDaily)}
-            subtitle={remaining === null
-              ? 'Sin días hábiles restantes'
-              : `${formatInteger(remaining)} ${remaining === 1 ? 'día hábil restante' : 'días hábiles restantes'}`}
+            subtitle={neededDailySubtitle(close.neededDailyStatus, remaining)}
           />
         </div>
 

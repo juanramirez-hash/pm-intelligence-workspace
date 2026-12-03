@@ -127,6 +127,7 @@ describe('MB-002 the close of the month', () => {
       expect(result.pipelineWeighted).toBe(0)
       expect(result.pipelineRaw).toBe(0)
       expect(result.neededDaily).toBeNull()
+      expect(result.neededDailyStatus).toBe('closed')
       expect(result.scenarios.conservative.revenue).toBe(4_000_000)
       expect(result.scenarios.accelerated.revenue).toBe(4_000_000)
     }
@@ -143,19 +144,25 @@ describe('MB-002 the close of the month', () => {
     expect(computeClose({ ...BELDEN, periodStatus: 'after-cutoff' }).close).toBeNull()
   })
 
-  it('gap = quota - close (0 when reached) and daily sales needed = (quota - real - weighted pipeline) / remaining days', () => {
+  it('gap = quota - close (0 when reached); the daily sales needed are (quota - real sales) / remaining days, NOT net of the pipeline', () => {
     const short = computeClose({ ...BELDEN, target: 6_000_000 })
 
     expect(short.gap).toBeCloseTo(800_000, 6)
-    expect(short.neededDaily).toBeCloseTo((6_000_000 - 4_000_000 - 800_000) / 2, 6)
+    // MB-002-HOTFIX1: the weighted projects are not subtracted from the daily number.
+    expect(short.neededDaily).toBe(1_000_000)
+    expect(short.neededDailyStatus).toBe('needed')
     expect(short.attainment).toBeCloseTo(5_200_000 / 6_000_000, 10)
 
-    const reached = computeClose({ ...BELDEN, target: 4_500_000 })
+    // The close covers the quota (gap 0) but the real sales do not: the daily number is still the total needed.
+    const covered = computeClose({ ...BELDEN, target: 4_500_000 })
 
-    expect(reached.gap).toBe(0)
+    expect(covered.gap).toBe(0)
+    expect(covered.neededDaily).toBe(250_000)
+
+    const reached = computeClose({ ...BELDEN, target: 4_000_000 })
+
     expect(reached.neededDaily).toBe(0)
-    // Never negative: the weighted pipeline already covers the quota.
-    expect(computeClose({ ...BELDEN, target: 4_700_000 }).neededDaily).toBe(0)
+    expect(reached.neededDailyStatus).toBe('reached')
   })
 
   it('without a quota there is no attainment, gap or daily sales needed (missing, not 0)', () => {

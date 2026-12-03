@@ -17,6 +17,10 @@ import {
   weekdaysInPeriod,
 } from './metricPeriods.js'
 
+import {
+  neededDailySales,
+} from './forecastRules.js'
+
 export const MY_DAY_RULES = Object.freeze({
   // Revenue change beyond ±5 % is growing or declining (Executive).
   stableVariationThreshold: 0.05,
@@ -236,8 +240,7 @@ export function withTemplateWorkingDays(workingDays, templateValues = []) {
  * Quota progress and pace with Monday-to-Friday working days.
  * - projectedRevenue: revenue / elapsed × total (the revenue itself once
  *   closed; NULL before the first weekday).
- * - dailyGap: (target − revenue) / remaining weekdays, 0 once reached; NULL
- *   without target or without remaining weekdays.
+ * - dailyGap: the daily sales needed (forecastRules.neededDailySales), the same rule everywhere.
  */
 export function quotaPace(revenue, targetRevenue, workingDays, periodStatus) {
   const hasTarget = targetRevenue !== null && targetRevenue !== undefined
@@ -251,6 +254,7 @@ export function quotaPace(revenue, targetRevenue, workingDays, periodStatus) {
   }
 
   const gap = hasTarget ? Math.max(targetRevenue - revenue, 0) : null
+  const needed = neededDailySales({ target: targetRevenue, revenue, workingDays, periodStatus })
 
   return {
     attainment: hasTarget && targetRevenue > 0 ? revenue / targetRevenue : null,
@@ -260,10 +264,8 @@ export function quotaPace(revenue, targetRevenue, workingDays, periodStatus) {
       hasTarget && targetRevenue > 0 && projectedRevenue !== null
         ? projectedRevenue / targetRevenue
         : null,
-    dailyGap:
-      gap !== null && workingDays.remaining > 0 && periodStatus === 'open'
-        ? gap / workingDays.remaining
-        : null,
+    dailyGap: needed.amount,
+    dailyGapStatus: needed.status,
   }
 }
 
@@ -273,8 +275,8 @@ export function quotaPace(revenue, targetRevenue, workingDays, periodStatus) {
  * - attainment: real sales / quota.
  * - projectedRevenue / projectedAttainment: the close and the close / quota.
  * - gap: quota - close (0 when the quota is reached).
- * - dailyGap: daily sales still needed = (quota - real sales - weighted
- *   pipeline) / business days remaining.
+ * - dailyGap: the daily sales needed to reach 100 % = (quota - real sales) / business days remaining
+ *   (forecastRules.neededDailySales: the weighted projects are NOT subtracted).
  * forecast: the brand (or portfolio) result of computeClose.
  */
 export function closePace(revenue, targetRevenue, forecast) {
@@ -286,6 +288,7 @@ export function closePace(revenue, targetRevenue, forecast) {
     projectedRevenue: forecast.close,
     projectedAttainment: hasTarget ? forecast.attainment : null,
     dailyGap: hasTarget ? forecast.neededDaily : null,
+    dailyGapStatus: hasTarget ? forecast.neededDailyStatus : 'no-target',
   }
 }
 

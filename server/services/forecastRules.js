@@ -16,6 +16,9 @@
 //   pace: the close is missing (null), never inferred.
 // - Scenarios scale only what has not happened yet (pace x remaining days +
 //   weighted pipeline); the real sales are never scaled.
+// - "Venta diaria necesaria" (MB-002-HOTFIX1) is NOT part of the close: it is the TOTAL daily sales needed to
+//   reach 100 % of the quota, (quota - real sales) / business days remaining (neededDailySales). The weighted
+//   projects are NOT subtracted: the billing of projects adds to the daily number, it does not replace it.
 
 export const FORECAST_RULES = Object.freeze({
   version: 'cierre-v1',
@@ -65,6 +68,8 @@ export const FORECAST_RULES = Object.freeze({
       'Cierre = venta real + ritmo transaccional × días hábiles restantes + proyectos 05–06 por facturar, ponderados por etapa (06 = 80 %, 05 = 60 %).',
     scenarios:
       'Los escenarios mueven solo lo que aún no ocurre (ritmo restante y proyectos ponderados); la venta real no se escala.',
+    neededDaily:
+      'Venta diaria necesaria = (cuota − venta real) ÷ días hábiles restantes del calendario: el total diario para llegar al 100 % de la cuota. No resta los proyectos por facturar: su facturación se suma a la diaria. Mes cerrado o sin cuota: sin dato (—); cuota alcanzada: $0.',
     projects:
       'La facturación de proyectos ya está dentro de la venta real: se separa del ritmo transaccional, no se suma otra vez.',
     projectAmount:
@@ -195,6 +200,56 @@ export function scenarioSpread({ closed, level, variation }, rules = FORECAST_RU
   return roundRatio(clamp(base + volatility, rules.spread.minimum, rules.spread.maximum))
 }
 
+// -- Venta diaria necesaria --------------------------------------------------------
+
+export const NEEDED_DAILY_STATUS_LABELS = Object.freeze({
+  needed: null,
+  reached: 'Cuota alcanzada',
+  closed: 'Mes cerrado',
+  'no-target': 'Sin cuota',
+  'no-days': 'Sin días hábiles restantes',
+})
+
+/**
+ * THE rule of the daily sales needed (decision of the manager, MB-002-HOTFIX1), used by Mi día, Pronóstico (portfolio and
+ * brand), the brand page, Inteligencia and the exports:
+ *
+ *   needed daily = (quota - real sales) / business days remaining   (calendar CAL-001), rounded to the peso
+ *
+ * It is the TOTAL needed to reach 100 %: the weighted projects are not subtracted. The distinction with or
+ * without projects is only internal to the CLOSE of the month, which does not change.
+ *
+ * - closed month (or an open one with no business day left): amount null ("—"), status 'closed'.
+ * - no quota: null, 'no-target'.
+ * - quota already reached: 0, 'reached' ("Cuota alcanzada").
+ * - a month after the cutoff has no sales to judge: null, 'no-days'.
+ *
+ * @param {{ target: number | null | undefined, revenue: number,
+ *   workingDays: { remaining: number } | null | undefined, periodStatus: string }} input
+ * @returns {{ amount: number | null, status: keyof typeof NEEDED_DAILY_STATUS_LABELS }}
+ */
+export function neededDailySales({ target, revenue, workingDays, periodStatus }) {
+  const remaining = workingDays?.remaining ?? 0
+
+  if (!isNumber(target) || target <= 0) {
+    return { amount: null, status: 'no-target' }
+  }
+
+  if (periodStatus === 'closed' || (periodStatus === 'open' && remaining <= 0)) {
+    return { amount: null, status: 'closed' }
+  }
+
+  if (periodStatus !== 'open') {
+    return { amount: null, status: 'no-days' }
+  }
+
+  if (revenue >= target) {
+    return { amount: 0, status: 'reached' }
+  }
+
+  return { amount: Math.round((target - revenue) / remaining), status: 'needed' }
+}
+
 // -- The close -------------------------------------------------------------------
 
 /**
@@ -234,6 +289,7 @@ export function computeClose({ actual, workingDays, periodStatus, pipeline, targ
   }
 
   const hasTarget = isNumber(target) && target > 0
+  const needed = neededDailySales({ target, revenue, workingDays, periodStatus })
   const unrealized = close === null ? null : close - revenue
   const scenario = (factor) => (close === null ? null : revenue + unrealized * factor)
   const scenarios = {
@@ -255,11 +311,9 @@ export function computeClose({ actual, workingDays, periodStatus, pipeline, targ
     attainment: attainmentOf(close),
     // Gap to the quota at the close (never negative; a surplus is gap 0).
     gap: hasTarget && close !== null ? Math.max(target - close, 0) : null,
-    // Daily sales still needed from the transactional pace: what the quota
-    // asks beyond the real sales and the weighted pipeline, per business day.
-    neededDaily: hasTarget && hasPace
-      ? Math.max(target - revenue - pipelineIncluded, 0) / remaining
-      : null,
+    // Daily sales needed to reach 100 % of the quota (the total: the projects are not subtracted).
+    neededDaily: needed.amount,
+    neededDailyStatus: needed.status,
     spread,
     scenarios: {
       conservative: { revenue: scenarios.conservative, attainment: attainmentOf(scenarios.conservative) },

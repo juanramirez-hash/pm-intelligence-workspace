@@ -111,7 +111,10 @@ export function MonthCard({ month }: { month: MonthStatus | null | undefined }) 
 
           <div>
             <dt className="text-xs text-slate-500">Venta diaria necesaria</dt>
-            <dd className="tabular-nums text-slate-900">{formatMoney(month.neededDaily)}</dd>
+            <dd className="tabular-nums text-slate-900">
+              {formatMoney(month.neededDaily)}
+              {month.neededDailyStatus === 'reached' ? ' · Cuota alcanzada' : ''}
+            </dd>
           </div>
 
           <div className="col-span-2">

@@ -8,6 +8,7 @@ import {
 import {
   CLOSE_LABEL,
   CLOSE_RULE_NOTE,
+  NEEDED_DAILY_NOTE,
   compositionLines,
   type CloseCalendar,
   type CloseParts,
@@ -69,6 +70,10 @@ export function ForecastCompositionDetail({
       <div className="mt-2 flex flex-col gap-2">
         <p className="text-xs text-slate-500">
           {CLOSE_RULE_NOTE}
+        </p>
+
+        <p data-forecast-needed-daily-note="true" className="text-xs text-slate-500">
+          {NEEDED_DAILY_NOTE}
         </p>
 
         {parts && parts.close !== null ? (

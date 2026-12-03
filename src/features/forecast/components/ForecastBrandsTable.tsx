@@ -35,6 +35,7 @@ import type {
 import {
   CLOSE_LABEL,
   CONFIDENCE_CLASSES,
+  NEEDED_DAILY_LABEL,
   compositionText,
   confidenceLabel,
   neededDailyText,
@@ -82,7 +83,7 @@ export function ForecastBrandsTable({
             <th className={`${TH} text-right`}>{CLOSE_LABEL}</th>
             <th className={`${TH} text-right`}>Cumplimiento</th>
             <th className={`${TH} text-right`}>Brecha</th>
-            <th className={`${TH} text-right`}>Venta diaria necesaria</th>
+            <th className={`${TH} text-right`}>{NEEDED_DAILY_LABEL}</th>
             <th className={TH}>Confianza</th>
             <th className={`${TH} text-right`}>Agotados con demanda</th>
           </tr>
@@ -112,7 +113,7 @@ export function ForecastBrandsTable({
                 </span>
               </td>
               <td className={TD_NUMBER}>{formatMoney(brand.gap)}</td>
-              <td className={TD_NUMBER}>{neededDailyText(brand.neededDaily)}</td>
+              <td className={TD_NUMBER}>{neededDailyText(brand.neededDaily, brand.neededDailyStatus)}</td>
               <td className={TD}>
                 <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${CONFIDENCE_CLASSES[brand.confidence.level]}`}>
                   {confidenceLabel(brand.confidence.level)}

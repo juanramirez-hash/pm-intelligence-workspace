@@ -141,11 +141,12 @@ describe('MD-001 quota pace', () => {
       projectedRevenue: 210,
       projectedAttainment: 0.7,
       dailyGap: 25,
+      dailyGapStatus: 'needed',
     })
   })
 
   it('gives a daily gap of 0 once the quota is reached', () => {
-    expect(quotaPace(400, 300, open, 'open')).toMatchObject({ gap: 0, dailyGap: 0 })
+    expect(quotaPace(400, 300, open, 'open')).toMatchObject({ gap: 0, dailyGap: 0, dailyGapStatus: 'reached' })
   })
 
   it('keeps the revenue as close and no daily gap once the month closed', () => {
@@ -157,6 +158,7 @@ describe('MD-001 quota pace', () => {
       projectedRevenue: 150,
       projectedAttainment: 0.5,
       dailyGap: null,
+      dailyGapStatus: 'closed',
     })
   })
 
@@ -167,10 +169,12 @@ describe('MD-001 quota pace', () => {
       projectedRevenue: 210,
       projectedAttainment: null,
       dailyGap: null,
+      dailyGapStatus: 'no-target',
     })
+    // Before the first weekday there is no pace, but the daily number can still be told (rounded to the peso).
     expect(
       quotaPace(0, 300, { elapsed: 0, total: 21, remaining: 21 }, 'open'),
-    ).toMatchObject({ projectedRevenue: null, projectedAttainment: null, dailyGap: 300 / 21 })
+    ).toMatchObject({ projectedRevenue: null, projectedAttainment: null, dailyGap: 14 })
   })
 })
 
@@ -255,7 +259,7 @@ describe('MD-001 brands and portfolio', () => {
     expect(portfolio.attainment).toBeCloseTo(400 / 600)
     expect(portfolio.projectedAttainment).toBeCloseTo(560 / 600)
     // (600 - 400) / 6 remaining working days.
-    expect(portfolio.dailyGap).toBeCloseTo(200 / 6)
+    expect(portfolio.dailyGap).toBe(33)
     // Each brand keeps its own rule.
     expect(brands[1]).toMatchObject({ target: null, attainment: null })
   })
