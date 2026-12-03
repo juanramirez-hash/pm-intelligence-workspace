@@ -1,304 +1,161 @@
+// CU-001B: customer ficha (/customers/:customerId), served by GET /api/customers/:id. The route has no
+// datasets: it never downloads /api/data/*. The links that arrive today keep working: the global search
+// (/customers/:id), "Clientes que impulsan la venta" and the product ficha (?brand=BRAND). The brand
+// (?brand=) and the period (?period=) live in the URL; the view (Mis clientes / Todos) is the shared one.
+//
+// A customer without sales in the brands of the view is a 404 of the server: the screen says so in plain
+// words (and, for a user who can see "Todos", where to look) instead of a bare status.
+
 import {
-  ArrowLeft,
-  BrainCircuit,
-  CheckCircle2,
-  Home,
-  PackageSearch,
-  ShieldAlert,
-  TrendingUp,
-  Users,
-} from 'lucide-react'
+  useCallback,
+} from 'react'
 
 import {
   Link,
-  useNavigate,
+  useParams,
+  useSearchParams,
 } from 'react-router-dom'
 
 import {
-  ExecutiveBreadcrumbs,
-  KPIGrid,
-} from '../../../atlas/shell'
+  useAuth,
+} from '../../auth/useAuth'
 
 import {
-  ExecutiveHero,
-} from '../../../atlas/widgets/executive'
+  usePortfolioView,
+} from '../../../shared/portfolioView/usePortfolioView'
 
 import {
-  IntelligentKpiCard,
-} from '../../../atlas/widgets/kpi'
+  useMyDayBlock,
+} from '../../my-day/hooks/useMyDayBlock'
 
 import {
-  ExecutivePanel,
-} from '../../../atlas/widgets/panel'
+  CustomersApiError,
+  loadCustomerFicha,
+} from '../api/customersApi'
+
+import type {
+  CustomerFichaResponse,
+  CustomersView,
+} from '../api/customersTypes'
 
 import {
-  WorkspaceComposition,
-} from '../../workspaces/shared/components'
+  CustomerFichaView,
+} from '../components/CustomerFichaView'
 
-import {
-  buildCustomerKpis,
-} from '../adapters'
+/** The panel of a ficha that cannot be shown (404, 403, error): a message and the way back. */
+export function CustomerUnavailable({
+  customerId,
+  message,
+  notFound,
+  canSwitchToAll,
+  onSwitchToAll,
+  onRetry,
+}: {
+  customerId: string | null
+  message: string
+  notFound: boolean
+  // A user with team-wide scope who is looking at "Mis clientes" may find the customer in "Todos".
+  canSwitchToAll: boolean
+  onSwitchToAll: () => void
+  onRetry?: () => void
+}) {
+  return (
+    <main className="min-h-screen bg-slate-50 p-10" data-customer-unavailable={notFound ? 'not-found' : 'error'}>
+      <h1 className="text-2xl font-semibold text-slate-950">
+        Ficha de cliente no disponible
+      </h1>
+      <p role="alert" className="mt-3 max-w-2xl text-slate-600">
+        {customerId ? `${customerId}: ` : ''}{message}
+      </p>
 
-import {
-  useCustomerIntelligenceWorkspace,
-} from '../hooks/useCustomerIntelligenceWorkspace'
+      <div className="mt-6 flex flex-wrap items-center gap-4">
+        {notFound && canSwitchToAll ? (
+          <button
+            type="button"
+            data-customer-switch-all="true"
+            onClick={onSwitchToAll}
+            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+          >
+            Buscar en Todos los clientes
+          </button>
+        ) : null}
 
-function riskTone(
-  riskLevel: string,
-): 'positive' | 'attention' | 'critical' | 'default' {
-  if (riskLevel === 'critical' || riskLevel === 'high') return 'critical'
-  if (riskLevel === 'medium') return 'attention'
-  if (riskLevel === 'low') return 'positive'
-  return 'default'
+        {!notFound && onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Reintentar
+          </button>
+        ) : null}
+
+        <Link className="font-semibold text-sky-700" to="/customers">
+          Volver al directorio de clientes
+        </Link>
+      </div>
+    </main>
+  )
 }
 
 export function CustomerIntelligencePage() {
-  const navigate = useNavigate()
-  const { customerId, workspace } = useCustomerIntelligenceWorkspace()
+  const { user } = useAuth()
+  const { customerId = null } = useParams<{ customerId: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const canViewAll = user.scope === 'all'
+  const [view, changeView] = usePortfolioView(canViewAll)
+  const brand = searchParams.get('brand')
+  const period = searchParams.get('period')
 
-  if (!workspace) {
+  const block = useMyDayBlock<CustomerFichaResponse>(
+    customerId === null ? null : `${customerId}|${view}|${brand ?? ''}|${period ?? ''}`,
+    (signal) => loadCustomerFicha(customerId ?? '', { view, period, brand }, signal),
+  )
+
+  const setParam = useCallback((name: 'brand' | 'period', value: string) => {
+    const next = new URLSearchParams(searchParams)
+
+    if (value) {
+      next.set(name, value)
+    } else {
+      next.delete(name)
+    }
+
+    setSearchParams(next)
+  }, [searchParams, setSearchParams])
+
+  if (block.status === 'error') {
+    const status = block.error instanceof CustomersApiError ? block.error.status : null
+
+    return (
+      <CustomerUnavailable
+        customerId={customerId}
+        message={block.error?.message ?? 'No se pudo cargar la ficha del cliente.'}
+        notFound={status === 404}
+        canSwitchToAll={canViewAll && view === 'mine'}
+        onSwitchToAll={() => changeView('all' satisfies CustomersView)}
+        onRetry={block.reload}
+      />
+    )
+  }
+
+  if (!block.data) {
     return (
       <main className="min-h-screen bg-slate-50 p-10">
-        <h1 className="text-3xl font-bold text-slate-950">
-          Ficha de cliente no disponible
-        </h1>
-        <p className="mt-3 text-slate-500">
-          No se encontró información para {customerId ?? 'el cliente seleccionado'}.
-        </p>
-        <Link className="mt-6 inline-block font-semibold text-sky-700" to="/customers">
-          Volver al directorio de clientes
-        </Link>
+        <p data-customer-loading="true" className="text-sm text-slate-500">Cargando la ficha del cliente…</p>
       </main>
     )
   }
 
-  const kpis = buildCustomerKpis(workspace)
-  const healthScore = workspace.decision.healthScore
-  const current = workspace.decision.current
-
   return (
-    <WorkspaceComposition
-      breadcrumbs={(
-        <ExecutiveBreadcrumbs
-          items={[
-            { label: 'Inicio', href: '/', icon: <Home size={14} /> },
-            { label: 'Clientes', href: '/customers' },
-            { label: workspace.header.customerId },
-          ]}
-        />
-      )}
-      hero={(
-        <ExecutiveHero
-          actions={(
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-white"
-                to="/customers"
-              >
-                <ArrowLeft size={16} />
-                Directorio
-              </Link>
-              <select
-                aria-label="Seleccionar marca para analizar"
-                className="rounded-xl border border-sky-200 bg-white/90 px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm outline-none focus:ring-2 focus:ring-sky-200"
-                onChange={(event) => {
-                  const brand = event.target.value
-                  navigate(
-                    brand
-                      ? `/customers/${encodeURIComponent(workspace.header.customerId)}?brand=${encodeURIComponent(brand)}`
-                      : `/customers/${encodeURIComponent(workspace.header.customerId)}`,
-                  )
-                }}
-                value={workspace.header.selectedBrandId ?? ''}
-              >
-                {workspace.brandOptions.map((option) => (
-                  <option key={option.id || 'all'} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          description="Expediente comercial inteligente para identificar riesgo, recuperación, crecimiento y acciones concretas por cliente."
-          eyebrow="Ficha de cliente"
-          icon={<Users size={22} />}
-          metadata={(
-            <>
-              <span>{workspace.header.scopeLabel}</span>
-              <span>Periodo actual: {workspace.header.currentPeriodId}</span>
-            </>
-          )}
-          metrics={[
-            {
-              label: 'Venta del periodo',
-              value: workspace.cards[0]?.value ?? '—',
-              helper: workspace.cards[0]?.helper,
-              icon: <TrendingUp size={17} />,
-              tone: 'intelligence',
-            },
-            {
-              label: 'Riesgo de abandono',
-              value: workspace.intelligence.riskLabel,
-              helper: `${workspace.decision.inactiveMonths} meses sin recompra`,
-              icon: <ShieldAlert size={17} />,
-              tone: riskTone(workspace.intelligence.riskLevel),
-            },
-            {
-              label: 'Potencial de recuperación',
-              value: workspace.intelligence.recoveryPotentialLabel,
-              helper: `Probabilidad ${workspace.intelligence.recoveryProbabilityLabel}`,
-              icon: <BrainCircuit size={17} />,
-              tone: 'positive',
-            },
-            {
-              label: 'Productos activos',
-              value: workspace.products.active.length,
-              helper: `${workspace.products.inactive.length} abandonados`,
-              icon: <PackageSearch size={17} />,
-              tone: 'attention',
-            },
-          ]}
-          score={{
-            score: healthScore.score,
-            label: healthScore.label,
-            tone: healthScore.level === 'critical'
-              ? 'critical'
-              : healthScore.level === 'attention'
-                ? 'attention'
-                : 'healthy',
-          }}
-          status={(
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-              <CheckCircle2 size={13} />
-              Customer Decision Core conectado
-            </span>
-          )}
-          summaryItems={[
-            { label: 'Cliente', value: workspace.header.customerId },
-            { label: 'Marca', value: workspace.header.selectedBrandName },
-            { label: 'Última actividad', value: workspace.intelligence.lastActivePeriodLabel },
-            { label: 'Frecuencia activa', value: `${Math.round(workspace.decision.activePeriodRate * 100)}%` },
-            { label: 'Documentos', value: current.documents },
-            { label: 'Confianza', value: `${Math.round(workspace.decision.decisionConfidence)}%`, tone: 'positive' },
-          ]}
-          theme="customer"
-          title={`${workspace.header.customerId} · ${workspace.header.customerName}`}
-        />
-      )}
-      kpis={(
-        <KPIGrid columns={5} gap="compact">
-          {kpis.map((kpi, index) => (
-            <IntelligentKpiCard {...kpi} key={workspace.cards[index]?.id ?? index} />
-          ))}
-        </KPIGrid>
-      )}
-      panels={(
-        <div className="grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
-          <ExecutivePanel
-            icon={<BrainCircuit size={19} />}
-            subtitle={`Última actividad: ${workspace.intelligence.lastActivePeriodLabel}`}
-            title="Diagnóstico y decisión recomendada"
-            tone="intelligence"
-          >
-            <h2 className="text-xl font-semibold text-slate-950">
-              {workspace.intelligence.riskLabel}
-            </h2>
-            <p className="mt-3 text-sm leading-7 text-slate-600">
-              {workspace.intelligence.diagnosis}
-            </p>
-            <div className="mt-5 rounded-2xl border border-sky-100 bg-sky-50/70 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sky-700">
-                Acción recomendada
-              </p>
-              <p className="mt-2 text-sm leading-6 text-slate-700">
-                {workspace.intelligence.recommendedAction}
-              </p>
-            </div>
-          </ExecutivePanel>
-
-          <ExecutivePanel
-            count={workspace.decision.opportunities.length}
-            icon={<TrendingUp size={19} />}
-            subtitle="Señales generadas por Customer Decision Engine"
-            title="Oportunidades detectadas"
-            tone="positive"
-          >
-            <div className="space-y-3">
-              {workspace.decision.opportunities.length > 0 ? (
-                workspace.decision.opportunities.slice(0, 4).map((opportunity) => (
-                  <article className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4" key={opportunity.id}>
-                    <p className="font-semibold text-slate-900">{opportunity.title}</p>
-                    <p className="mt-1 text-sm leading-6 text-slate-600">{opportunity.description}</p>
-                    <p className="mt-2 text-xs font-semibold text-emerald-700">
-                      Confianza {Math.round(opportunity.confidence)}%
-                    </p>
-                  </article>
-                ))
-              ) : (
-                <p className="text-sm text-slate-500">No hay oportunidades activas en este alcance.</p>
-              )}
-            </div>
-          </ExecutivePanel>
-
-          <ExecutivePanel
-            icon={<TrendingUp size={19} />}
-            subtitle="Comportamiento mensual del alcance seleccionado"
-            title="Historial comercial"
-            tone="neutral"
-          >
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="text-xs uppercase tracking-wide text-slate-400">
-                  <tr>
-                    <th className="pb-3 pr-4">Periodo</th>
-                    <th className="pb-3 pr-4">Venta</th>
-                    <th className="pb-3 pr-4">GP</th>
-                    <th className="pb-3 pr-4">Margen</th>
-                    <th className="pb-3">Productos</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {workspace.timeline.map((item) => (
-                    <tr key={item.periodId}>
-                      <td className="py-3 pr-4 font-semibold text-slate-900">{item.periodId}</td>
-                      <td className="py-3 pr-4 text-slate-600">{item.revenueLabel}</td>
-                      <td className="py-3 pr-4 text-slate-600">{item.grossProfitLabel}</td>
-                      <td className="py-3 pr-4 text-slate-600">{item.marginLabel}</td>
-                      <td className="py-3 text-slate-600">{item.productsLabel}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </ExecutivePanel>
-
-          <ExecutivePanel
-            count={workspace.products.inactive.length}
-            icon={<PackageSearch size={19} />}
-            subtitle="Productos previamente comprados y sin actividad reciente"
-            title="Productos abandonados"
-            tone="attention"
-          >
-            {workspace.products.inactive.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {workspace.products.inactive.slice(0, 20).map((productId) => (
-                  <Link
-                    className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
-                    key={productId}
-                    to={`/products/${encodeURIComponent(productId)}`}
-                  >
-                    {productId}
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500">
-                No se detectaron productos abandonados en el alcance seleccionado.
-              </p>
-            )}
-          </ExecutivePanel>
-        </div>
-      )}
+    <CustomerFichaView
+      data={block.data}
+      view={view}
+      canViewAll={canViewAll}
+      canWrite={user.writeAccess}
+      onViewChange={changeView}
+      onBrandChange={(next) => setParam('brand', next)}
+      onPeriodChange={(next) => setParam('period', next)}
     />
   )
 }

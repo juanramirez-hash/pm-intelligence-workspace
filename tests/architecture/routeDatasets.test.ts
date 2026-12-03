@@ -44,8 +44,9 @@ describe('C-001A registry of datasets per route', () => {
   })
 
   it('has the datasets the sprint decided for each screen', () => {
-    expect(datasetsForRoute('customers')).toEqual(['sales', 'customers', 'products'])
-    expect(datasetsForRoute('customers/:customerId')).toEqual(['sales', 'customers', 'products'])
+    // CU-001B: Clientes reads GET /api/customers: no sales, no customers, no products.
+    expect(datasetsForRoute('customers')).toEqual([])
+    expect(datasetsForRoute('customers/:customerId')).toEqual([])
     expect(datasetsForRoute('products')).toEqual(['sales', 'products'])
     expect(datasetsForRoute('products/:productId')).toEqual(['sales', 'products', 'customers', 'inventory'])
     // C-001B: Compras downloads no sales: the demand per item comes aggregated from the server.
@@ -115,7 +116,9 @@ describe('C-001A nothing reads the datasets nobody needs', () => {
       [...readFileSync(file, 'utf8').matchAll(/useWorkspaceContext\(\s*'([^']+)',?\s*\)/g)]
         .map((match) => ({ file, route: match[1]! })))
 
-    expect(calls.length).toBeGreaterThanOrEqual(8)
+    // CU-001B: the two Clientes screens (directory and ficha) no longer ask for a context: 8 became 6.
+    expect(calls.length).toBeGreaterThanOrEqual(6)
+    expect(calls.map((call) => call.route)).not.toEqual(expect.arrayContaining(['customers']))
 
     for (const call of calls) {
       expect(ROUTE_DATASETS.map((entry) => entry.path), `${call.file} ${call.route}`).toContain(call.route)

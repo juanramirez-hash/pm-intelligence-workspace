@@ -61,16 +61,6 @@ export interface RouteDatasets {
 
 export const ROUTE_DATASETS: readonly RouteDatasets[] = [
   {
-    path: 'customers',
-    datasets: ['sales', 'customers', 'products'],
-    reason: 'Directorio: clientes de ventas y del maestro de clientes, con los productos que compraron (sus claves salen de conciliar ventas con el maestro de productos).',
-  },
-  {
-    path: 'customers/:customerId',
-    datasets: ['sales', 'customers', 'products'],
-    reason: 'Ficha del cliente: periodos por marca y producto (claves conciliadas con el maestro de productos), nombre del maestro de clientes.',
-  },
-  {
     path: 'products',
     datasets: ['sales', 'products'],
     reason: 'Directorio: productos de ventas conciliados con el maestro (cuenta clientes por producto con las ventas).',
@@ -102,6 +92,16 @@ export const ROUTE_DATASETS: readonly RouteDatasets[] = [
   },
   // Without datasets: no gate, no loading indicator.
   { path: 'actions', datasets: [], reason: 'Lee /api/actions.' },
+  {
+    path: 'customers',
+    datasets: [],
+    reason: 'CU-001B: el directorio lee GET /api/customers (indicadores, Top 10 y tabla del servidor); no baja ventas, clientes ni productos.',
+  },
+  {
+    path: 'customers/:customerId',
+    datasets: [],
+    reason: 'CU-001B: la ficha lee GET /api/customers/:id (encabezado, indicadores, 24 meses, mezcla por marca, productos y señales); no baja ventas, clientes ni productos.',
+  },
   { path: 'settings', datasets: [], reason: 'Lee /api/settings/* (la lista de marcas sale de GET /api/settings/brands).' },
   {
     path: 'data-center',

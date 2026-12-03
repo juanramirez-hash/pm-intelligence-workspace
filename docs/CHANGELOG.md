@@ -1,3 +1,13 @@
+# 0.57.0-CU-001B Clientes screens served by the server
+
+- New `/customers` directory on `GET /api/customers`: Mis clientes / Todos (the shared view of Mi día, Marcas and Pronóstico) and period, 4 indicators, Top 10 of the period, table of 50 (status, attention reason chip, brands, sales, variation, last purchase), "Requieren atención" filter, search and 4 orders. Excluded accounts are tagged "Excluida". The variation is "—" before business day 10 of an open month.
+- New `/customers/:id` ficha on `GET /api/customers/:id`: header (status, KAM, representative, brand and period selectors), 4 indicators, 24-month trend, monthly history (6 months and "Ver 24 meses"; profit and margin "—" without cost access), brand mix with the PM of each brand, products (top and "dejó de comprar", key and model) and signals with "Crear acción" (`POST /api/actions`; it shows when the action already exists and is disabled with its reason without a single PM). A customer outside the scope (404) gets a clear message.
+- Brand page, Clientes tab: Top 10 of the period and its concentration.
+- The Clientes route downloads no datasets (neither sales, customers nor products). The product ficha keeps its datasets until PR-001.
+- Retired: `customerDecisionEngine`, its rules, types, view model and test, the adapter and the hook (health 0-100, fixed probabilities, active frequency and duplicated KPIs go with them), with a static test that nobody imports them.
+- `AttentionReasonChip` accepts a ready chip (the Clientes directory) besides the brand it already took.
+- No migrations, no new endpoints.
+
 # 0.57.0-MB-002-HOTFIX2 visible project billing and variation at the start of the month
 
 - Breakdown of the sales: "día a día" + "proyectos facturados" = the sales shown, to the peso, from ONE function (`salesBreakdown` in `server/services/forecastRules.js`) fed by the reconciliation the close already uses (transactional vs project invoices). The line exists only when the project invoices are greater than $0. Mi día and Marcas rows: small line "incl. $X de proyectos" under the sale (no new columns); brand page, Ventas indicator: "día a día $A · proyectos $B"; Inteligencia, compliance of the month: "de la venta real, $B son facturas de proyecto"; portfolio totals (Mi día "Venta del mes"): the same line. The responses carry `salesBreakdown` (rows, portfolio and `month.salesBreakdown` of Inteligencia).

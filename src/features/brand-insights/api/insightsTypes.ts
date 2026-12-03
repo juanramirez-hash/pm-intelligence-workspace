@@ -129,7 +129,8 @@ export interface CreateActionBody {
   horizon: 'immediate' | 'short' | 'medium'
   origin: 'rule'
   originRuleCode: string
-  originEntityType: 'brand'
+  // CU-001B: Clientes also sends actions (the customer is the origin entity, the action goes to the PM of the brand).
+  originEntityType: 'brand' | 'customer'
   originEntityId: string
   metricKind: 'revenue'
   evidence: Record<string, unknown>

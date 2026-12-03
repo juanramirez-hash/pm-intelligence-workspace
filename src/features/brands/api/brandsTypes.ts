@@ -409,6 +409,26 @@ export interface BrandCustomersResponse extends BrandBase {
   // MB-004 "impulsan".
   declineEvaluation?: DeclineEvaluation
   rulesVersion?: string
+  // CU-001: the 10 customers with the most revenue of the period and how much of the brand they are (with every
+  // filter of the tab; no manufacturer, generic account or sale without a customer code).
+  top10?: BrandTopCustomer[]
+  concentration?: BrandCustomerConcentration | null
+}
+
+export interface BrandTopCustomer {
+  customerId: string
+  customerName: string | null
+  revenue: number
+  previousRevenue: number
+  variationPercentage: number | null
+  sharePercent: number | null
+  lastSaleDate: string | null
+}
+
+export interface BrandCustomerConcentration {
+  top10Revenue: number
+  totalRevenue: number
+  sharePercent: number | null
 }
 
 // -- Products ---------------------------------------------------------------------

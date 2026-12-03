@@ -81,6 +81,14 @@ import {
   downloadDriverCustomers,
 } from '../export/exportDriverCustomers'
 
+import {
+  TopCustomersTable,
+} from '../../customer-intelligence/components/CustomersDirectoryParts'
+
+import {
+  shareText,
+} from '../../customer-intelligence/format/customersFormat'
+
 const PAGE_SIZE = 50
 
 interface FilterOption<T extends string> {
@@ -270,6 +278,51 @@ export function DriverCustomerRowsTable({ rows, brandKey }: { rows: BrandCustome
   )
 }
 
+/**
+ * CU-001B: the Top 10 customers of the period and their concentration (the share of the brand's revenue that
+ * they are). It comes with every filter of the tab; each customer opens its ficha with this brand selected.
+ * Without customers with sales in the period it says so (never an empty table).
+ */
+export function BrandTopCustomersBlock({
+  data,
+  status,
+  period,
+}: {
+  data: BrandCustomersResponse | null
+  status: 'loading' | 'error' | 'success'
+  period: string | null
+}) {
+  const rows = data?.top10 ?? []
+  const concentration = data?.concentration ?? null
+  const blockStatus = status === 'success' ? (rows.length > 0 ? 'ready' : 'empty') : status
+
+  return (
+    <MyDayBlock
+      title="Top 10 del periodo"
+      subtitle={concentration ? `Concentración ${shareText(concentration.sharePercent)} · ${formatMoney(concentration.top10Revenue)} de ${formatMoney(concentration.totalRevenue)}` : undefined}
+      note="Los 10 clientes con más venta de la marca en el periodo; sin el fabricante, cuentas genéricas ni ventas sin clave de cliente."
+      status={blockStatus}
+      emptyMessage="No hay clientes con venta en esta marca en el periodo."
+    >
+      <div data-brand-top10="true">
+        <TopCustomersTable
+          rows={rows.map((row) => ({
+            customerId: row.customerId,
+            customerName: row.customerName,
+            revenue: row.revenue,
+            variationPercentage: row.variationPercentage,
+            sharePercent: row.sharePercent,
+            lastPurchaseDate: row.lastSaleDate,
+          }))}
+          evaluation={data?.declineEvaluation}
+          brand={data?.brandKey}
+          period={period}
+        />
+      </div>
+    </MyDayBlock>
+  )
+}
+
 export function BrandCustomersTab() {
   const { routeBrand, period, header } = useBrandContext()
   // MB-003: Inteligencia links here with ?filter=por-recuperar.
@@ -295,6 +348,8 @@ export function BrandCustomersTab() {
           {COST_HIDDEN_NOTE}
         </p>
       ) : null}
+
+      <BrandTopCustomersBlock data={data} status={block.status} period={period} />
 
       <MyDayBlock
         title="Clientes de la marca"

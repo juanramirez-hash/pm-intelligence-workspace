@@ -139,8 +139,6 @@ vi.mock('../../src/features/data-center/store/dataCenterStore', async (importOri
 
 import { AuthProvider } from '../../src/features/auth/AuthContext'
 import type { AuthenticatedUser } from '../../src/features/auth/authTypes'
-import { CustomerDirectoryPage } from '../../src/features/customer-intelligence/pages/CustomerDirectoryPage'
-import { CustomerIntelligencePage } from '../../src/features/customer-intelligence/pages/CustomerIntelligencePage'
 import {
   datasetsForRoute,
   withDatasetDependencies,
@@ -278,9 +276,6 @@ interface Screen {
 }
 
 const SCREENS: Screen[] = [
-  { name: 'Clientes · directorio', route: 'customers', pattern: '/customers', url: '/customers', element: () => <CustomerDirectoryPage /> },
-  { name: 'Clientes · ficha C-1', route: 'customers/:customerId', pattern: '/customers/:customerId', url: '/customers/C-1', element: () => <CustomerIntelligencePage /> },
-  { name: 'Clientes · ficha C-2', route: 'customers/:customerId', pattern: '/customers/:customerId', url: '/customers/C-2', element: () => <CustomerIntelligencePage /> },
   { name: 'Productos · directorio', route: 'products', pattern: '/products', url: '/products', element: () => <ProductDirectoryPage /> },
   { name: 'Productos · ficha P-1', route: 'products/:productId', pattern: '/products/:productId', url: '/products/P-1', element: () => <ProductIntelligencePage /> },
   { name: 'Productos · ficha P-OLD', route: 'products/:productId', pattern: '/products/:productId', url: '/products/P-OLD', element: () => <ProductIntelligencePage /> },
@@ -540,7 +535,7 @@ describe('C-001A-HOTFIX1 Compras: demand, coverage and potential overbuy with an
 })
 
 describe('C-001A-HOTFIX1 the only screens that read the current period of the context have sales', () => {
-  it('context.currentPeriodId (the latest sales period) is read by the customer and product fichas only', () => {
+  it('context.currentPeriodId (the latest sales period) is read by the product ficha only (CU-001B: the customer ficha reads the server)', () => {
     const features = join(process.cwd(), 'src', 'features')
     const readers: string[] = []
 
@@ -560,8 +555,8 @@ describe('C-001A-HOTFIX1 the only screens that read the current period of the co
 
     walk(features)
 
-    expect(readers.sort()).toEqual(['useCustomerIntelligenceWorkspace.ts', 'useProductIntelligenceWorkspace.ts'])
-    expect(datasetsForRoute('customers/:customerId')).toContain('sales')
+    expect(readers.sort()).toEqual(['useProductIntelligenceWorkspace.ts'])
+    expect(datasetsForRoute('customers/:customerId')).toEqual([])
     expect(datasetsForRoute('products/:productId')).toContain('sales')
   })
 })

@@ -1,6 +1,7 @@
 // EX-001-HOTFIX3: the attention reason as a short colored chip ("Caída −42 %", "Inactiva",
 // "Perdida"), the same style as the Estado chip. The full sentence is the tooltip and is read by
-// screen readers. Used by the brand directory and by the Mi día brand table. Without a reason: "—".
+// screen readers. Used by the brand directory, the Mi día brand table and (CU-001B) the Clientes
+// directory, which passes the chip already built (customerAttentionChip). Without a reason: "—".
 
 import {
   EMPTY_VALUE,
@@ -8,12 +9,13 @@ import {
 
 import {
   attentionReasonChip,
+  type AttentionReasonChip as AttentionChip,
 } from '../format/myDayLabels'
 
 type ChipBrand = Parameters<typeof attentionReasonChip>[0]
 
-export function AttentionReasonChip({ brand }: { brand: ChipBrand }) {
-  const chip = attentionReasonChip(brand)
+export function AttentionReasonChip({ brand, chip: ready }: { brand?: ChipBrand, chip?: AttentionChip | null }) {
+  const chip = ready ?? (brand ? attentionReasonChip(brand) : null)
 
   if (!chip) {
     return <>{EMPTY_VALUE}</>
