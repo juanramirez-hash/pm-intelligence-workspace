@@ -173,8 +173,9 @@ describe('CU-001B directory: indicators, Top 10 and table', () => {
     const lost = row({
       customerId: 'C-200',
       customerName: 'Perdido SA',
+      // CU-001B-HOTFIX2: lost is the STATUS; it has no reason of attention of its own.
       status: { code: 'lost', label: 'Perdido' },
-      attention: { code: 'lost', label: 'Perdido' },
+      attention: null,
       variation: -100,
       variationPercentage: -1,
     })
@@ -197,8 +198,8 @@ describe('CU-001B directory: indicators, Top 10 and table', () => {
     const declineRow = out.split('data-customer-row="C-300"')[1]?.split('</tr>')[0] ?? ''
     const healthyRow = out.split('data-customer-row="C-100"')[1]?.split('</tr>')[0] ?? ''
 
-    expect(lostRow).toContain('data-attention-kind="lost"')
     expect(lostRow).toContain('data-customer-status="lost"')
+    expect(lostRow).not.toContain('data-attention-reason')
     expect(declineRow).toContain('data-attention-kind="declining"')
     expect(text(declineRow)).toContain('Caída −45 %')
     // No reason: "—", and no chip.
@@ -239,6 +240,39 @@ describe('CU-001B-HOTFIX1 directory: the universe of 12 months', () => {
   })
 })
 
+describe('CU-001B-HOTFIX2 "requieren atención" is por recuperar and caída only', () => {
+  it('the indicator says how many require attention and, apart, how many are inactive or lost (the status)', () => {
+    const answer = directoryAnswer({
+      kpis: { ...directoryAnswer().kpis!, attentionCustomers: 2219, idleCustomers: 2280, belowMinimum: { to_recover: 10, decline: 20 } },
+    })
+    const out = text(render(<CustomersDirectoryView {...directoryProps({ summary: call(answer) })} />))
+
+    expect(out).toContain('2,219 requieren atención')
+    expect(out).toContain('2,280 inactivos y perdidos (estado del cliente): no cuentan en &quot;requieren atención&quot;')
+  })
+
+  it('the table explains what "requieren atención" is, with the minimum, and that Inactivo / Perdido are the status', () => {
+    const out = text(render(<CustomersDirectoryView {...directoryProps()} />))
+
+    expect(out).toContain('Requieren atención: por recuperar')
+    expect(out).toContain('al menos $1,000')
+    expect(out).toContain('Inactivo y Perdido son el estado del cliente')
+  })
+
+  it('a lost or inactive customer shows its status chip and NO reason chip; por recuperar and caída do', () => {
+    const idle = row({ customerId: 'I-1', status: { code: 'inactive', label: 'Inactivo' }, attention: null })
+    const recover = row({ customerId: 'R-1', attention: { code: 'to_recover', label: 'Por recuperar' } })
+    const out = render(<CustomersDirectoryView {...directoryProps({ table: call(directoryAnswer({ page: { total: 2, hasMore: false, rows: [idle, recover] } })) })} />)
+    const idleRow = out.split('data-customer-row="I-1"')[1]?.split('</tr>')[0] ?? ''
+    const recoverRow = out.split('data-customer-row="R-1"')[1]?.split('</tr>')[0] ?? ''
+
+    expect(idleRow).toContain('data-customer-status="inactive"')
+    expect(idleRow).not.toContain('data-attention-reason')
+    expect(recoverRow).toContain('data-attention-reason="true"')
+    expect(text(recoverRow)).toContain('Por recuperar')
+  })
+})
+
 describe('CU-001B directory: filter, order and pager', () => {
   it('the filter "Requieren atención" and the 4 orders are options of the screen, with the chosen ones selected', () => {
     const out = render(<CustomersDirectoryView {...directoryProps({ filter: 'attention', sort: 'decline' })} />)
@@ -249,6 +283,14 @@ describe('CU-001B directory: filter, order and pager', () => {
     for (const label of ['Venta', 'Mayor crecimiento ($)', 'Mayor caída ($)', 'Última compra', 'Requieren atención', 'Todos los clientes']) {
       expect(text(out)).toContain(label)
     }
+  })
+
+  it('CU-001B-HOTFIX2: "Inactivos y perdidos" is its own filter, next to "Requieren atención"', () => {
+    const out = render(<CustomersDirectoryView {...directoryProps({ filter: 'idle' })} />)
+
+    expect(out).toMatch(/<option value="idle" selected/)
+    expect(text(out)).toContain('Inactivos y perdidos')
+    expect(text(out)).toContain('Requieren atención')
   })
 
   it('the pager shows the range of the page of 50 and enables Siguiente / Anterior as the server says', () => {

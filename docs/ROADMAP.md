@@ -778,7 +778,8 @@ Nota (SEC-003D): `GET /api/data/targets` no filtra por marcas asignadas, solo oc
 |---|---|---|
 | CU-001A | Servidor: reglas de Clientes, `GET /api/customers`, `GET /api/customers/:id`, Top 10 y concentración en `/api/brands/:brand/customers`, `/api/data/customers` sin 6 campos personales, simulación de paridad | Desplegada y validada (b5635b3) |
 | CU-001B | Pantallas del boceto, retiro de `customerDecisionEngine` y su modelo, ruta de Clientes sin datasets | Desplegada |
-| CU-001B-HOTFIX1 | Recuperado por 90 días entre compras, universo de 12 meses, texto de "Por recuperar" con meses, "Descargar Excel" de las pestañas Clientes y Productos, script de medición | Implementada · sin commit · pendiente de validación en producción |
+| CU-001B-HOTFIX1 | Recuperado por 90 días entre compras, universo de 12 meses, texto de "Por recuperar" con meses, "Descargar Excel" de las pestañas Clientes y Productos, script de medición | Desplegada y medida |
+| CU-001B-HOTFIX2 | "Requieren atención" = solo por recuperar y caída, con el mínimo de $1,000; "Inactivos y perdidos" como filtro y estado aparte | Implementada · sin commit · pendiente de medir en producción |
 
 Medición en producción (2 dic 2026, solo lectura): 573,868 líneas, 8,256 clientes, vista `brand_customer_period_metrics` 198,963 filas (35 MB). Directorio Mis clientes (UNV + ZKTECO) 29 ms y Todos 221 ms; ficha del cliente más grande (26,465 líneas): historial de 24 meses 131 ms, top de productos 21 ms, dejó de comprar 7 ms, mezcla por marca 1 ms; Top 10 de marca menos de 1 ms. **Sin migración 046** (ningún índice nuevo).
 
@@ -815,6 +816,16 @@ CU-001B-HOTFIX1 (implementada, sin commit; correcciones vistas en producción, d
 - **"Descargar Excel"** en la ficha de marca, pestañas Clientes (Activos, Por recuperar, Suben, Bajan, Impulsan) y Productos (Vendidos, Por recuperar, Agotados): `GET /api/brands/:brand/customers/export` y `/products/export` con `filter` devuelven la lista COMPLETA del filtro (tope `exportMaxRows` = 20,000, con `truncated`), con las columnas de la pantalla más la clave (cliente o producto, con modelo), la marca, el periodo y la fecha de corte (`brandListExport.js`). Las filas son las MISMAS de la pantalla (`loadCustomerTabPage` y `loadProductTabPage` sirven a la página y al archivo), con el alcance de marcas de la ruta y la regla de costos (sin acceso a costos la columna de utilidad ni se envía). Un solo componente, `ListExportButton`, para las dos pestañas; el archivo se escribe en el navegador con SheetJS como "Exportar detalle". El botón de Impulsan de la pestaña se sustituye por este (Inteligencia conserva el suyo, con la hoja de productos).
 - **Medición en producción** (solo lectura): `node scripts/measureCustomerRules.js [--periods=2026-12,2026-11] [--brands=UNVUNIVIEW,ZKTECO] [--format=csv] [--check-config]`, desde `server/`. Llama a `loadCustomerDirectory` (la lectura de la pantalla): universo, nuevos, RECUPERADOS, activos, inactivos, perdidos y REQUIEREN ATENCIÓN con su motivo, por mes y por vista (Todos y un PM).
 - Pendiente anotado: la simulación de paridad de CU-001A compara el estado contra el modelo anterior del navegador; con la regla nueva esperará más diferencias de estado (se reportan, no hacen fallar la corrida).
+
+Medición de CU-001B-HOTFIX1 en producción (Todos): dic (día hábil 3) universo 5,466, recuperados 42, requieren atención 3,415 (perdido 1,051 · inactivo 1,229 · por recuperar 1,135); nov, requieren atención 4,218 (perdido 1,197 · inactivo 1,203 · por recuperar 734 · caída 1,084). Esa atención incluía perdidos e inactivos y no tenía mínimo.
+
+CU-001B-HOTFIX2 (implementada, sin commit; decisión de Juan):
+
+- **"Requieren atención"** (filtro, contador, indicador y motivo) = SOLO por recuperar y caída. Inactivo y Perdido siguen como ESTADO (chip y columna Estado), con su propio filtro "Inactivos y perdidos" (`filter=idle`) y su contador aparte (`idleCustomers`), y ya no cuentan como atención. El motivo "Perdido/Inactivo" de la columna de atención desaparece.
+- **Mínimo para entrar**: `minimumListedAmount` ($1,000), el mismo de impulsores y "dejó de comprar", sin números nuevos: por recuperar con venta base de al menos $1,000 (la suma de la venta base de las marcas que dejó, `to_recover_revenue` en la consulta de hechos) y caída de −15 % o peor Y de al menos $1,000 en $. Una sola función (`attentionOf`, `customerRules.js`) para el filtro, el indicador y la tabla.
+- **Ficha**: las señales ya traían el mínimo en "dejó de comprar productos" y "crece en una marca"; ahora también "dejó de comprar una marca" (venta base de al menos $1,000) y "caída de venta" (al menos $1,000 menos) usan el mismo criterio.
+- **Mi día** no muestra "requieren atención" de clientes (su atención es de marcas y su bloque de clientes por recuperar es la lista de la marca, con su propia regla); no cambia. Quedan pendientes de decidir si la lista "por recuperar" de Mi día y de la pestaña Clientes de la marca (venta base mayor a $0) debe pedir también el mínimo.
+- `measureCustomerRules.js` reporta el conteo nuevo: requieren atención (por recuperar · caída), cuántos deja fuera el mínimo (`belowMinimum`) y, aparte, inactivos y perdidos.
 
 ## Pendientes de seguridad
 

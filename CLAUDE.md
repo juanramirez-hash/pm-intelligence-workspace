@@ -139,6 +139,7 @@ Ciclo de vida de clientes (vigente en `server/services/customerRules.js`, CU-001
 - **Perdido:** 180 días o más sin compra.
 - **Nuevo:** primera compra histórica dentro de la ventana.
 - **Recuperado** (CU-001B-HOTFIX1): compra en el periodo seleccionado Y su compra anterior (en las marcas de la vista) fue 90 días o más antes, el mismo umbral de Inactivo; los días se cuentan de la compra anterior a la primera compra del periodo. Ya no depende de la ventana comparable del día hábil. Una sola regla (`customerStatus`) para el indicador, la tabla, el Top 10 y la ficha. Nuevo no cambia (precede a Recuperado).
+- **Requieren atención (Clientes, CU-001B-HOTFIX2):** solo POR RECUPERAR (compraba y 2 meses completos sin comprar, con venta base de al menos `minimumListedAmount`, $1,000) y CAÍDA (−15 % o peor, con una caída de al menos $1,000, desde el día hábil 10 de un mes abierto). Inactivo y Perdido son el ESTADO (chip y columna) con su propio filtro "Inactivos y perdidos"; no cuentan como atención. Una sola función (`attentionOf`).
 - **Universo del directorio de Clientes:** los clientes con venta (un mes con venta positiva) en los últimos 12 meses, el periodo incluido, en las marcas de la vista; los perdidos e inactivos de ese año sí se listan y cuentan, los de más de 12 meses no (su ficha abre por buscador o enlace).
 
 Selector global de periodo: Mes, Últimos 3 meses, Últimos 6 meses, Año actual, con comparación automática contra la ventana equivalente anterior.

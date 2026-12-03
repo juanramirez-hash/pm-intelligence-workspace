@@ -32,6 +32,7 @@ import {
   DIRECTORY_FILTERS,
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_SORTS,
+  ATTENTION_NOTE,
   EXCLUDED_NOTE,
   UNIVERSE_NOTE,
   customersReasonMessage,
@@ -194,7 +195,7 @@ export function CustomersDirectoryView({
         <MyDayBlock
           title="Directorio de clientes"
           subtitle={tableData?.page ? `${formatInteger(tableData.page.total)} clientes` : undefined}
-          note={`${UNIVERSE_NOTE} ${EXCLUDED_NOTE}`}
+          note={`${UNIVERSE_NOTE} ${ATTENTION_NOTE} ${EXCLUDED_NOTE}`}
           warnings={[tableReason, variationNote(tableData?.declineEvaluation)]}
           status={tableStatus}
           errorMessage={table.error?.message}
@@ -214,7 +215,7 @@ export function CustomersDirectoryView({
               </label>
 
               <label className="flex flex-col gap-1 text-xs font-medium text-slate-500">
-                Atención
+                Mostrar
                 <select
                   value={filter}
                   data-customers-attention-filter="true"

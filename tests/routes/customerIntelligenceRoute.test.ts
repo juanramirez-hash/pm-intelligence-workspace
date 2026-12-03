@@ -148,6 +148,13 @@ describe('CU-001 directory answer and validation', () => {
     expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
   })
 
+  it('CU-001B-HOTFIX2: the filter "idle" (Inactivos y perdidos) is accepted and passed to the read', async () => {
+    const res = await call('/', directoryRequest(ADMIN, { filter: 'idle' }))
+
+    expect(res.status).not.toHaveBeenCalled()
+    expect(services.loadCustomerDirectory.mock.calls[0]![1]).toMatchObject({ filter: 'idle' })
+  })
+
   it('page of 50 by default, 500 at most; invalid values are 400', async () => {
     await call('/', directoryRequest(ADMIN))
 

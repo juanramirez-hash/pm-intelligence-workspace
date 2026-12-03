@@ -522,8 +522,10 @@ describe('CU-001B-HOTFIX1 the universe of the directory: customers with a sale i
     expect(result.kpis.customers).toBe(3)
     expect(result.page.total).toBe(3)
     expect(result.kpis.statusCounts).toMatchObject({ lost: 1, inactive: 1, active: 1 })
-    expect(result.kpis.attentionByReason).toMatchObject({ lost: 1, inactive: 1 })
-    expect(result.kpis.attentionCustomers).toBe(2)
+    // CU-001B-HOTFIX2: they are listed and counted as STATUS, but they are not "requieren atención".
+    expect(result.kpis.idleCustomers).toBe(2)
+    expect(result.kpis.attentionCustomers).toBe(0)
+    expect(result.kpis.attentionByReason).toEqual({ to_recover: 0, decline: 0 })
   })
 
   it('the facts carry the previous purchase and the first purchase of the period', async () => {
@@ -585,5 +587,34 @@ describe('CU-001B-HOTFIX1 Recuperado is one rule: directory, Top 10, indicator a
 
     expect(pool.queries.some((query) => /AS revenue_12m/.test(query.text) && /AS previous_purchase/.test(query.text) && /m\.period_id < \$7/.test(query.text))).toBe(true)
     expect(pool.queries.some((query) => /AS previous_rows/.test(query.text) && /AS first_purchase/.test(query.text))).toBe(true)
+  })
+})
+
+describe('CU-001B-HOTFIX2 the read carries the base sale of "por recuperar"', () => {
+  it('the facts query sums the base sale of the pairs the customer stopped buying and returns it', () => {
+    const { text } = directoryFactsQuery(['UNVUNIVIEW'], customerWindows('2026-12', '2026-12-03', EMPTY_CALENDAR))
+
+    expect(text).toContain('SUM(base_revenue) AS base_revenue')
+    expect(text).toContain('l.base_revenue AS to_recover_revenue')
+  })
+
+  it('the minimum of $1,000 decides: a customer to recover with $400 of base sale is not attention; with $5,000 it is', async () => {
+    const row = (id: string, base: string) => ({
+      customer_id: id, sales_name: id, master_name: null, first_period: '2025-01', last_sale: '2026-08-10', previous_purchase: '2026-08-10',
+      first_purchase: null, revenue: '0', current_rows: '0', previous_revenue: '0', previous_rows: '0', excluded: false,
+      to_recover: true, to_recover_revenue: base,
+    })
+    const pool = fakePool([
+      [/WITH hist AS/, [row('SMALL', '400'), row('BIG', '5000')]],
+      [/SELECT m\.customer_id, m\.brand_key, SUM/, []],
+      [/FROM brand_period_metrics/, []],
+    ])
+    const result = await loadCustomerDirectory(pool, {
+      brandKeys: null, period: '2026-11', cutoff: CUTOFF, calendar: EMPTY_CALENDAR, filter: 'attention', limit: 50, offset: 0,
+    })
+
+    expect(result.page.rows.map((item: { customerId: string, attention: { code: string } }) => [item.customerId, item.attention.code])).toEqual([['BIG', 'to_recover']])
+    expect(result.kpis.attentionCustomers).toBe(1)
+    expect(result.kpis.belowMinimum.to_recover).toBe(1)
   })
 })

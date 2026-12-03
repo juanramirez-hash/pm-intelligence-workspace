@@ -14,11 +14,13 @@ export type CustomersView = 'mine' | 'all'
 
 export type CustomerStatusCode = 'new' | 'recovered' | 'active' | 'inactive' | 'lost'
 
-export type CustomerAttentionCode = 'lost' | 'inactive' | 'to_recover' | 'decline'
+// CU-001B-HOTFIX2: "requieren atención" is only "por recuperar" and "caída"; Inactivo and Perdido are the status.
+export type CustomerAttentionCode = 'to_recover' | 'decline'
 
 export type CustomerSort = 'revenue' | 'growth' | 'decline' | 'last-purchase'
 
-export type CustomerFilter = 'all' | 'attention'
+// 'idle' = "Inactivos y perdidos" (the status, not the attention).
+export type CustomerFilter = 'all' | 'attention' | 'idle'
 
 export interface CustomerStatus {
   code: CustomerStatusCode
@@ -90,6 +92,10 @@ export interface CustomerDirectoryKpis {
   newCustomers: number
   recoveredCustomers: number
   attentionCustomers: number
+  // CU-001B-HOTFIX2: Inactivo + Perdido, counted apart from the attention.
+  idleCustomers?: number
+  // The ones the minimum amount leaves out of "requieren atención".
+  belowMinimum?: Record<CustomerAttentionCode, number>
   // The same populations by lifecycle status and by attention reason (to read the rules on real data).
   statusCounts?: Record<CustomerStatusCode, number>
   attentionByReason?: Record<CustomerAttentionCode, number>

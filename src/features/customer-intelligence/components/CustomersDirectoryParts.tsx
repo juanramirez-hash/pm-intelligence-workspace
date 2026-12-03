@@ -147,6 +147,12 @@ export function CustomersKpis({
         />
       </div>
 
+      {typeof kpis.idleCustomers === 'number' ? (
+        <p data-customers-idle-note="true" className="text-xs text-slate-500">
+          {formatInteger(kpis.idleCustomers)} {kpis.idleCustomers === 1 ? 'inactivo o perdido' : 'inactivos y perdidos'} (estado del cliente): no cuentan en "requieren atención"; tienen su propio filtro.
+        </p>
+      ) : null}
+
       {kpis.excluded.customers > 0 ? (
         <p data-customers-excluded-note="true" className="flex items-center gap-1.5 text-xs text-slate-500">
           <AlertTriangle aria-hidden="true" size={12} />

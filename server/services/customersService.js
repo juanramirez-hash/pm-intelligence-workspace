@@ -95,9 +95,11 @@ export function directoryFactsQuery(brandKeys, windows) {
            AND ${HAS_CUSTOMER('f.customer_id')}
          GROUP BY f.customer_id),
       lost AS (
-        SELECT DISTINCT customer_id
+        -- CU-001B-HOTFIX2: the base sale of what it stopped buying (the pairs customer x brand of "por recuperar"),
+        -- to ask for the minimum amount.
+        SELECT customer_id, SUM(base_revenue) AS base_revenue
           FROM (
-            SELECT m.brand_key, m.customer_id
+            SELECT m.brand_key, m.customer_id, SUM(m.revenue) AS base_revenue
               FROM brand_customer_period_metrics m
              WHERE ($1::TEXT[] IS NULL OR m.brand_key = ANY($1::TEXT[]))
                AND m.period_id BETWEEN $7 AND $8
@@ -106,7 +108,8 @@ export function directoryFactsQuery(brandKeys, windows) {
                   WHERE r.brand_key = m.brand_key AND r.customer_id = m.customer_id
                     AND r.period_id BETWEEN $9 AND $10)
              GROUP BY m.brand_key, m.customer_id
-            HAVING SUM(m.revenue) > 0) q),
+            HAVING SUM(m.revenue) > 0) q
+         GROUP BY customer_id),
       flags AS (
         SELECT x.customer_id,
                BOOL_OR(x.brand_key IS NULL) AS generic,
@@ -118,7 +121,7 @@ export function directoryFactsQuery(brandKeys, windows) {
              COALESCE(w.revenue, 0) AS revenue, COALESCE(w.current_rows, 0) AS current_rows,
              COALESCE(w.previous_revenue, 0) AS previous_revenue, COALESCE(w.previous_rows, 0) AS previous_rows,
              COALESCE(fl.generic, FALSE) AS excluded,
-             (l.customer_id IS NOT NULL) AS to_recover
+             (l.customer_id IS NOT NULL) AS to_recover, l.base_revenue AS to_recover_revenue
         FROM hist h
         LEFT JOIN win w ON w.customer_id = h.customer_id
         LEFT JOIN customers c ON c.customer_id = h.customer_id
@@ -159,6 +162,7 @@ export async function loadDirectoryFacts(pool, brandKeys, windows) {
     previousRows: toNumber(row.previous_rows),
     excluded: row.excluded === true,
     toRecover: row.to_recover === true,
+    toRecoverRevenue: toNumber(row.to_recover_revenue),
   }))
 }
 

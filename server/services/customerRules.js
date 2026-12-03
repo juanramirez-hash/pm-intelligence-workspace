@@ -59,10 +59,13 @@ export const CUSTOMER_RULES = Object.freeze({
   lostCustomers: MY_DAY_RULES.lostCustomers,
   minBusinessDaysForDecline: BRAND_RULES.minBusinessDaysForDecline,
   pageLimit: BRAND_RULES.pageLimit,
-  // The first one that applies is the reason of attention of the row.
-  attentionPrecedence: Object.freeze(['lost', 'inactive', 'to_recover', 'decline']),
+  // CU-001B-HOTFIX2 (Juan): "requieren atención" = ONLY "por recuperar" and "caída", each with a minimum amount
+  // (minimumListedAmount, the one of "impulsan" and "dejó de comprar"). Inactivo and Perdido stay as the STATUS of the
+  // customer (chip and column), with their own filter ("idle"), and do not count as attention. The first that applies
+  // is the reason of the row.
+  attentionPrecedence: Object.freeze(['to_recover', 'decline']),
   sorts: Object.freeze(['revenue', 'growth', 'decline', 'last-purchase']),
-  filters: Object.freeze(['all', 'attention']),
+  filters: Object.freeze(['all', 'attention', 'idle']),
   ruleCodes: Object.freeze({
     leftBrand: 'customer.left-brand',
     decline: 'customer.decline',
@@ -82,7 +85,7 @@ export const CUSTOMER_RULES = Object.freeze({
     universe:
       'Clientes con venta (un mes con venta positiva) en los últimos 12 meses, el periodo incluido, en las marcas de la vista. Perdidos e inactivos de ese año sí se listan; los de más de 12 meses no se listan ni cuentan (la ficha abre por buscador o enlace).',
     attention:
-      'Motivo de atención (el primero que aplique): Perdido, Inactivo, Por recuperar (compraba y 2 meses completos sin comprar, como Mi día) o Caída (−15 % o peor contra la ventana comparable, desde el día hábil 10 de un mes abierto).',
+      'Requieren atención (el primer motivo que aplique): Por recuperar (compraba y 2 meses completos sin comprar, como Mi día, con una venta base de al menos $1,000) o Caída (−15 % o peor contra la ventana comparable y una caída de al menos $1,000, desde el día hábil 10 de un mes abierto). Inactivo y Perdido son el estado del cliente, con su propio filtro, y no cuentan aquí.',
     excluded:
       'Cuentas genéricas (044/045): visibles con la etiqueta "Excluida", fuera de Top 10, concentración y señales. Un fabricante de una marca de la vista no aparece en el directorio.',
     concentration:
@@ -101,8 +104,6 @@ export const CUSTOMER_STATUS_LABELS = Object.freeze({
 })
 
 export const ATTENTION_LABELS = Object.freeze({
-  lost: 'Perdido',
-  inactive: 'Inactivo',
   to_recover: 'Por recuperar',
   decline: 'Caída',
 })
@@ -215,13 +216,18 @@ export function customerStatus(facts) {
 }
 
 /**
- * The reason of attention, or null. An excluded account has none. "Por recuperar" is not asked of a
- * customer that bought in the period (the loss window only reads complete months).
+ * The reason of attention, or null (CU-001B-HOTFIX2). Only two reasons, each with the minimum amount of the other
+ * lists (CUSTOMER_RULES.minimumListedAmount, no new number):
+ *   - Por recuperar: it bought before and did not buy in the 2 complete months after, with a base sale of at least the
+ *     minimum (toRecoverRevenue), and it did not buy in the period (the loss window only reads complete months).
+ *   - Caída: -15 % or worse against the comparable window AND a drop of at least the minimum in $, once the drop can be
+ *     judged (business day 10 of an open month).
+ * Inactivo and Perdido are NOT attention: they are the status. An excluded account has no reason.
  */
 export function attentionOf({
-  status,
   excluded = false,
   toRecover = false,
+  toRecoverRevenue = 0,
   currentRows,
   revenue,
   previousRevenue,
@@ -231,22 +237,41 @@ export function attentionOf({
     return null
   }
 
-  if (status === 'lost') {
-    return 'lost'
-  }
-
-  if (status === 'inactive') {
-    return 'inactive'
-  }
-
-  if (toRecover && currentRows === 0) {
+  if (toRecover && currentRows === 0 && toRecoverRevenue >= CUSTOMER_RULES.minimumListedAmount) {
     return 'to_recover'
   }
 
   if (
     declineEvaluable &&
     previousRevenue > 0 &&
-    revenue - previousRevenue <= CUSTOMER_RULES.declineThreshold * previousRevenue
+    revenue - previousRevenue <= CUSTOMER_RULES.declineThreshold * previousRevenue &&
+    previousRevenue - revenue >= CUSTOMER_RULES.minimumListedAmount
+  ) {
+    return 'decline'
+  }
+
+  return null
+}
+
+/**
+ * CU-001B-HOTFIX2: the reason that WOULD apply without the minimum amount ("por recuperar" with a base sale under
+ * $1,000, or a drop of -15 % or worse of less than $1,000). It is not attention: it only lets the measure say how many
+ * customers the minimum leaves out.
+ */
+export function belowMinimumOf({ excluded = false, toRecover = false, toRecoverRevenue = 0, currentRows, revenue, previousRevenue, declineEvaluable }) {
+  if (excluded) {
+    return null
+  }
+
+  if (toRecover && currentRows === 0) {
+    return toRecoverRevenue < CUSTOMER_RULES.minimumListedAmount ? 'to_recover' : null
+  }
+
+  if (
+    declineEvaluable &&
+    previousRevenue > 0 &&
+    revenue - previousRevenue <= CUSTOMER_RULES.declineThreshold * previousRevenue &&
+    previousRevenue - revenue < CUSTOMER_RULES.minimumListedAmount
   ) {
     return 'decline'
   }
@@ -281,6 +306,8 @@ const comparators = {
   'last-purchase': (a, b) => (b.lastPurchaseDate ?? '').localeCompare(a.lastPurchaseDate ?? ''),
 }
 
+const IDLE_STATUSES = Object.freeze(['inactive', 'lost'])
+
 const matches = (row, normalizedQuery) =>
   normalizedQuery === '' ||
   normalizeSearchValue(row.customerId).includes(normalizedQuery) ||
@@ -292,7 +319,7 @@ const matches = (row, normalizedQuery) =>
  * @param {Array<{ customerId: string, salesName: string | null, masterName: string | null,
  *   revenue: number, previousRevenue: number, currentRows: number, previousRows: number,
  *   firstPeriod: string | null, lastSale: string | null, previousPurchase?: string | null,
- *   firstPurchase?: string | null, toRecover: boolean, excluded: boolean }>} facts
+ *   firstPurchase?: string | null, toRecover: boolean, toRecoverRevenue?: number, excluded: boolean }>} facts
  * @param {{ windows: ReturnType<typeof customerWindows>, declineEvaluable: boolean, q?: string,
  *   filter?: string, sort?: string, direction?: string, limit?: number, offset?: number }} options
  */
@@ -319,9 +346,9 @@ export function assembleDirectory(facts, options) {
       referenceDate: windows.referenceDate,
     })
     const attention = attentionOf({
-      status,
       excluded: fact.excluded,
       toRecover: fact.toRecover,
+      toRecoverRevenue: fact.toRecoverRevenue ?? 0,
       currentRows: fact.currentRows,
       revenue: fact.revenue,
       previousRevenue: fact.previousRevenue,
@@ -340,6 +367,15 @@ export function assembleDirectory(facts, options) {
       variation,
       variationPercentage: percentage,
       rawVariation: fact.revenue - fact.previousRevenue,
+      belowMinimum: belowMinimumOf({
+        excluded: fact.excluded,
+        toRecover: fact.toRecover,
+        toRecoverRevenue: fact.toRecoverRevenue ?? 0,
+        currentRows: fact.currentRows,
+        revenue: fact.revenue,
+        previousRevenue: fact.previousRevenue,
+        declineEvaluable,
+      }),
       lastPurchaseDate: fact.lastSale,
       daysSinceLastPurchase: fact.lastSale ? daysBetween(fact.lastSale, windows.referenceDate) : null,
       currentRows: fact.currentRows,
@@ -364,13 +400,15 @@ export function assembleDirectory(facts, options) {
   const filtered = customers
     .filter((customer) => matches(customer, normalizedQuery))
     .filter((customer) => filter !== 'attention' || customer.attention !== null)
+    // "Inactivos y perdidos": the status, not the attention (CU-001B-HOTFIX2).
+    .filter((customer) => filter !== 'idle' || IDLE_STATUSES.includes(customer.status.code))
   const sorter = comparators[sort] ?? comparators.revenue
   const sign = direction === 'asc' ? -1 : 1
   const sorted = [...filtered].sort(
     (a, b) => sign * sorter(a, b) || a.customerId.localeCompare(b.customerId),
   )
   const page = sorted.slice(offset, offset + limit)
-  const strip = ({ currentRows: _rows, rawVariation: _raw, ...row }) => row
+  const strip = ({ currentRows: _rows, rawVariation: _raw, belowMinimum: _below, ...row }) => row
 
   return {
     kpis: {
@@ -387,8 +425,12 @@ export function assembleDirectory(facts, options) {
       newCustomers: ranked.filter((customer) => customer.status.code === 'new').length,
       recoveredCustomers: ranked.filter((customer) => customer.status.code === 'recovered').length,
       attentionCustomers: ranked.filter((customer) => customer.attention !== null).length,
+      // CU-001B-HOTFIX2: Inactivo + Perdido, counted apart from the attention (the filter "Inactivos y perdidos").
+      idleCustomers: ranked.filter((customer) => IDLE_STATUSES.includes(customer.status.code)).length,
       // The same populations as the counts above, by status and by reason (to read the rules on real data).
       statusCounts: countBy(ranked, (customer) => customer.status.code, Object.keys(CUSTOMER_STATUS_LABELS)),
+      // The ones the minimum amount leaves out of "requieren atención" (to read the rule on real data).
+      belowMinimum: countBy(ranked, (customer) => customer.belowMinimum, CUSTOMER_RULES.attentionPrecedence),
       attentionByReason: countBy(ranked, (customer) => customer.attention?.code ?? null, CUSTOMER_RULES.attentionPrecedence),
       excluded: {
         customers: excluded.length,
@@ -502,7 +544,8 @@ export function buildCustomerSignals({
   const left = new Set()
 
   for (const row of leftBrands) {
-    if (excluded.has(row.brandKey)) {
+    // CU-001B-HOTFIX2: the same minimum as the attention and the other lists.
+    if (excluded.has(row.brandKey) || row.baseRevenue < CUSTOMER_RULES.minimumListedAmount) {
       continue
     }
 
@@ -543,7 +586,9 @@ export function buildCustomerSignals({
       !declineEvaluable ||
       pair.previousRevenue <= 0 ||
       (pair.revenue === 0 && left.has(pair.brandKey)) ||
-      pair.revenue - pair.previousRevenue > CUSTOMER_RULES.declineThreshold * pair.previousRevenue
+      pair.revenue - pair.previousRevenue > CUSTOMER_RULES.declineThreshold * pair.previousRevenue ||
+      // CU-001B-HOTFIX2: a drop of less than the minimum in $ is not a signal.
+      pair.previousRevenue - pair.revenue < CUSTOMER_RULES.minimumListedAmount
     ) {
       continue
     }

@@ -13,8 +13,14 @@
 //   node scripts/measureCustomerRules.js --format=csv > clientes.csv
 //   node scripts/measureCustomerRules.js --check-config                    # only the configuration
 //
+// CU-001B-HOTFIX2: "requieren atención" = ONLY "por recuperar" and "caída", each with the minimum of $1,000. The
+// measure reports it by reason, how many customers the minimum leaves out (below the minimum) and, apart, the
+// "inactivos y perdidos" (the status, which no longer counts as attention).
+//
 // --brands is the list of brand keys of ONE PM (their "Mis clientes"); without it only "Todos" is measured.
-// The reference of December (day 3) before the hotfix: 8,251 listed, 6,197 requiring attention, 257 recovered.
+// References measured in production after CU-001B-HOTFIX1 (Todos): December, day 3: universe 5,466, recovered 42,
+// attention 3,415 (lost 1,051 · inactive 1,229 · por recuperar 1,135); November: attention 4,218 (lost 1,197 ·
+// inactive 1,203 · por recuperar 734 · caída 1,084). That attention included lost and inactive and had no minimum.
 
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
@@ -79,8 +85,11 @@ export function measurementRow({ period, view, directory }) {
     active: kpis.statusCounts.active,
     inactive: kpis.statusCounts.inactive,
     lost: kpis.statusCounts.lost,
+    // CU-001B-HOTFIX2: "requieren atención" (por recuperar + caída) and, apart, the status inactive + lost.
     attention: kpis.attentionCustomers,
     attentionByReason: kpis.attentionByReason,
+    belowMinimum: kpis.belowMinimum,
+    idle: kpis.idleCustomers,
     excluded: kpis.excluded.customers,
   }
 }
@@ -95,7 +104,9 @@ export function formatMeasurement(rows) {
       `${row.period} · ${row.view} · ventana ${row.window ?? 'sin ventana comparable'} · día hábil ${row.elapsed} de ${row.total}${row.evaluable ? '' : ' (la caída aún no se evalúa)'}`,
       `  Universo (venta en los últimos ${CUSTOMER_RULES.universeMonths} meses): ${number(row.universe)} · con venta en el periodo: ${number(row.withSalesInPeriod)} · excluidas: ${number(row.excluded)}`,
       `  Estado: nuevos ${number(row.new)} · RECUPERADOS ${number(row.recovered)} · activos ${number(row.active)} · inactivos ${number(row.inactive)} · perdidos ${number(row.lost)}`,
-      `  REQUIEREN ATENCIÓN: ${number(row.attention)} (perdido ${number(row.attentionByReason.lost)} · inactivo ${number(row.attentionByReason.inactive)} · por recuperar ${number(row.attentionByReason.to_recover)} · caída ${number(row.attentionByReason.decline)})`,
+      `  REQUIEREN ATENCIÓN: ${number(row.attention)} (por recuperar ${number(row.attentionByReason.to_recover)} · caída ${number(row.attentionByReason.decline)})`,
+      `  Los deja fuera el mínimo de $${number(CUSTOMER_RULES.minimumListedAmount)}: por recuperar ${number(row.belowMinimum.to_recover)} · caída ${number(row.belowMinimum.decline)}`,
+      `  INACTIVOS Y PERDIDOS (estado): ${number(row.idle)} (inactivos ${number(row.inactive)} · perdidos ${number(row.lost)}), ya no cuentan como atención`,
       '',
     )
   }
@@ -104,14 +115,14 @@ export function formatMeasurement(rows) {
 }
 
 export function toCsv(rows) {
-  const header = ['periodo', 'vista', 'dia_habil', 'dias_habiles', 'universo', 'con_venta_periodo', 'nuevos', 'recuperados', 'activos', 'inactivos', 'perdidos', 'requieren_atencion', 'perdido', 'inactivo', 'por_recuperar', 'caida', 'excluidas']
+  const header = ['periodo', 'vista', 'dia_habil', 'dias_habiles', 'universo', 'con_venta_periodo', 'nuevos', 'recuperados', 'activos', 'inactivos', 'perdidos', 'requieren_atencion', 'por_recuperar', 'caida', 'fuera_por_minimo_por_recuperar', 'fuera_por_minimo_caida', 'inactivos_y_perdidos', 'excluidas']
 
   return [
     header.join(','),
     ...rows.map((row) => [
       row.period, `"${row.view}"`, row.elapsed, row.total, row.universe, row.withSalesInPeriod, row.new, row.recovered, row.active,
-      row.inactive, row.lost, row.attention, row.attentionByReason.lost, row.attentionByReason.inactive,
-      row.attentionByReason.to_recover, row.attentionByReason.decline, row.excluded,
+      row.inactive, row.lost, row.attention, row.attentionByReason.to_recover, row.attentionByReason.decline,
+      row.belowMinimum.to_recover, row.belowMinimum.decline, row.idle, row.excluded,
     ].join(',')),
   ].join('\n')
 }

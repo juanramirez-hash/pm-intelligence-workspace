@@ -44,15 +44,11 @@ export const customerStatusClass = (code: CustomerStatusCode): string =>
 // -- Attention reason ---------------------------------------------------------------------
 
 const ATTENTION_PHRASES: Record<CustomerAttention['code'], string> = {
-  lost: 'Perdido: ya pasaron 180 días o más sin una compra.',
-  inactive: 'Inactivo: ya pasaron entre 90 y 179 días sin una compra.',
   to_recover: 'Por recuperar: compraba y pasó 2 meses completos sin comprar (la misma regla de Mi día).',
   decline: 'Caída de venta contra el periodo comparable (se evalúa desde el día hábil 10 de un mes abierto).',
 }
 
 const ATTENTION_CLASSES: Record<CustomerAttention['code'], string> = {
-  lost: LIFECYCLE_CLASSES.lost,
-  inactive: LIFECYCLE_CLASSES.inactive,
   to_recover: 'border-violet-200 bg-violet-50 text-violet-700',
   decline: 'border-amber-200 bg-amber-50 text-amber-800',
 }
@@ -70,11 +66,7 @@ export function customerAttentionChip(
     return null
   }
 
-  const kind: AttentionReasonChip['kind'] = attention.code === 'lost'
-    ? 'lost'
-    : attention.code === 'inactive'
-      ? 'inactive'
-      : attention.code === 'decline' ? 'declining' : 'other'
+  const kind: AttentionReasonChip['kind'] = attention.code === 'decline' ? 'declining' : 'other'
 
   return {
     kind,
@@ -96,6 +88,8 @@ export const DIRECTORY_SORTS: ReadonlyArray<{ id: CustomerSort, label: string }>
 export const DIRECTORY_FILTERS: ReadonlyArray<{ id: CustomerFilter, label: string }> = [
   { id: 'all', label: 'Todos los clientes' },
   { id: 'attention', label: 'Requieren atención' },
+  // CU-001B-HOTFIX2: the status Inactivo / Perdido has its own filter; it is not attention.
+  { id: 'idle', label: 'Inactivos y perdidos' },
 ]
 
 export const DIRECTORY_PAGE_SIZE = 50
@@ -126,6 +120,10 @@ export function directoryRequests(state: {
     },
   }
 }
+
+/** What "requieren atención" is (a note of the table; the rule and its numbers are the server's). */
+export const ATTENTION_NOTE =
+  'Requieren atención: por recuperar (compraba y pasó 2 meses completos sin comprar, con una venta base de al menos $1,000) y caída de venta (−15 % o peor y al menos $1,000 menos). Inactivo y Perdido son el estado del cliente (chip y columna Estado) y tienen su propio filtro.'
 
 /** The universe of the directory and of its indicators: what the header and the table say. */
 export const UNIVERSE_NOTE =

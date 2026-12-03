@@ -87,7 +87,7 @@ export function directoryPath(request: CustomerDirectoryRequest): string {
     period: request.period,
     sections: request.sections.join(','),
     q: request.q?.trim(),
-    filter: request.filter === 'attention' ? 'attention' : undefined,
+    filter: request.filter && request.filter !== 'all' ? request.filter : undefined,
     sort: request.sort === 'revenue' ? undefined : request.sort,
     dir: request.dir === 'asc' ? 'asc' : undefined,
     limit: request.limit,

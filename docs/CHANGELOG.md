@@ -1,3 +1,11 @@
+# 0.57.0-CU-001B-HOTFIX2 "Requieren atención" is por recuperar and caída only
+
+- Clientes: "requieren atención" (filter, counter, indicator and reason) = only "por recuperar" and "caída". Inactivo and Perdido stay as the STATUS (chip and column) with their own filter "Inactivos y perdidos" and their own counter, and no longer count as attention.
+- Minimum to enter: `minimumListedAmount` ($1,000, the one of the drivers and "dejó de comprar"): "por recuperar" needs a base sale of at least $1,000 and the drop needs a fall of at least $1,000 in $ besides -15 %. One function (`attentionOf`).
+- Ficha: the signals "dejó de comprar una marca" and "caída de venta" use the same minimum.
+- `server/scripts/measureCustomerRules.js` reports the new count, how many the minimum leaves out and, apart, the inactive and lost customers.
+- No migrations.
+
 # 0.57.0-CU-001B-HOTFIX1 Recovered customers, 12-month universe and Excel of the brand lists
 
 - Recuperado = a purchase in the selected period AND the previous purchase (in the brands of the view) was 90 days or more earlier (the threshold of Inactivo), counted from the previous purchase to the first purchase of the period. It no longer depends on the comparable window of the business day. ONE rule (`customerStatus`) for the indicator, the table, the Top 10 and the ficha. Nuevo does not change. CLAUDE.md section 6 updated.

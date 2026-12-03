@@ -69,8 +69,9 @@ describe('CU-001B-HOTFIX1 the measure reads the same directory as the screen', (
     })
     const row = measurementRow({ period: '2026-12', view: { label: 'Todos', brandKeys: null }, directory })
 
-    expect(row).toMatchObject({ universe: 5, new: 1, recovered: 1, active: 1, inactive: 1, lost: 1, attention: 2, evaluable: false })
-    expect(row.attentionByReason).toMatchObject({ lost: 1, inactive: 1, to_recover: 0, decline: 0 })
+    expect(row).toMatchObject({ universe: 5, new: 1, recovered: 1, active: 1, inactive: 1, lost: 1, idle: 2, attention: 0, evaluable: false })
+    // CU-001B-HOTFIX2: inactive and lost are the status; they are not attention.
+    expect(row.attentionByReason).toEqual({ to_recover: 0, decline: 0 })
   })
 
   it('the text and the CSV have the numbers of every period and view', async () => {
@@ -82,7 +83,8 @@ describe('CU-001B-HOTFIX1 the measure reads the same directory as the screen', (
 
     expect(text).toContain('2026-12 · Todos')
     expect(text).toContain('RECUPERADOS 1')
-    expect(text).toContain('REQUIEREN ATENCIÓN: 2')
+    expect(text).toContain('REQUIEREN ATENCIÓN: 0 (por recuperar 0 · caída 0)')
+    expect(text).toContain('INACTIVOS Y PERDIDOS (estado): 2')
     expect(text).toContain('día hábil 3 de')
     expect(toCsv(rows).split('\n')).toHaveLength(2)
     expect(toCsv(rows).split('\n')[1]).toContain('2026-12,"Todos"')

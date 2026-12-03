@@ -9,6 +9,7 @@ import {
   CUSTOMER_STATUS_LABELS,
   assembleDirectory,
   attentionOf,
+  belowMinimumOf,
   buildCustomerSeries,
   buildCustomerSignals,
   costVisibleForBrands,
@@ -55,7 +56,9 @@ describe('CU-001 the rules reuse the thresholds that already exist', () => {
     expect(CUSTOMER_RULES.topCustomers).toBe(10)
     expect([CUSTOMER_RULES.seriesMonths, CUSTOMER_RULES.visibleMonths, CUSTOMER_RULES.yearMonths]).toEqual([24, 6, 12])
     expect(CUSTOMER_RULES.listedProducts).toBe(10)
-    expect(CUSTOMER_RULES.attentionPrecedence).toEqual(['lost', 'inactive', 'to_recover', 'decline'])
+    // CU-001B-HOTFIX2: only these two count as "requieren atención"; Inactivo and Perdido are the status.
+    expect(CUSTOMER_RULES.attentionPrecedence).toEqual(['to_recover', 'decline'])
+    expect(CUSTOMER_RULES.filters).toEqual(['all', 'attention', 'idle'])
   })
 })
 
@@ -165,34 +168,60 @@ describe('CU-001 lifecycle', () => {
   })
 })
 
-describe('CU-001 attention', () => {
-  const base = { status: 'active', excluded: false, toRecover: false, currentRows: 2, revenue: 100, previousRevenue: 100, declineEvaluable: true }
+describe('CU-001 attention (CU-001B-HOTFIX2: only "por recuperar" and "caída", each with the minimum amount)', () => {
+  const MINIMUM = CUSTOMER_RULES.minimumListedAmount
+  const base = { excluded: false, toRecover: false, toRecoverRevenue: 0, currentRows: 2, revenue: 10000, previousRevenue: 10000, declineEvaluable: true }
 
-  it('the first reason that applies: Perdido, Inactivo, Por recuperar, Caída', () => {
-    expect(attentionOf({ ...base, status: 'lost', toRecover: true })).toBe('lost')
-    expect(attentionOf({ ...base, status: 'inactive', toRecover: true })).toBe('inactive')
-    expect(attentionOf({ ...base, toRecover: true, currentRows: 0, revenue: 0 })).toBe('to_recover')
-    expect(attentionOf({ ...base, revenue: 80 })).toBe('decline')
+  it('the minimum is the one of "impulsan" and "dejó de comprar" ($1,000): no new number', () => {
+    expect(MINIMUM).toBe(1000)
+    expect(MINIMUM).toBe(BRAND_INTELLIGENCE_RULES.minimumListedAmount)
+  })
+
+  it('the first reason that applies: Por recuperar, then Caída', () => {
+    expect(attentionOf({ ...base, toRecover: true, toRecoverRevenue: 5000, currentRows: 0, revenue: 0 })).toBe('to_recover')
+    expect(attentionOf({ ...base, revenue: 8000 })).toBe('decline')
     expect(attentionOf(base)).toBeNull()
   })
 
-  it('a customer that bought in the period is not "por recuperar" (the loss window reads complete months)', () => {
-    expect(attentionOf({ ...base, toRecover: true, currentRows: 1 })).toBeNull()
+  it('Inactivo and Perdido are NOT attention (they are the status): the function does not even receive it', () => {
+    // A customer idle for 200 days, with no "por recuperar" and no drop, has no reason.
+    expect(attentionOf({ ...base, currentRows: 0, revenue: 0, previousRevenue: 0 })).toBeNull()
   })
 
-  it('the decline is -15 % or worse and waits for business day 10 of an open month', () => {
-    expect(attentionOf({ ...base, revenue: 85 })).toBe('decline')
-    expect(attentionOf({ ...base, revenue: 85.01 })).toBeNull()
+  it('"por recuperar" needs a base sale of at least $1,000', () => {
+    const recover = (toRecoverRevenue: number) => attentionOf({ ...base, toRecover: true, toRecoverRevenue, currentRows: 0, revenue: 0, previousRevenue: 0 })
+
+    expect(recover(MINIMUM - 0.01)).toBeNull()
+    expect(recover(MINIMUM)).toBe('to_recover')
+    expect(recover(5000)).toBe('to_recover')
+    expect(recover(0)).toBeNull()
+  })
+
+  it('a customer that bought in the period is not "por recuperar" (the loss window reads complete months)', () => {
+    expect(attentionOf({ ...base, toRecover: true, toRecoverRevenue: 5000, currentRows: 1 })).toBeNull()
+  })
+
+  it('the decline is -15 % or worse AND a drop of at least $1,000; it waits for business day 10 of an open month', () => {
+    // -15 % exactly and a drop of $1,500: yes.
+    expect(attentionOf({ ...base, revenue: 8500 })).toBe('decline')
+    expect(attentionOf({ ...base, revenue: 8500.01 })).toBeNull()
+    // -50 % but only $400 less: below the minimum.
+    expect(attentionOf({ ...base, previousRevenue: 800, revenue: 400 })).toBeNull()
+    // -20 % with a drop of exactly $1,000: yes; $999: no.
+    expect(attentionOf({ ...base, previousRevenue: 5000, revenue: 4000 })).toBe('decline')
+    expect(attentionOf({ ...base, previousRevenue: 5000, revenue: 4001 })).toBeNull()
+    expect(attentionOf({ ...base, previousRevenue: 3000, revenue: 2001 })).toBeNull()
     expect(attentionOf({ ...base, revenue: 10, declineEvaluable: false })).toBeNull()
     expect(attentionOf({ ...base, previousRevenue: 0, revenue: 0 })).toBeNull()
   })
 
   it('an excluded account has no reason of attention', () => {
-    expect(attentionOf({ ...base, status: 'lost', excluded: true })).toBeNull()
+    expect(attentionOf({ ...base, toRecover: true, toRecoverRevenue: 5000, currentRows: 0, revenue: 0, excluded: true })).toBeNull()
+    expect(attentionOf({ ...base, revenue: 1000, excluded: true })).toBeNull()
   })
 
-  it('the labels', () => {
-    expect(ATTENTION_LABELS).toEqual({ lost: 'Perdido', inactive: 'Inactivo', to_recover: 'Por recuperar', decline: 'Caída' })
+  it('the labels: two reasons; the five statuses', () => {
+    expect(ATTENTION_LABELS).toEqual({ to_recover: 'Por recuperar', decline: 'Caída' })
     expect(CUSTOMER_STATUS_LABELS).toEqual({ new: 'Nuevo', recovered: 'Recuperado', active: 'Activo', inactive: 'Inactivo', lost: 'Perdido' })
   })
 
@@ -269,25 +298,49 @@ describe('CU-001 directory', () => {
     expect(assembleDirectory(customers, { ...options, limit: 1 }).page.rows[0].customerId).toBe('GENERIC')
   })
 
-  it('"Requieren atención": lost, inactive, por recuperar and decline', () => {
-    const attention = assembleDirectory(
-      [
-        fact('LOST', 0, { lastSale: '2026-02-01' }),
-        fact('IDLE', 0, { lastSale: '2026-08-01' }),
-        fact('BACK', 0, { lastSale: '2026-10-01', toRecover: true }),
-        fact('FALLS', 50, { previousRevenue: 100 }),
-        fact('FINE', 100),
-      ],
-      { ...options, filter: 'attention', limit: 10 },
-    ).page
+  const rowsOf = (page: { rows: Array<{ customerId: string, attention: { code: string } | null }> }) =>
+    page.rows.map((row) => [row.customerId, row.attention?.code ?? null]).sort()
 
-    expect(attention.rows.map((row: { customerId: string, attention: { code: string } }) => [row.customerId, row.attention.code]).sort()).toEqual([
-      ['BACK', 'to_recover'],
-      ['FALLS', 'decline'],
+  const mixed = [
+    fact('LOST', 0, { lastSale: '2026-02-01' }),
+    fact('IDLE', 0, { lastSale: '2026-08-01' }),
+    fact('BACK', 0, { lastSale: '2026-10-01', toRecover: true, toRecoverRevenue: 5000 }),
+    fact('BACKSMALL', 0, { lastSale: '2026-10-01', toRecover: true, toRecoverRevenue: 400 }),
+    fact('FALLS', 5000, { previousRevenue: 10000 }),
+    fact('FALLSSMALL', 500, { previousRevenue: 900 }),
+    fact('FINE', 10000),
+  ]
+
+  it('"Requieren atención" is ONLY por recuperar and caída, each over the minimum; lost and inactive are not in it', () => {
+    const attention = assembleDirectory(mixed, { ...options, filter: 'attention', limit: 10 })
+
+    expect(rowsOf(attention.page)).toEqual([['BACK', 'to_recover'], ['FALLS', 'decline']])
+    expect(attention.page.total).toBe(2)
+    expect(attention.kpis.attentionCustomers).toBe(2)
+    expect(attention.kpis.attentionByReason).toEqual({ to_recover: 1, decline: 1 })
+  })
+
+  it('"Inactivos y perdidos" is its own filter and counter: the status, not the attention', () => {
+    const idle = assembleDirectory(mixed, { ...options, filter: 'idle', limit: 10 })
+
+    expect(idle.page.rows.map((row: { customerId: string, status: { code: string } }) => [row.customerId, row.status.code]).sort()).toEqual([
       ['IDLE', 'inactive'],
       ['LOST', 'lost'],
     ])
-    expect(attention.total).toBe(4)
+    // Idle or lost, with no reason of attention of their own.
+    expect(idle.page.rows.every((row: { attention: unknown }) => row.attention === null)).toBe(true)
+    expect(idle.kpis.idleCustomers).toBe(2)
+    // They keep their chip (the status) in the table without filter.
+    const all = assembleDirectory(mixed, { ...options, limit: 20 }).page.rows
+    expect(all.find((row: { customerId: string }) => row.customerId === 'LOST').status.code).toBe('lost')
+    expect(all.find((row: { customerId: string }) => row.customerId === 'LOST').attention).toBeNull()
+  })
+
+  it('the three lists add up on their own: attention + idle are different questions, nothing is counted twice by the counters', () => {
+    const { kpis } = assembleDirectory(mixed, options)
+
+    expect(kpis.statusCounts.lost + kpis.statusCounts.inactive).toBe(kpis.idleCustomers)
+    expect(Object.values(kpis.attentionByReason).reduce((a: number, b) => a + (b as number), 0)).toBe(kpis.attentionCustomers)
   })
 
   it('the decline is not judged before business day 10 of an open month', () => {
@@ -480,5 +533,53 @@ describe('CU-001 signals (per customer x brand, impact in $)', () => {
     }))
 
     expect(signals.map((signal: { kind: string }) => signal.kind)).toEqual(['left_brand', 'decline', 'grows_in_brand'])
+  })
+})
+
+describe('CU-001B-HOTFIX2 the minimum amount: what it leaves out, and the signals of the ficha', () => {
+  const base = { excluded: false, toRecover: false, toRecoverRevenue: 0, currentRows: 2, revenue: 10000, previousRevenue: 10000, declineEvaluable: true }
+
+  it('the measure of what the minimum leaves out: por recuperar under $1,000 and a drop of -15 % or worse under $1,000', () => {
+    expect(belowMinimumOf({ ...base, toRecover: true, toRecoverRevenue: 400, currentRows: 0, revenue: 0 })).toBe('to_recover')
+    expect(belowMinimumOf({ ...base, toRecover: true, toRecoverRevenue: 1000, currentRows: 0, revenue: 0 })).toBeNull()
+    expect(belowMinimumOf({ ...base, previousRevenue: 900, revenue: 500 })).toBe('decline')
+    expect(belowMinimumOf({ ...base, revenue: 8000 })).toBeNull()
+    expect(belowMinimumOf({ ...base, previousRevenue: 900, revenue: 500, declineEvaluable: false })).toBeNull()
+    expect(belowMinimumOf({ ...base, previousRevenue: 900, revenue: 500, excluded: true })).toBeNull()
+  })
+
+  it('the indicator separates the ones that count, the ones the minimum leaves out and the idle ones', () => {
+    const rows = [
+      fact('BACK', 0, { toRecover: true, toRecoverRevenue: 5000 }),
+      fact('BACKSMALL', 0, { toRecover: true, toRecoverRevenue: 400 }),
+      fact('FALLS', 5000, { previousRevenue: 10000 }),
+      fact('FALLSSMALL', 500, { previousRevenue: 900 }),
+    ]
+    const { kpis } = assembleDirectory(rows, { windows: WINDOWS, declineEvaluable: true })
+
+    expect(kpis.attentionByReason).toEqual({ to_recover: 1, decline: 1 })
+    expect(kpis.belowMinimum).toEqual({ to_recover: 1, decline: 1 })
+    expect(kpis.attentionCustomers).toBe(2)
+  })
+
+  const pair = (brandKey: string, revenue: number, previousRevenue: number) => ({ brandKey, revenue, previousRevenue, currentRows: 1, previousRows: 1, excluded: false })
+  const signalsOf = (overrides: Record<string, unknown>) => buildCustomerSignals({
+    customerId: 'C-1', period: '2026-11', declineEvaluable: true, labels: new Map([['A', 'A'], ['B', 'B']]),
+    pairs: [], leftBrands: [], leftProducts: [], growth: [], loss: { baseFrom: '2026-08' },
+    ...overrides,
+  } as never)
+
+  it('the signals use the same minimum: "dejó de comprar una marca" needs a base sale of $1,000 and the drop a fall of $1,000', () => {
+    const left = (baseRevenue: number) => signalsOf({ leftBrands: [{ brandKey: 'A', baseRevenue, avgMonthlyRevenue: null, lastSaleDate: '2026-08-10' }] }).map((signal: { kind: string }) => signal.kind)
+
+    expect(left(999)).toEqual([])
+    expect(left(1000)).toEqual(['left_brand'])
+
+    const drop = (revenue: number, previousRevenue: number) => signalsOf({ pairs: [pair('B', revenue, previousRevenue)] }).map((signal: { kind: string }) => signal.kind)
+
+    expect(drop(4000, 5000)).toEqual(['decline'])
+    expect(drop(4001, 5000)).toEqual([])
+    // -50 % but only $400 less.
+    expect(drop(400, 800)).toEqual([])
   })
 })

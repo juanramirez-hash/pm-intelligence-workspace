@@ -61,6 +61,14 @@ describe('CU-001B the directory asks the server for what the screen shows', () =
     expect(path).not.toContain('offset=')
   })
 
+  it('the filter "Inactivos y perdidos" is asked as filter=idle; "Requieren atención" as filter=attention', () => {
+    const table = (filter: 'all' | 'attention' | 'idle') => directoryPath(directoryRequests({ ...state, filter }).table)
+
+    expect(table('idle')).toContain('filter=idle')
+    expect(table('attention')).toContain('filter=attention')
+    expect(table('all')).not.toContain('filter=')
+  })
+
   it('every order of the screen is one the server accepts', () => {
     for (const sort of ['revenue', 'growth', 'decline', 'last-purchase'] as const) {
       expect(() => directoryPath(directoryRequests({ ...state, sort }).table)).not.toThrow()
@@ -109,8 +117,7 @@ describe('CU-001B errors in plain words', () => {
 describe('CU-001B texts', () => {
   it('the reason chip is the same one of Marcas and Mi día, with the real variation in the drop', () => {
     expect(customerAttentionChip(null, null)).toBeNull()
-    expect(customerAttentionChip({ code: 'lost', label: 'Perdido' }, null)).toMatchObject({ kind: 'lost', label: 'Perdido' })
-    expect(customerAttentionChip({ code: 'inactive', label: 'Inactivo' }, null)).toMatchObject({ kind: 'inactive', label: 'Inactivo' })
+    // CU-001B-HOTFIX2: only two reasons; Inactivo and Perdido are the status (their chip is the Estado one).
     expect(customerAttentionChip({ code: 'to_recover', label: 'Por recuperar' }, null)).toMatchObject({ kind: 'other', label: 'Por recuperar' })
     expect(customerAttentionChip({ code: 'decline', label: 'Caída' }, -0.423)).toMatchObject({ kind: 'declining', label: 'Caída −42 %' })
     expect(customerAttentionChip({ code: 'decline', label: 'Caída' }, null)?.label).toBe('Caída')
