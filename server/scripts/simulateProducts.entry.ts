@@ -118,10 +118,22 @@ async function main(): Promise<number> {
       wholeMonthWindow: windows.comparison.currentTo === monthEnd(period),
       async directory() {
         const result = await loadProductDirectory(database, {
-          brandKeys, period, cutoff, calendar, limit: 10_000_000, offset: 0, sections: ['table'],
+          brandKeys, period, cutoff, calendar, limit: 10_000_000, offset: 0, sections: ['summary', 'table'],
         })
+        const kpis = result.kpis
 
-        return { rows: result.page?.rows ?? [] }
+        return {
+          rows: result.page?.rows ?? [],
+          // The total of the period is ALL the sales (as Marcas); the simulation compares what is a product.
+          totals: kpis
+            ? {
+              revenue: kpis.revenue,
+              listedRevenue: kpis.listed.revenue,
+              unlistedRevenue: kpis.otherSales.unlisted.revenue,
+              withoutProductRevenue: kpis.otherSales.withoutProduct.revenue,
+            }
+            : undefined,
+        }
       },
       async ficha(itemKey: string) {
         return loadProductFicha(database, {

@@ -27,6 +27,7 @@
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
+import { windowRevenueQuery } from '../services/brandsService.js'
 import { loadBusinessCalendar } from '../services/businessCalendar.js'
 import { loadDataCutoff } from '../services/myDayService.js'
 import { inventoryItemRecordsQuery, loadLatestImports } from '../services/myDayAvailabilityService.js'
@@ -83,6 +84,21 @@ export const LOCATIONS_QUERY = `
    GROUP BY location
    ORDER BY location`
 
+/**
+ * How big the identity is (to size a persisted map of it, migration 047): the lines and the DISTINCT identity tuples (brand, name,
+ * code, model) of all the history, of the 13 months that the directory scans and of the 24 months of a ficha. $1 first day of the
+ * 13 months, $2 first day of the 24 months.
+ */
+export const IDENTITY_SIZE_QUERY = `
+  SELECT COUNT(*) AS lines_all,
+         COUNT(*) FILTER (WHERE sale_date >= $1::DATE) AS lines_13m,
+         COUNT(*) FILTER (WHERE sale_date >= $2::DATE) AS lines_24m,
+         (SELECT COUNT(*) FROM (SELECT DISTINCT COALESCE(brand, ''), COALESCE(product_name, ''), COALESCE(product_code, ''), COALESCE(model, '') FROM sales_facts) t) AS tuples_all,
+         (SELECT COUNT(*) FROM (SELECT DISTINCT COALESCE(brand, ''), COALESCE(product_name, ''), COALESCE(product_code, ''), COALESCE(model, '') FROM sales_facts WHERE sale_date >= $1::DATE) t) AS tuples_13m,
+         (SELECT COUNT(*) FROM (SELECT DISTINCT COALESCE(brand, ''), COALESCE(product_name, ''), COALESCE(product_code, ''), COALESCE(model, '') FROM sales_facts WHERE sale_date >= $2::DATE) t) AS tuples_24m,
+         (SELECT COUNT(*) FROM products) AS master_products
+    FROM sales_facts`
+
 const number = (value) => (value === null || value === undefined ? '—' : Math.round(Number(value)).toLocaleString('es-MX'))
 
 /**
@@ -99,6 +115,11 @@ export function statementsToMeasure({ brandKeys, windows, itemKey = null, identi
     })],
     ['Directorio · ventas por producto canónico, maestro y clientes por recuperar', productFactsQuery(brandKeys, windows)],
     importId ? ['Directorio · existencia comercial y de proyectos (cargador de Mi día)', inventoryItemRecordsQuery(importId, brandKeys)] : null,
+    // PR-001A-HOTFIX2: the total of the period is ALL the sales, the very function of the portfolio of Marcas.
+    ['Directorio · venta total del periodo (la de Marcas)', windowRevenueQuery(brandKeys, [
+      { key: 'current', dateFrom: windows.comparison.currentFrom, dateTo: windows.comparison.currentTo },
+      { key: 'previous', dateFrom: windows.comparison.previousFrom, dateTo: windows.comparison.previousTo },
+    ])],
   ].filter(Boolean)
   const ficha = [
     itemKey ? ['Ficha · identidad del producto', productIdentityQuery(itemKey, brandKeys, windows)] : null,
@@ -200,6 +221,20 @@ async function main() {
       )
     } else {
       lines.push('No hay carga de inventario: la existencia sale "—".', '')
+    }
+
+    // 1b. How big the identity is: what a persisted map of it would hold.
+    {
+      const size = (await pool.query(IDENTITY_SIZE_QUERY, [`${windows.universe.from}-01`, `${windows.series.from}-01`])).rows[0] ?? {}
+
+      lines.push(
+        'Tamaño de la identidad (líneas y tuplas distintas marca/Name/código/modelo):',
+        `  toda la historia   ${String(number(size.lines_all)).padStart(10)} líneas · ${String(number(size.tuples_all)).padStart(8)} tuplas`,
+        `  13 meses           ${String(number(size.lines_13m)).padStart(10)} líneas · ${String(number(size.tuples_13m)).padStart(8)} tuplas   (lo que escanea el directorio)`,
+        `  24 meses           ${String(number(size.lines_24m)).padStart(10)} líneas · ${String(number(size.tuples_24m)).padStart(8)} tuplas   (lo que escanea la ficha)`,
+        `  productos del maestro: ${number(size.master_products)}`,
+        '',
+      )
     }
 
     // 2. The directory (Todas and a PM) and the ficha of the best seller, through the very reads of the endpoints.

@@ -186,7 +186,7 @@ describe('PR-001A the simulation', () => {
   it('the state, the concentration and the customers to recover have NEW rules: REPORTED, never hidden, never failing', async () => {
     wire()
 
-    expect(KNOWN_KINDS).toEqual(['identity', 'state', 'concentration', 'lost-customers'])
+    expect(KNOWN_KINDS).toEqual(['identity', 'not-listed', 'state', 'concentration', 'lost-customers'])
 
     // The oracle says Dormido, a concentration alert and 9 customers to recover for everybody.
     const report = await simulateProducts(oracle({}, (_id, ficha) => ({
@@ -233,6 +233,54 @@ describe('PR-001A the simulation', () => {
     }))
 
     expect(report.failingKinds).toEqual(expect.arrayContaining(['directory-revenue', 'directory-total']))
+  })
+
+  it('PR-001A-HOTFIX2: the products the directory does not list are REPORTED apart; the total adds up with the articles outside the directory', async () => {
+    wire()
+
+    const real = await oracle().directory()
+    const hidden = real.rows.find((row) => row.itemKey === 'H-1')!
+    const rows = real.rows.filter((row) => row.itemKey !== 'H-1')
+    const listed = rows.reduce((total, row) => total + row.revenue, 0)
+    const report = await simulateProducts(oracle({
+      async directory() {
+        return {
+          rows,
+          // The table, the article outside it (H-1) and 1,234.50 of lines that are not a product (the browser never assigns them).
+          totals: { revenue: listed + hidden.revenue + 1234.5, listedRevenue: listed, unlistedRevenue: hidden.revenue, withoutProductRevenue: 1234.5 },
+        }
+      },
+    }))
+
+    expect(hidden.revenue).not.toBe(0)
+    expect(report.kinds['not-listed'].compared).toBe(1)
+    expect(report.kinds['not-listed'].samples[0]).toContain('H-1')
+    // What the products add up to is the same on both sides: nothing to review.
+    expect(report.kinds['directory-total'].different).toBe(0)
+    expect(report.failingKinds).toEqual([])
+    expect(report.directory).toMatchObject({ totalRevenue: listed + hidden.revenue + 1234.5, otherSalesRevenue: 1234.5, notListed: { products: 1, revenue: hidden.revenue } })
+
+    const text = formatProductSimulationReport(report)
+
+    expect(text).toContain('Otras ventas sin artículo (el navegador no las asigna a ningún producto): $1,234.50')
+    expect(text).toContain('Productos de hoy que el directorio no lista: 1')
+    expect(text).toContain('INF Productos de hoy que el directorio no lista')
+  })
+
+  it('PR-001A-HOTFIX2: if the server says the wrong amount for the articles outside the directory the total fails', async () => {
+    wire()
+
+    const real = await oracle().directory()
+    const rows = real.rows.filter((row) => row.itemKey !== 'H-1')
+    const listed = rows.reduce((total, row) => total + row.revenue, 0)
+    const report = await simulateProducts(oracle({
+      async directory() {
+        // The article outside the directory is told as 0: the total of the products does not add up.
+        return { rows, totals: { revenue: listed, listedRevenue: listed, unlistedRevenue: 0, withoutProductRevenue: 0 } }
+      },
+    }))
+
+    expect(report.failingKinds).toContain('directory-total')
   })
 
   it('in an open month (a partial window) the revenue of the directory is not compared; the 24 months are', async () => {

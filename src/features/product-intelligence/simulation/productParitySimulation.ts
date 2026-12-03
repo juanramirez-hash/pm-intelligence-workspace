@@ -14,6 +14,13 @@
 // no manufacturers and a base of $1,000, against every customer of the base month). A fourth, the identity, tells the
 // products that the browser has but that the server cannot find by the item key (the ambiguous and the ones built from
 // a code or a model): they are not compared.
+//
+// The TOTAL of the period (PR-001A-HOTFIX2): the server total is ALL the sales of the view, as Marcas has it. It is made of the products
+// of the table, the articles outside the directory (no positive sale in 12 months and no stock: credit notes, discounts) and "Otras
+// ventas sin artículo" (lines that are not a product: no name, code nor model, or no brand), which the browser never assigns to a
+// product. The comparison is on what is a product: the browser total of every product must be the table plus the articles outside it.
+// The products of the browser that the directory does not list are reported apart, with their revenue, so the difference is never a
+// mystery.
 
 import {
   buildBusinessIntelligence,
@@ -57,18 +64,27 @@ export interface ServerProductRow {
   state: { code: string }
 }
 
+/** The total of the period of the directory (all the sales) and its parts (kpis.revenue, kpis.listed, kpis.otherSales). */
+export interface ServerProductsTotals {
+  revenue: number
+  listedRevenue: number
+  unlistedRevenue: number
+  withoutProductRevenue: number
+}
+
 export interface ServerProductsApi {
   period: string
   cutoff: string
   /** True when the comparable window of the period is the whole month (the revenue of the directory is the month's). */
   wholeMonthWindow: boolean
-  directory(): Promise<{ rows: ServerProductRow[] }>
+  directory(): Promise<{ rows: ServerProductRow[], totals?: ServerProductsTotals }>
   ficha(itemKey: string): Promise<ServerProductFicha | null>
 }
 
 export type DifferenceKind =
   | 'directory-revenue'
   | 'directory-total'
+  | 'not-listed'
   | 'period-revenue'
   | 'period-quantity'
   | 'history-revenue'
@@ -81,7 +97,7 @@ export type DifferenceKind =
   | 'lost-customers'
 
 /** Reported, never hidden, but they do not fail the run: they differ by design (see the header). */
-export const KNOWN_KINDS: readonly DifferenceKind[] = ['identity', 'state', 'concentration', 'lost-customers']
+export const KNOWN_KINDS: readonly DifferenceKind[] = ['identity', 'not-listed', 'state', 'concentration', 'lost-customers']
 
 export interface KindReport {
   compared: number
@@ -97,7 +113,19 @@ export interface ProductSimulationReport {
   sampled: { top: number, random: number, total: number }
   kinds: Record<DifferenceKind, KindReport>
   stateTransitions: Array<{ from: string, to: string, count: number }>
-  directory: { serverProducts: number, clientProducts: number, serverRevenue: number, clientRevenue: number, comparedWholeMonth: boolean }
+  directory: {
+    serverProducts: number
+    clientProducts: number
+    // What the server says the products are (the table plus the articles outside it) and what the browser says.
+    serverRevenue: number
+    clientRevenue: number
+    comparedWholeMonth: boolean
+    // ALL the sales of the view (Marcas) and the lines that are not a product ("Otras ventas sin artículo"), when the server says them.
+    totalRevenue: number | null
+    otherSalesRevenue: number | null
+    // The products of the browser with a revenue in the period that the directory does not list.
+    notListed: { products: number, revenue: number }
+  }
   failingKinds: DifferenceKind[]
   seconds: { loading: number, model: number, comparing: number }
 }
@@ -109,6 +137,7 @@ const EQUIVALENT_STATE: Record<string, string> = { launch: 'new', dormant: 'dorm
 const ALL_KINDS: DifferenceKind[] = [
   'directory-revenue',
   'directory-total',
+  'not-listed',
   'period-revenue',
   'period-quantity',
   'history-revenue',
@@ -213,11 +242,13 @@ export async function simulateProducts(
   const directory = await api.directory()
   let clientRevenue = 0
   let serverRevenue = 0
+  const notListed: Array<{ id: string, revenue: number }> = []
 
   if (api.wholeMonthWindow) {
     const serverRows = new Map(directory.rows.map((row) => [row.itemKey, row]))
 
-    for (const product of products) {
+    // EVERY product of the browser (not only the ones with a revenue of their life): the total is all of them.
+    for (const product of repository.getProducts()) {
       const revenue = repository.product.findPeriod(product.id, period)?.revenue ?? 0
 
       clientRevenue += revenue
@@ -227,10 +258,31 @@ export async function simulateProducts(
       if (server) {
         serverRevenue += server.revenue
         record('directory-revenue', close(server.revenue, revenue), `${product.id}: servidor ${server.revenue} · hoy ${revenue}`)
+      } else if (Math.abs(revenue) > TOLERANCE) {
+        notListed.push({ id: product.id, revenue })
       }
     }
 
-    record('directory-total', close(serverRevenue, clientRevenue), `servidor ${serverRevenue} · hoy ${clientRevenue}`)
+    // The products the directory does not list: the largest first. They are part of the total of the server (as "articles outside
+    // the directory"), so they are reported, not failed.
+    for (const item of notListed.sort((x, y) => Math.abs(y.revenue) - Math.abs(x.revenue) || x.id.localeCompare(y.id))) {
+      record('not-listed', false, `${item.id}: hoy ${item.revenue.toFixed(2)} · no está en el directorio del servidor`)
+    }
+
+    // The server side of "what the products add up to": the table plus the articles outside it (the lines that are not a product are
+    // apart). Without the totals of the server, only the products it listed.
+    const totals = directory.totals
+    const serverProducts = totals ? totals.listedRevenue + totals.unlistedRevenue : serverRevenue
+
+    serverRevenue = serverProducts
+
+    record(
+      'directory-total',
+      close(serverProducts, clientRevenue),
+      totals
+        ? `servidor ${serverProducts.toFixed(2)} (tabla ${totals.listedRevenue.toFixed(2)} + fuera del directorio ${totals.unlistedRevenue.toFixed(2)}) · hoy ${clientRevenue.toFixed(2)}`
+        : `servidor ${serverProducts.toFixed(2)} · hoy ${clientRevenue.toFixed(2)}`,
+    )
   }
 
   const transitions = new Map<string, number>()
@@ -343,6 +395,9 @@ export async function simulateProducts(
       serverRevenue,
       clientRevenue,
       comparedWholeMonth: api.wholeMonthWindow,
+      totalRevenue: directory.totals?.revenue ?? null,
+      otherSalesRevenue: directory.totals?.withoutProductRevenue ?? null,
+      notListed: { products: notListed.length, revenue: notListed.reduce((total, item) => total + item.revenue, 0) },
     },
     failingKinds,
     seconds: {
@@ -353,9 +408,12 @@ export async function simulateProducts(
   }
 }
 
+const money = (value: number): string => `$${value.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
 const KIND_LABELS: Record<DifferenceKind, string> = {
   'directory-revenue': 'Venta del periodo por producto (directorio)',
-  'directory-total': 'Venta total del periodo (directorio)',
+  'directory-total': 'Venta de todos los productos (tabla + fuera del directorio)',
+  'not-listed': 'Productos de hoy que el directorio no lista: notas de crédito o descuentos (informativa)',
   'period-revenue': 'Venta del periodo (ficha)',
   'period-quantity': 'Piezas del periodo (ficha)',
   'history-revenue': 'Historial 24 meses · venta',
@@ -375,8 +433,14 @@ export function formatProductSimulationReport(report: ProductSimulationReport): 
     `Periodo ${report.period} · corte ${report.cutoff} · ${report.productsWithSales.toLocaleString('es-MX')} productos con venta en el modelo de hoy`,
     `Muestra: ${report.sampled.top} con más venta + ${report.sampled.random} al azar = ${report.sampled.total}`,
     report.directory.comparedWholeMonth
-      ? `Directorio: servidor ${report.directory.serverProducts.toLocaleString('es-MX')} productos (venta ${Math.round(report.directory.serverRevenue).toLocaleString('es-MX')}) · hoy ${report.directory.clientProducts.toLocaleString('es-MX')} (venta ${Math.round(report.directory.clientRevenue).toLocaleString('es-MX')})`
+      ? `Directorio: servidor ${report.directory.serverProducts.toLocaleString('es-MX')} productos en la tabla · venta de todos los productos: servidor ${money(report.directory.serverRevenue)} · hoy ${money(report.directory.clientRevenue)} (${report.directory.clientProducts.toLocaleString('es-MX')} productos)`
       : `Directorio: servidor ${report.directory.serverProducts.toLocaleString('es-MX')} productos · la ventana del periodo no es el mes completo (mes abierto): la venta del directorio no se compara; el historial de 24 meses sí`,
+    ...(report.directory.comparedWholeMonth && report.directory.totalRevenue !== null
+      ? [
+        `Total del periodo del servidor (todas las ventas, como Marcas): ${money(report.directory.totalRevenue)} · Otras ventas sin artículo (el navegador no las asigna a ningún producto): ${money(report.directory.otherSalesRevenue ?? 0)}`,
+        `Productos de hoy que el directorio no lista: ${report.directory.notListed.products.toLocaleString('es-MX')} con una venta neta de ${money(report.directory.notListed.revenue)} (están en el total del servidor como artículos fuera del directorio)`,
+      ]
+      : []),
     `Tiempos: carga ${report.seconds.loading.toFixed(1)} s · modelo ${report.seconds.model.toFixed(1)} s · comparación ${report.seconds.comparing.toFixed(1)} s`,
     '',
     'Diferencias por tipo (comparadas · distintas):',

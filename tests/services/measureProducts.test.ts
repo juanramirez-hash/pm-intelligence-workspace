@@ -9,6 +9,7 @@ import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import { productWindows } from '../../server/services/productRules.js'
 import { identityOf } from '../../server/services/productsService.js'
 import {
+  IDENTITY_SIZE_QUERY,
   LOCATIONS_QUERY,
   SLOW_THRESHOLD_MS,
   formatMeasurement,
@@ -42,6 +43,7 @@ describe('PR-001A the measure times each statement of the directory and of the f
       'Directorio · identidad (la cascada sobre las tuplas)',
       'Directorio · ventas por producto canónico, maestro y clientes por recuperar',
       'Directorio · existencia comercial y de proyectos (cargador de Mi día)',
+      'Directorio · venta total del periodo (la de Marcas)',
     ])
     expect(names('IPC-A1')).toEqual(expect.arrayContaining(['Ficha · identidad del producto', 'Ficha · 24 meses', 'Ficha · cifras de las ventanas', 'Ficha · clientes de 12 meses', 'Ficha · clientes que dejaron de comprarlo']))
   })
@@ -60,6 +62,15 @@ describe('PR-001A the measure times each statement of the directory and of the f
     expect(facts.query.text).toContain('in_universe')
     expect(facts.query.text).toContain('canonical_sales')
     expect(stock.query.text).toContain('projects_on_hand')
+  })
+
+  it('PR-001A-HOTFIX2: the total of the period is timed with the very function of the portfolio of Marcas (all the sales, no brand filter in Todas)', () => {
+    const statements = statementsToMeasure({ brandKeys: null, windows, itemKey: null, identity: null, brandKey: null, importId: null, costScope: { mode: 'all' } })
+    const total = statements.find((statement) => statement.name.startsWith('Directorio · venta total'))!
+
+    expect(total.query.sql).toContain('SUM(revenue) FILTER')
+    expect(total.query.sql).not.toContain('brand_key(f.brand)')
+    expect(total.query.params).toEqual(expect.arrayContaining(['current', '2026-12-01', 'previous']))
   })
 })
 
@@ -81,6 +92,16 @@ describe('PR-001A the measure prints the times and flags what passes a second', 
   it('lists the warehouses of the latest inventory load with the stock each holds', () => {
     expect(LOCATIONS_QUERY).toContain('FROM inventory_snapshots')
     expect(LOCATIONS_QUERY).toContain('GROUP BY location')
+  })
+
+  it('PR-001A-HOTFIX2: says how big the identity is (lines and DISTINCT tuples) to size the persisted map of the migration 047', () => {
+    const sql = IDENTITY_SIZE_QUERY.replace(/\s+/g, ' ')
+
+    expect(sql).toContain('AS tuples_all')
+    expect(sql).toContain('AS tuples_13m')
+    expect(sql).toContain('AS tuples_24m')
+    expect(sql).toContain('FROM products')
+    expect(SOURCE).toContain('Tamaño de la identidad')
   })
 
   it('proposes the migration 047 only from a measured slow statement, never before', () => {

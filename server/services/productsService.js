@@ -56,6 +56,10 @@ import {
 } from './customersService.js'
 
 import {
+  loadWindowRevenue,
+} from './brandsService.js'
+
+import {
   monthEnd,
 } from './metricPeriods.js'
 
@@ -66,6 +70,7 @@ import {
   assembleProductDirectory,
   availabilityByItem,
   buildDirectoryRows,
+  buildSalesTotals,
   buildProductSeries,
   buildProductSignals,
   concentrationOf,
@@ -472,6 +477,66 @@ export function mergeDirectoryFacts({ salesRows, masterRows = [], inventory, ref
 }
 
 /**
+ * The total of the period with ALL the sales of the view (PR-001A-HOTFIX2): the revenue of every line of the window, with or
+ * without product, as the portfolio of Marcas has it (loadWindowRevenue is the very function), split into the products of the
+ * directory, the articles outside it and the lines without an article (buildSalesTotals).
+ *
+ * @param {{ salesRows: object[], facts: object[], windowTotals: Map<string, number> }} input
+ */
+export function salesTotalsOf({ salesRows, facts, windowTotals }) {
+  const listedKeys = new Set(facts.map((fact) => fact.itemKey))
+  const unlistedRows = salesRows.filter((row) => !listedKeys.has(row.item_key))
+  const sum = (rows, pick) => rows.reduce((total, row) => total + pick(row), 0)
+  const listed = sum(facts, (fact) => fact.revenue)
+  const previousListed = sum(facts, (fact) => fact.previousRevenue)
+  const unlisted = sum(unlistedRows, (row) => toNumber(row.revenue))
+  const previousUnlisted = sum(unlistedRows, (row) => toNumber(row.previous_revenue))
+
+  return buildSalesTotals({
+    // Without the window totals (they always come) the total is what the products add up to.
+    total: windowTotals.get('current') ?? listed + unlisted,
+    previousTotal: windowTotals.get('previous') ?? previousListed + previousUnlisted,
+    listed,
+    previousListed,
+    unlisted,
+    previousUnlisted,
+    unlistedProducts: unlistedRows.filter((row) => toNumber(row.revenue) !== 0 || toNumber(row.previous_revenue) !== 0).length,
+  })
+}
+
+/**
+ * The lines of the window that cannot be a product, by cause (for the reconciliation of the total): no brand (they only belong
+ * to "Todas"), no name, code nor model, and the ones that do have an identity. $1 brands (NULL = all), $2-$3 the dates.
+ */
+export function linesWithoutProductQuery(brandKeys, windows) {
+  const { push, values } = builder()
+  const scope = lineScope(push, brandKeys)
+  const from = push(windows.comparison.currentFrom)
+  const to = push(windows.comparison.currentTo)
+
+  return {
+    text: `
+      SELECT CASE
+               WHEN NULLIF(BTRIM(f.brand), '') IS NULL THEN 'no_brand'
+               WHEN NULLIF(BTRIM(f.product_name), '') IS NULL
+                AND NULLIF(BTRIM(f.product_code), '') IS NULL
+                AND NULLIF(BTRIM(f.model), '') IS NULL THEN 'no_identity'
+               ELSE 'identified'
+             END AS category,
+             COUNT(*) AS lines,
+             COALESCE(SUM(f.revenue), 0) AS revenue,
+             COALESCE(SUM(f.revenue) FILTER (WHERE f.revenue > 0), 0) AS positive,
+             COALESCE(SUM(f.revenue) FILTER (WHERE f.revenue < 0), 0) AS negative
+        FROM sales_facts f
+       WHERE ${scope}
+         AND f.sale_date BETWEEN ${from}::DATE AND ${to}::DATE
+       GROUP BY 1
+       ORDER BY 1`,
+    values,
+  }
+}
+
+/**
  * The directory: indicators, Top 10 and a page of the table. view = the brands the user sees.
  *
  * @param {{ query: Function }} pool
@@ -488,9 +553,15 @@ export async function loadProductDirectory(pool, input) {
   }
 
   const factsQuery = productFactsQuery(input.brandKeys, windows)
-  const [inventory, salesRows] = await Promise.all([
+  const totalWindows = [
+    { key: 'current', dateFrom: windows.comparison.currentFrom, dateTo: windows.comparison.currentTo },
+    { key: 'previous', dateFrom: windows.comparison.previousFrom, dateTo: windows.comparison.previousTo },
+  ]
+  const [inventory, salesRows, windowTotals] = await Promise.all([
     loadInventoryView(pool, input.brandKeys),
     pool.query(factsQuery.text, factsQuery.values).then(rowsOf),
+    // ALL the sales of the window, the rule of Marcas (it includes the lines that are not a product).
+    loadWindowRevenue(pool, input.brandKeys, totalWindows),
   ])
   const soldKeys = new Set(salesRows.map((row) => row.item_key))
   const missing = [...(inventory?.items.values() ?? [])]
@@ -501,6 +572,7 @@ export async function loadProductDirectory(pool, input) {
   const rows = buildDirectoryRows(facts, { windows, declineEvaluable: evaluation.evaluable })
   const directory = assembleProductDirectory(rows, {
     declineEvaluable: evaluation.evaluable,
+    totals: salesTotalsOf({ salesRows, facts, windowTotals }),
     q: input.q,
     status: input.status,
     filter: input.filter,

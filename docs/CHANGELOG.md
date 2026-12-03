@@ -1,3 +1,10 @@
+# 0.57.0-PR-001A-HOTFIX2 Productos: the total of the period is ALL the sales
+
+- The total of the period of the directory is ALL the sales of the view, the rule and the very function of Marcas (`loadWindowRevenue`): `kpis.revenue`, its variation and the Top 10 share are over it. It is split into the products of the table (`kpis.listed`), the articles outside the directory and "Otras ventas sin artículo" (lines with no name, code nor model, or no brand): `kpis.otherSales`. Nothing is lost.
+- New read-only script `server/scripts/reconcileProductsTotal.js` (the Productos total, the Marcas totals, their difference and the lines that explain it). The simulation compares what is a product and reports apart the products of the browser that the directory does not list; the measure times the total and tells how big the identity is.
+- Design (not implemented) of the migration 047: `docs/PR-001_047_DISENO_IDENTIDAD_PERSISTIDA.md`.
+- No migrations.
+
 # 0.57.0-PR-001A-HOTFIX1 Productos: identity, availability and decline
 
 - The identity of a product is the cascade of reconciliation that already existed in SQL (Name -> code -> brand + model against the Product Master, the master brand, the unlisted names per brand: SALES::brand::name), reused from `salesAnalyticsService` (`buildProductIdentityCtes`, exported with two options that leave its default SQL untouched). Every read of Productos goes through it, on the DISTINCT identity tuples of the lines. No third copy.
