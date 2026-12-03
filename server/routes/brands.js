@@ -53,6 +53,7 @@ import {
   loadBrandIdentity,
   loadBrandSalesDates,
   loadBrandTeam,
+  loadBrandTopCustomers,
   loadCustomerRows,
   loadDocuments,
   loadExportLines,
@@ -719,6 +720,15 @@ export function createBrandsRouter(pool) {
       }
 
       const { brandKey, window, costVisible } = context
+
+      // CU-001: the Top 10 of the period and its concentration come with every filter of the tab
+      // (revenue only: nothing to hide).
+      Object.assign(
+        base,
+        window.comparison
+          ? await loadBrandTopCustomers(pool, brandKey, window.comparison)
+          : { top10: [], concentration: null },
+      )
       const lossWindow = resolveLossWindow(
         context.period,
         context.dataCutoff,

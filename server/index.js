@@ -324,6 +324,11 @@ app.use(
   createApiRateLimit(),
 )
 
+app.use(
+  '/api/customers',
+  createApiRateLimit(),
+)
+
 registerBusinessRoutes(app, pool)
 
 // C-001A: the catalog of the Data Center (summary of the 11 datasets, no rows). Same access as the

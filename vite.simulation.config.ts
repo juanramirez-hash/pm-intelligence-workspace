@@ -1,7 +1,8 @@
-// C-001B: bundles the production simulation of the demand of Compras
-// (server/scripts/simulatePurchasingDemand.entry.ts) into ONE file that runs with plain node.
-// pg and dotenv stay external: the file is copied to server/scripts/ and finds them in
-// server/node_modules. See the header of the entry for how to run it.
+// Bundles a production simulation into ONE file that runs with plain node. pg and dotenv stay
+// external: the file is copied to server/scripts/ and finds them in server/node_modules.
+//   npm run build:simulation             C-001B: demand of Compras (server/scripts/simulatePurchasingDemand.entry.ts)
+//   npm run build:simulation:customers   CU-001A: Clientes (server/scripts/simulateCustomers.entry.ts)
+// See the header of each entry for how to run it.
 
 import {
   defineConfig,
@@ -11,27 +12,37 @@ import {
   appDefine,
 } from './vite.config.ts'
 
-export default defineConfig({
-  define: appDefine,
+const ENTRIES = {
+  purchasing: { entry: 'server/scripts/simulatePurchasingDemand.entry.ts', file: 'simulatePurchasingDemand.mjs' },
+  customers: { entry: 'server/scripts/simulateCustomers.entry.ts', file: 'simulateCustomers.mjs' },
+}
 
-  build: {
-    ssr: 'server/scripts/simulatePurchasingDemand.entry.ts',
-    outDir: 'dist-simulation',
-    copyPublicDir: false,
-    emptyOutDir: true,
-    target: 'node20',
-    minify: false,
-    rollupOptions: {
-      output: {
-        format: 'es',
-        entryFileNames: 'simulatePurchasingDemand.mjs',
-        codeSplitting: false,
+export default defineConfig(({ mode }) => {
+  const selected = mode === 'customers' ? ENTRIES.customers : ENTRIES.purchasing
+
+  return {
+    define: appDefine,
+
+    build: {
+      ssr: selected.entry,
+      outDir: 'dist-simulation',
+      // Both bundles live in the same folder: building one must not delete the other.
+      emptyOutDir: false,
+      copyPublicDir: false,
+      target: 'node20',
+      minify: false,
+      rollupOptions: {
+        output: {
+          format: 'es',
+          entryFileNames: selected.file,
+          codeSplitting: false,
+        },
       },
     },
-  },
 
-  ssr: {
-    noExternal: true,
-    external: ['pg', 'dotenv', 'dotenv/config'],
-  },
+    ssr: {
+      noExternal: true,
+      external: ['pg', 'dotenv', 'dotenv/config'],
+    },
+  }
 })

@@ -277,7 +277,10 @@ const NOT_MANUFACTURER_FACT = `NOT EXISTS (
  *
  * $1 brand, $2-$3 current window, $4-$5 comparable window, $6 start of the 6 months.
  */
-export function driverCustomersQuery(brandKey, comparison, windows) {
+export function driverCustomersQuery(brandKey, comparison, windows, customerId = null) {
+  // CU-001: the same facts for ONE customer ($7), used by the ficha de cliente.
+  const onlyCustomer = customerId === null ? '' : '\n               AND f.customer_id = $7'
+
   return {
     sql: `WITH facts AS (
             SELECT f.customer_id, f.customer_name, f.sale_date, f.revenue,
@@ -286,7 +289,7 @@ export function driverCustomersQuery(brandKey, comparison, windows) {
              WHERE brand_key(f.brand) = $1
                AND f.sale_date <= $3::DATE
                AND NULLIF(f.customer_id, '') IS NOT NULL
-               AND ${NOT_MANUFACTURER_FACT}),
+               AND ${NOT_MANUFACTURER_FACT}${onlyCustomer}),
           project_documents AS (
             SELECT ${documentKeySql('pb.document_number')} AS document_key, MIN(pb.project_id) AS project_id
               FROM project_billings pb
@@ -324,11 +327,12 @@ export function driverCustomersQuery(brandKey, comparison, windows) {
       comparison.previousFrom,
       comparison.previousTo,
       windows.historyFrom,
+      ...(customerId === null ? [] : [customerId]),
     ],
   }
 }
 
-const driverCustomerOf = (row) => ({
+export const driverCustomerOf = (row) => ({
   customerId: row.customer_id,
   customerName: row.customer_name ?? null,
   revenue: toCount(row.revenue),

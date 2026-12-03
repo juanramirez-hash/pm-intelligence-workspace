@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:simulation": "vite build --config vite.simulation.config.ts",
+    "build:simulation:customers": "vite build --config vite.simulation.config.ts --mode customers",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",

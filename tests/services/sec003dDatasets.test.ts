@@ -109,7 +109,7 @@ describe('SEC-003D sales dataset', () => {
     const withoutCost = buildDatasetEtag({ datasetType: 'sales', state, access, costScope: { mode: 'none' } })
 
     expect(withCost).not.toBe(withoutCost)
-    expect(DATASET_RESPONSE_FORMAT_VERSION).toBe(3)
+    expect(DATASET_RESPONSE_FORMAT_VERSION).toBe(4)
   })
 })
 

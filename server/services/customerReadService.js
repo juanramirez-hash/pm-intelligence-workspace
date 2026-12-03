@@ -46,6 +46,18 @@ function timestampOrNull(
     : parsed.toISOString()
 }
 
+// CU-001: no screen reads these fields and they are personal or commercial data of every customer
+// (the dataset goes to every user, with no brand scope): they are not read from the table and go out
+// as null. The keys stay so the shape of the rows does not change.
+export const WITHHELD_CUSTOMER_FIELDS = Object.freeze([
+  'email',
+  'phone',
+  'whatsapp',
+  'tax_id',
+  'primary_contact',
+  'price_level',
+])
+
 export async function loadCustomerMasterDataset(
   pool,
 ) {
@@ -60,25 +72,19 @@ export async function loadCustomerMasterDataset(
           customer_id,
           name,
           is_duplicate,
-          primary_contact,
           category,
           sales_rep,
           sales_rep_location,
           assigned_kam,
           last_sale_date,
           inactive_date,
-          phone,
-          email,
           location,
           has_physical_location,
           department,
           specialty_brands,
           previous_sales_rep,
           customer_registration_form,
-          price_level,
-          whatsapp,
           service_segment,
-          tax_id,
           catalog_delivered,
           registration_date,
           portal_access_blocked,
@@ -140,7 +146,7 @@ export async function loadCustomerMasterDataset(
           ),
 
         primaryContact:
-          row.primary_contact,
+          null,
 
         category:
           row.category,
@@ -165,10 +171,10 @@ export async function loadCustomerMasterDataset(
           ),
 
         phone:
-          row.phone,
+          null,
 
         email:
-          row.email,
+          null,
 
         location:
           row.location,
@@ -191,16 +197,16 @@ export async function loadCustomerMasterDataset(
           row.customer_registration_form,
 
         priceLevel:
-          row.price_level,
+          null,
 
         whatsapp:
-          row.whatsapp,
+          null,
 
         serviceSegment:
           row.service_segment,
 
         taxId:
-          row.tax_id,
+          null,
 
         catalogDelivered:
           Boolean(

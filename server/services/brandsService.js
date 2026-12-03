@@ -637,6 +637,58 @@ export function customerRowsQuery(brandKey, comparison, filter, limit, offset) {
   }
 }
 
+/**
+ * CU-001: the 10 customers with the most revenue of the brand in the window and how much of the brand's
+ * revenue they are. The manufacturer of the brand and the generic accounts (044/045) and the sales
+ * without a customer code are out of the ranking and of the total (same population).
+ */
+export function brandTopCustomersQuery(brandKey, comparison, limit = 10) {
+  return {
+    sql: `WITH per_customer AS (${CUSTOMER_PER_CUSTOMER}),
+               flagged AS (${CUSTOMER_FLAGGED})
+          SELECT customer_id, customer_name, revenue, previous_revenue, last_sale_date,
+                 SUM(revenue) OVER () AS total_revenue
+            FROM flagged
+           WHERE NOT is_manufacturer AND current_rows > 0 AND customer_id <> ''
+           ORDER BY revenue DESC, customer_id
+           LIMIT $6`,
+    params: [
+      brandKey,
+      comparison.currentFrom,
+      comparison.currentTo,
+      comparison.previousFrom,
+      comparison.previousTo,
+      limit,
+    ],
+  }
+}
+
+export async function loadBrandTopCustomers(pool, brandKey, comparison, limit = 10) {
+  const query = brandTopCustomersQuery(brandKey, comparison, limit)
+  const rows = (await pool.query(query.sql, query.params)).rows
+  const total = toCount(rows[0]?.total_revenue)
+  const top10Revenue = rows.reduce((sum, row) => sum + toCount(row.revenue), 0)
+
+  return {
+    top10: rows.map((row) => ({
+      customerId: row.customer_id,
+      customerName: row.customer_name ?? null,
+      revenue: toCount(row.revenue),
+      previousRevenue: toCount(row.previous_revenue),
+      variationPercentage: toCount(row.previous_revenue) === 0
+        ? null
+        : (toCount(row.revenue) - toCount(row.previous_revenue)) / toCount(row.previous_revenue),
+      sharePercent: total > 0 ? toCount(row.revenue) / total : null,
+      lastSaleDate: toDate(row.last_sale_date),
+    })),
+    concentration: {
+      top10Revenue,
+      totalRevenue: total,
+      sharePercent: total > 0 ? top10Revenue / total : null,
+    },
+  }
+}
+
 /** Counts of every filter, also when the selected filter has no rows. */
 export function customerCountsQuery(brandKey, comparison) {
   return {

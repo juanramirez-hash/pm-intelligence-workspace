@@ -1,4 +1,4 @@
-function normalizeSearchValue(
+export function normalizeSearchValue(
   value,
 ) {
   return String(value ?? '')
@@ -8,7 +8,7 @@ function normalizeSearchValue(
     .toLocaleUpperCase('es-MX')
 }
 
-function normalizeSql(
+export function normalizeSql(
   expression,
 ) {
   return `

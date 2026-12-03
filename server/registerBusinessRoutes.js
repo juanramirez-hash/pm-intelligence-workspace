@@ -10,6 +10,7 @@ import { createBrandPortfolioRouter } from './routes/brandPortfolio.js'
 import { createBusinessCalendarRouter } from './routes/businessCalendar.js'
 import { createForecastRouter } from './routes/forecast.js'
 import { createBrandsRouter } from './routes/brands.js'
+import { createCustomerIntelligenceRouter } from './routes/customerIntelligence.js'
 import { createMyDayRouter } from './routes/myDay.js'
 import { createDataStatusRouter } from './routes/dataStatus.js'
 import { createSearchRouter } from './routes/search.js'
@@ -68,6 +69,14 @@ export function registerBusinessRoutes(app, pool) {
     requireAuth,
     authenticatedUser,
     createActionsRouter(pool),
+  )
+
+  // CU-001: Clientes (directory and ficha), served by the server. Rate limited in index.js.
+  app.use(
+    '/api/customers',
+    requireAuth,
+    authenticatedUser,
+    createCustomerIntelligenceRouter(pool),
   )
 
   app.use(

@@ -14,6 +14,7 @@ const brands = vi.hoisted(() => ({
   loadBrandIdentity: vi.fn(),
   loadBrandSalesDates: vi.fn(),
   loadBrandTeam: vi.fn(),
+  loadBrandTopCustomers: vi.fn(),
   loadCustomerRows: vi.fn(),
   loadDocuments: vi.fn(),
   loadExportLines: vi.fn(),
@@ -194,6 +195,11 @@ beforeEach(() => {
       saleDate: '2026-11-20', documentNumber: 'F-1', customerId: 'C', customerName: 'Cliente', salesRep: null,
       location: null, productCode: 'A', model: null, quantity: 3, revenue: 300, grossProfit: 60,
     }],
+  })
+  // CU-001: the Top 10 of the period and its concentration (revenue only).
+  brands.loadBrandTopCustomers.mockResolvedValue({
+    top10: [{ customerId: 'C', customerName: 'Cliente', revenue: 300, previousRevenue: 200, variationPercentage: 0.5, sharePercent: 1, lastSaleDate: '2026-11-20' }],
+    concentration: { top10Revenue: 300, totalRevenue: 300, sharePercent: 1 },
   })
   brands.loadCustomerRows.mockResolvedValue({
     hasMore: false,

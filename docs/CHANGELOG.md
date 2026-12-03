@@ -1,3 +1,12 @@
+# 0.57.0-CU-001A Clientes in the server
+
+- New `GET /api/customers` (directory: indicators, Top 10, table of 50, search, "requieren atención", orders) and `GET /api/customers/:customerId` (ficha: indicators, 24 months, brand mix with the PM of each brand, products, signals with "Crear acción"). One place for the rules, `server/services/customerRules.js`: lifecycle (Nuevo, Recuperado, Activo, Inactivo 90-179 days, Perdido 180+), reason of attention (perdido, inactivo, por recuperar, caída -15 % from business day 10), signals per customer x brand. "Mis clientes" = the brands of the user; "Todos" only with team-wide scope.
+- `GET /api/brands/:brand/customers` also answers the Top 10 and its concentration.
+- Cost (SEC-003D): the directory has no profit; the ficha shows the profit of a month only with cost access to EVERY brand of the month (null + costHidden otherwise).
+- `GET /api/data/customers` no longer sends email, phone, whatsapp, tax_id, primary_contact nor price_level (format version 4).
+- Read-only production simulation: `npm run build:simulation:customers` (server vs the current model, view vs sales_facts). No migration (production measure: directory 29-221 ms, ficha of the largest customer 131 ms).
+- The screens (CU-001B) and the removal of `customerDecisionEngine` come next.
+
 # 0.57.0-C-001B Compras downloads no sales
 
 - New `GET /api/purchasing/item-demand`: the sales demand per item that the forecast of Compras needs, aggregated by the server (the month in progress, the 6 periods with sales before it and the same month of the previous year; quantity and revenue per period, brand, code, name and model). Same brand scope as `GET /api/data/sales`, no cost, ETag. Production measure: 316 ms, 10,064 rows, 1.69 MB (a PM: 78 ms). No migration.

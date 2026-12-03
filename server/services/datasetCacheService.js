@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto'
 // so browsers holding the previous shape download the new one.
 // 3 (SEC-003D): GET /api/data/sales hides the gross profit without cost access (grossProfit
 // null), and GET /api/data/targets hides the gross profit and margin targets.
-export const DATASET_RESPONSE_FORMAT_VERSION = 3
+// 4 (CU-001): GET /api/data/customers no longer sends email, phone, whatsapp, tax_id, primary_contact
+// nor price_level (null).
+export const DATASET_RESPONSE_FORMAT_VERSION = 4
 
 /**
  * Reads the cheap state that identifies a dataset response:

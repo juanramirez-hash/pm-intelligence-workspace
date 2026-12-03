@@ -82,7 +82,7 @@ Fuentes operativas (archivos Excel/CSV)
 
 Capa de servidor (en curso en la rama v0.57.0, "production platform foundation"):
 
-- `server/routes/`: API REST por dominio (sales, salesAnalytics, inventory, targets, products, customers, pricing, purchases, purchaseRequests, projects, projectBillings, exchangeRates, actions, search, metrics, myDay, brands, brandPortfolio, businessCalendar, forecast, dataStatus, dataSummary, settingsUsers, settingsRoles, settingsBrands). `purchasing` (`GET /api/purchasing/item-demand`, C-001B: demanda de venta por artículo para el pronóstico de Compras, agregada en el servidor; mismo alcance de marcas que `GET /api/data/sales`, solo cantidad e ingreso), `dataSummary` (`GET /api/data/summary`, C-001A) devuelve el resumen de los 11 datasets sin filas y pide el acceso de las importaciones (alcance total y escritura); `settingsBrands` (`GET /api/settings/brands`, C-001A) es la lista ligera de marcas de Configuración (administrador). `dataStatus` (`GET /api/status/data-cutoff`) solo pide sesión y devuelve fechas: el corte de ventas y la última carga de ventas, inventario y compras.
+- `server/routes/`: API REST por dominio (sales, salesAnalytics, inventory, targets, products, customers, pricing, purchases, purchaseRequests, projects, projectBillings, exchangeRates, actions, search, metrics, myDay, brands, brandPortfolio, businessCalendar, forecast, dataStatus, dataSummary, settingsUsers, settingsRoles, settingsBrands). `customerIntelligence` (`GET /api/customers` y `/api/customers/:id`, CU-001: directorio y ficha de Clientes; reglas en `services/customerRules.js`; "Mis clientes" = marcas del usuario, "Todos" solo con alcance total; sin utilidad en el directorio y utilidad por mes solo con costo en todas las marcas del mes), `purchasing` (`GET /api/purchasing/item-demand`, C-001B: demanda de venta por artículo para el pronóstico de Compras, agregada en el servidor; mismo alcance de marcas que `GET /api/data/sales`, solo cantidad e ingreso), `dataSummary` (`GET /api/data/summary`, C-001A) devuelve el resumen de los 11 datasets sin filas y pide el acceso de las importaciones (alcance total y escritura); `settingsBrands` (`GET /api/settings/brands`, C-001A) es la lista ligera de marcas de Configuración (administrador). `dataStatus` (`GET /api/status/data-cutoff`) solo pide sesión y devuelve fechas: el corte de ventas y la última carga de ventas, inventario y compras.
 - `server/services/`: importación por chunks con tablas staging, agregados de negocio (`refresh_business_aggregates`), analítica de ventas en SQL, búsqueda global y conciliación de facturación de proyectos.
 - `server/middleware/`: `requireAuth`, `requireAdmin`, `requireBrandScope`, `requireWriteAccess` (usuarios, roles y asignación de marcas por PM).
 - Roles (NAV-002B): `admin`, `manager`, `pm`, `engineering` y `assistant`. Los roles heredados `analyst` y `viewer` y el alcance `legacy` se retiraron (migración 041). El alcance `pricing` ya no lo usa ningún rol desde la 029 y sigue aceptado en `app_roles.scope` (pendiente de decidir).
@@ -133,7 +133,7 @@ Base IndexedDB: `pm-intelligence-workspace`, versión 9 (`DATA_CENTER_DATABASE_V
 
 ### Reglas de negocio ya definidas
 
-Ciclo de vida de clientes (vigente en `core/analytics/customers`):
+Ciclo de vida de clientes (vigente en `server/services/customerRules.js`, CU-001; antes en `core/analytics/customers`):
 
 - **Inactivo:** 90 a 179 días sin compra.
 - **Perdido:** 180 días o más sin compra.
