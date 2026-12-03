@@ -313,15 +313,11 @@ export const YEAR_LOADING_ALL = 'Calculando comparativo de todas las marcas…'
 export const YEAR_COST_HIDDEN_NOTE = 'Utilidad bruta y margen no se muestran: no tienes acceso a los costos de todas las marcas de esta selección.'
 
 /**
- * Request key of the year over year; null = do not call. Mis marcas loads at once; Todas only after the user opens it
- * (the panel is collapsed as the one of Marcas is). The key carries what the call depends on: the view, the month and
- * the filters (the stage, the search, the order and the page do not apply to invoices).
+ * Request key of the year over year. It loads at once in Mis marcas and in Todas (measured in production, Dec 2026:
+ * Todas 0.66–0.72 s, one PM 0.09 s, under the 1 s that collapses the panel of Marcas). The key carries what the call
+ * depends on: the view, the month and the filters (the stage, the search, the order and the page do not apply to invoices).
  */
-export function yearRequestKey(view: ProjectsView, expanded: boolean, state: ProjectsFilters & { month: string }): string | null {
-  if (view !== 'mine' && !expanded) {
-    return null
-  }
-
+export function yearRequestKey(view: ProjectsView, state: ProjectsFilters & { month: string }): string {
   return ['project-year', view, state.month, state.brand, state.pm, state.bd, state.executive, state.branch].join('|')
 }
 

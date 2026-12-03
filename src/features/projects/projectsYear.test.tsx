@@ -303,15 +303,14 @@ describe('PRJ-001C business day 10: the variations of an open month wait, as in 
   })
 })
 
-describe('PRJ-001C Mis marcas opens by itself; Todas is collapsed until the user asks', () => {
-  it('Todas: a button "Ver comparativo", no table and no call', () => {
-    const html = panel({ view: 'all', collapsed: true })
+describe('PRJ-001C the panel opens by itself in Mis marcas and in Todas', () => {
+  it('Todas is not collapsed (0.66–0.72 s in production): no "Ver comparativo" button, the table is there', () => {
+    const html = panel({ view: 'all' })
 
-    expect(html).toContain('data-project-year-collapsed="all"')
-    expect(html).toContain('data-project-year-expand="true"')
-    expect(text(html)).toContain('Ver comparativo')
-    expect(html).not.toContain('data-project-year-row=')
-    expect(yearRequestKey('all', false, request())).toBeNull()
+    expect(html).not.toContain('data-project-year-collapsed')
+    expect(html).not.toContain('data-project-year-expand')
+    expect(text(html)).not.toContain('Ver comparativo')
+    expect(html).toContain('data-project-year-row="revenue"')
   })
 
   it('Todas while it computes says so and does not show old numbers', () => {
@@ -322,15 +321,15 @@ describe('PRJ-001C Mis marcas opens by itself; Todas is collapsed until the user
     expect(html).not.toContain('data-project-year-row=')
   })
 
-  it('Mis marcas calls at once, Todas after the click; the key follows the view, the month and the filters', () => {
+  it('both views call at once; the key follows the view, the month and the filters', () => {
     const base = request()
 
-    expect(yearRequestKey('mine', false, base)).toBe('project-year|mine|2026-12|||||')
-    expect(yearRequestKey('all', true, base)).toBe('project-year|all|2026-12|||||')
-    expect(yearRequestKey('mine', false, request({ month: '2026-11' }))).not.toBe(yearRequestKey('mine', false, base))
+    expect(yearRequestKey('mine', base)).toBe('project-year|mine|2026-12|||||')
+    expect(yearRequestKey('all', base)).toBe('project-year|all|2026-12|||||')
+    expect(yearRequestKey('mine', request({ month: '2026-11' }))).not.toBe(yearRequestKey('mine', base))
 
     for (const patch of [{ brand: 'ZKTECO' }, { pm: 'RH100 ANA PM' }, { bd: 'RH200 BETO BD' }, { executive: 'RH300 CARLA' }, { branch: 'CDMX' }]) {
-      expect(yearRequestKey('mine', false, request(patch))).not.toBe(yearRequestKey('mine', false, base))
+      expect(yearRequestKey('mine', request(patch))).not.toBe(yearRequestKey('mine', base))
     }
   })
 
@@ -338,7 +337,7 @@ describe('PRJ-001C Mis marcas opens by itself; Todas is collapsed until the user
     const base = request()
 
     for (const patch of [{ stage: '05' }, { q: 'torre' }, { sort: 'name' as const }, { dir: 'asc' as const }, { offset: 50 }]) {
-      expect(yearRequestKey('mine', false, request(patch))).toBe(yearRequestKey('mine', false, base))
+      expect(yearRequestKey('mine', request(patch))).toBe(yearRequestKey('mine', base))
     }
   })
 

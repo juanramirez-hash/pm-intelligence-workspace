@@ -7,8 +7,8 @@
 // proyecto antes de <fecha>", the gross profit and the margin are "—" without cost access (SEC-003D) and the variation of
 // an open month waits for business day 10 (the same rule as Marcas). The server decides all of it; this file only says it.
 //
-// Mis marcas: open at once. Todas: collapsed with "Ver comparativo" (the call is made only when the user clicks) because
-// the whole portfolio is the slow case, as in Marcas. Its own call, loading and error: a failure does not touch the table.
+// It loads at once in Mis marcas and in Todas (measured in production: Todas 0.66–0.72 s, one PM 0.09 s; Marcas collapses
+// its panel above 1 s). Its own call, loading and error: a failure does not touch the table.
 
 import {
   useState,
@@ -276,9 +276,6 @@ export function ProjectsYearComparison({
 
 interface PanelViewProps {
   view: ViewId
-  // Todas starts collapsed: nothing is requested until the user opens it.
-  collapsed?: boolean
-  onExpand?: () => void
   status: 'loading' | 'success' | 'error'
   data: ProjectsYearResponse | null
   error: Error | null
@@ -294,34 +291,12 @@ const SUBTITLE: Record<ViewId, string> = {
 /** Presentational part (static markup in the tests). */
 export function ProjectsYearPanelView({
   view,
-  collapsed = false,
-  onExpand,
   status,
   data,
   error,
   onRetry,
   initialMode,
 }: PanelViewProps) {
-  if (collapsed) {
-    return (
-      <MyDayBlock title={YEAR_PANEL_TITLE} subtitle={SUBTITLE[view]} note={PANEL_NOTE} status="ready">
-        <div data-project-year-collapsed={view} className="flex flex-col items-start gap-2">
-          <p className="text-sm text-slate-600">
-            Calcular la facturación de proyectos de todas las marcas tarda unos segundos, por eso no se carga sola.
-          </p>
-          <button
-            type="button"
-            data-project-year-expand="true"
-            onClick={onExpand}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-          >
-            Ver comparativo
-          </button>
-        </div>
-      </MyDayBlock>
-    )
-  }
-
   // Todas: while it computes (also when a filter changes) say so, and do not show the previous numbers as current.
   const calculating = view === 'all' && status === 'loading'
   const blockStatus: MyDayBlockStatus = calculating
@@ -354,23 +329,16 @@ export function ProjectsYearPanelView({
   )
 }
 
-/**
- * The panel of the screen. The page keys it by the view: changing Mis marcas / Todas starts fresh, so Todas is collapsed
- * again and Mis marcas opens by itself. An open panel reloads when the month or a filter changes.
- */
+/** The panel of the screen: it reloads when the view, the month or a filter of brand, PM, BD, executive or branch changes. */
 export function ProjectsYearPanel({ view, request }: { view: ViewId, request: ProjectsRequest }) {
-  const [expanded, setExpanded] = useState(false)
-  const requestKey = yearRequestKey(view, expanded, request)
   const block = useMyDayBlock<ProjectsYearResponse>(
-    requestKey,
+    yearRequestKey(view, request),
     (signal) => loadProjectsYearOverYear(request, signal),
   )
 
   return (
     <ProjectsYearPanelView
       view={view}
-      collapsed={requestKey === null}
-      onExpand={() => setExpanded(true)}
       status={block.status}
       data={block.data}
       error={block.error}
