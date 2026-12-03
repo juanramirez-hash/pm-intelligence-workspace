@@ -61,7 +61,8 @@ const brandsParam = (brandKeys) => (brandKeys === null ? null : brandKeys)
 /**
  * One row per customer with sales in the brands of the view (up to the period): the facts every
  * rule of the directory reads. $1 brands (NULL = all), $2 period, $3-$4 current window, $5-$6
- * comparable window, $7-$8 base months and $9-$10 inactive months of "por recuperar".
+ * comparable window, $7-$8 base months and $9-$10 inactive months of "por recuperar", $11 first month of
+ * the universe (CU-001B-HOTFIX1: only the customers with a sale in the last 12 months are listed).
  */
 export function directoryFactsQuery(brandKeys, windows) {
   const comparison = windows.comparison
@@ -73,16 +74,19 @@ export function directoryFactsQuery(brandKeys, windows) {
         SELECT m.customer_id,
                MIN(m.customer_name) AS sales_name,
                MIN(m.period_id) AS first_period,
-               MAX(m.last_sale_date)::TEXT AS last_sale
+               MAX(m.last_sale_date)::TEXT AS last_sale,
+               MAX(m.last_sale_date) FILTER (WHERE m.period_id < $2)::TEXT AS previous_purchase
           FROM brand_customer_period_metrics m
          WHERE ($1::TEXT[] IS NULL OR m.brand_key = ANY($1::TEXT[]))
            AND m.period_id <= $2
            AND ${HAS_CUSTOMER('m.customer_id')}
-         GROUP BY m.customer_id),
+         GROUP BY m.customer_id
+        HAVING BOOL_OR(m.period_id >= $11 AND m.revenue > 0)),
       win AS (
         SELECT f.customer_id,
                COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE), 0) AS revenue,
                COUNT(*) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE) AS current_rows,
+               MIN(f.sale_date) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE)::TEXT AS first_purchase,
                COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE), 0) AS previous_revenue,
                COUNT(*) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE) AS previous_rows
           FROM sales_facts f
@@ -110,7 +114,7 @@ export function directoryFactsQuery(brandKeys, windows) {
           FROM brand_manufacturer_customers x
          GROUP BY x.customer_id)
       SELECT h.customer_id, h.sales_name, NULLIF(BTRIM(c.name), '') AS master_name,
-             h.first_period, h.last_sale,
+             h.first_period, h.last_sale, h.previous_purchase, w.first_purchase,
              COALESCE(w.revenue, 0) AS revenue, COALESCE(w.current_rows, 0) AS current_rows,
              COALESCE(w.previous_revenue, 0) AS previous_revenue, COALESCE(w.previous_rows, 0) AS previous_rows,
              COALESCE(fl.generic, FALSE) AS excluded,
@@ -132,6 +136,7 @@ export function directoryFactsQuery(brandKeys, windows) {
       loss?.baseTo ?? '',
       loss?.inactiveFrom ?? '',
       loss?.inactiveTo ?? '',
+      windows.universe.from,
     ],
   }
 }
@@ -146,6 +151,8 @@ export async function loadDirectoryFacts(pool, brandKeys, windows) {
     masterName: row.master_name ?? null,
     firstPeriod: row.first_period ?? null,
     lastSale: row.last_sale ?? null,
+    previousPurchase: toDate(row.previous_purchase),
+    firstPurchase: toDate(row.first_purchase),
     revenue: toNumber(row.revenue),
     currentRows: toNumber(row.current_rows),
     previousRevenue: toNumber(row.previous_revenue),
@@ -285,6 +292,7 @@ export function customerBrandMixQuery(customerId, brandKeys, windows) {
              MIN(m.customer_name) AS sales_name,
              MIN(m.period_id) AS first_period,
              MAX(m.last_sale_date)::TEXT AS last_sale,
+             MAX(m.last_sale_date) FILTER (WHERE m.period_id < $7)::TEXT AS previous_purchase,
              COALESCE(SUM(m.revenue) FILTER (WHERE m.period_id BETWEEN $3 AND $4), 0) AS revenue_12m,
              COUNT(*) FILTER (WHERE m.period_id BETWEEN $3 AND $4 AND m.revenue > 0) AS positive_months_12m,
              COALESCE(SUM(m.revenue) FILTER (WHERE m.period_id BETWEEN $5 AND $6), 0) AS previous_revenue_12m
@@ -343,6 +351,7 @@ export function customerPairWindowsQuery(customerId, brandKeys, windows) {
       SELECT brand_key(f.brand) AS brand_key,
              COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE), 0) AS revenue,
              COUNT(*) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE) AS current_rows,
+             MIN(f.sale_date) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE)::TEXT AS first_purchase,
              COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE), 0) AS previous_revenue,
              COUNT(*) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE) AS previous_rows
         FROM sales_facts f
@@ -523,6 +532,7 @@ export async function loadCustomerFicha(pool, input) {
     previousRevenue: toNumber(row.previous_revenue),
     currentRows: toNumber(row.current_rows),
     previousRows: toNumber(row.previous_rows),
+    firstPurchase: toDate(row.first_purchase),
     excluded: generic || manufacturerBrands.has(row.brand_key),
   }))
 
@@ -589,11 +599,12 @@ export async function loadCustomerFicha(pool, input) {
   const lastSale = scopedMix.map((row) => toDate(row.last_sale)).sort().at(-1) ?? null
   const status = customerStatus({
     currentRows: pairs.reduce((total, pair) => total + pair.currentRows, 0),
-    previousRows: pairs.reduce((total, pair) => total + pair.previousRows, 0),
     firstPeriod,
+    // CU-001B-HOTFIX1: the purchase before the period and the first one inside it, in the brands of the ficha.
+    previousPurchaseDate: scopedMix.map((row) => toDate(row.previous_purchase)).filter(Boolean).sort().at(-1) ?? null,
+    firstPurchaseDate: pairs.map((pair) => pair.firstPurchase).filter(Boolean).sort()[0] ?? null,
     lastSaleDate: lastSale,
     period: windows.period,
-    previousPeriod: windows.previousPeriod,
     referenceDate: windows.referenceDate,
   })
 

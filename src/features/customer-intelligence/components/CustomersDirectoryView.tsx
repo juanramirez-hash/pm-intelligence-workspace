@@ -33,7 +33,9 @@ import {
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_SORTS,
   EXCLUDED_NOTE,
+  UNIVERSE_NOTE,
   customersReasonMessage,
+  universeText,
 } from '../format/customersFormat'
 
 import {
@@ -117,7 +119,8 @@ export function CustomersDirectoryView({
             {head ? (
               <p data-customers-cutoff="true" className="mt-1 text-sm text-slate-600">
                 Datos al corte: <strong className="font-semibold text-slate-900">{formatDate(head.dataCutoff)}</strong>
-                {tableData?.page ? ` · ${formatInteger(tableData.page.total)} clientes en este filtro` : ''}
+                {universeText(summaryData?.kpis?.customers) ? ` · ${universeText(summaryData?.kpis?.customers)}` : ''}
+                {tableData?.page && (filter !== 'all' || text.trim() !== '') ? ` · ${formatInteger(tableData.page.total)} en este filtro` : ''}
               </p>
             ) : null}
           </div>
@@ -191,7 +194,7 @@ export function CustomersDirectoryView({
         <MyDayBlock
           title="Directorio de clientes"
           subtitle={tableData?.page ? `${formatInteger(tableData.page.total)} clientes` : undefined}
-          note={EXCLUDED_NOTE}
+          note={`${UNIVERSE_NOTE} ${EXCLUDED_NOTE}`}
           warnings={[tableReason, variationNote(tableData?.declineEvaluation)]}
           status={tableStatus}
           errorMessage={table.error?.message}

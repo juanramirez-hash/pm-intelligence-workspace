@@ -22,7 +22,9 @@ import type {
 
 import {
   loadBrandCustomers,
+  loadBrandCustomersExport,
   loadBrandProducts,
+  loadBrandProductsExport,
 } from '../api/brandsApi'
 
 import {
@@ -35,6 +37,7 @@ import {
   PRODUCT_FILTER_IDS,
   brandReasonMessage,
   describeDates,
+  lossWindowNote,
   readFilterParam,
   variationText,
 } from '../format/brandsFormat'
@@ -66,7 +69,6 @@ import {
 
 import {
   ActionBadge,
-  DriverDownloadButton,
   DriverProductsList,
 } from '../../brand-insights/components/DriversBlock'
 
@@ -78,8 +80,8 @@ import {
 } from '../../brand-insights/format/driversFormat'
 
 import {
-  downloadDriverCustomers,
-} from '../export/exportDriverCustomers'
+  ListExportButton,
+} from './ListExportButton'
 
 import {
   TopCustomersTable,
@@ -356,9 +358,7 @@ export function BrandCustomersTab() {
         subtitle={data?.comparison ? `Periodo ${describeDates(data.comparison.currentFrom, data.comparison.currentTo)} contra ${describeDates(data.comparison.previousFrom, data.comparison.previousTo)}` : undefined}
         note={filter === 'impulsan'
           ? DRIVERS_NOTE
-          : data?.lossWindow
-            ? `Por recuperar: compraron entre ${formatDate(data.lossWindow.baseFrom)} y ${formatDate(data.lossWindow.baseTo)} y no compraron entre ${formatDate(data.lossWindow.inactiveFrom)} y ${formatDate(data.lossWindow.inactiveTo)}.`
-            : undefined}
+          : filter === 'por-recuperar' ? lossWindowNote(data?.lossWindow) ?? undefined : undefined}
         // MB-002-HOTFIX2: the variation column is "—" until business day 10 of an open month.
         warnings={[
           noReason(data?.reason),
@@ -377,13 +377,13 @@ export function BrandCustomersTab() {
               counts={data?.counts}
               onChange={(next) => { setFilter(next); setOffset(0) }}
             />
-            {filter === 'impulsan' && data && data.rows.length > 0 ? (
-              <DriverDownloadButton
-                run={() => downloadDriverCustomers({
-                  brandKey: data.brandKey,
-                  period,
-                  loadPage: (pageOffset, limit) => loadBrandCustomers(routeBrand, { period, filter: 'impulsan', limit, offset: pageOffset }),
-                })}
+            {/* CU-001B-HOTFIX1: the whole list of the active filter, not only the visible page. */}
+            {data && data.rows.length > 0 ? (
+              <ListExportButton
+                key={filter}
+                kind="clientes"
+                costHidden={hidden && (filter === 'activos' || filter === 'suben' || filter === 'bajan')}
+                load={() => loadBrandCustomersExport(routeBrand, { period, filter })}
               />
             ) : null}
           </div>
@@ -545,6 +545,7 @@ export function BrandProductsTab() {
       <MyDayBlock
         title="Productos de la marca"
         subtitle={data ? `${formatInteger(data.total)} en este filtro` : undefined}
+        note={filter === 'por-recuperar' ? lossWindowNote(data?.lossWindow) ?? undefined : undefined}
         warnings={[
           noReason(data?.reason),
           filter === 'vendidos' ? variationNote(data?.declineEvaluation) : null,
@@ -555,12 +556,23 @@ export function BrandProductsTab() {
         onRetry={block.reload}
         emptyMessage="No hay productos para este filtro en el periodo."
         toolbar={(
-          <FilterTabs
-            label="Filtro de productos"
-            options={PRODUCT_FILTERS}
-            value={filter}
-            onChange={(next) => { setFilter(next); setOffset(0) }}
-          />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <FilterTabs
+              label="Filtro de productos"
+              options={PRODUCT_FILTERS}
+              value={filter}
+              onChange={(next) => { setFilter(next); setOffset(0) }}
+            />
+            {/* CU-001B-HOTFIX1: the same button as Clientes, the whole list of the active filter. */}
+            {data && data.rows.length > 0 ? (
+              <ListExportButton
+                key={filter}
+                kind="productos"
+                costHidden={hidden && filter === 'vendidos'}
+                load={() => loadBrandProductsExport(routeBrand, { period, filter })}
+              />
+            ) : null}
+          </div>
         )}
         footer={data && (data.hasMore || offset > 0) ? (
           <Pager offset={offset} limit={PAGE_SIZE} total={data.total} hasMore={data.hasMore} onChange={setOffset} />

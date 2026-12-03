@@ -117,7 +117,7 @@ Estado verificado contra el código el 29 oct 2026: `package.json` en **0.56.0**
 | Executive Workspace | `/executive` | Retirado (EX-001): redirige a `/` (Mi día); su código se borró en EX-001B. Lo rescatado vive en Mi día y en `/brands` (tendencia de la cartera, orden por variación y filtro "Requieren atención") |
 | Sales Workspace | `/sales` | Retirado (MB-001 / MB-001B): `/sales` redirige a `/brands`; su código se borró en MB-001B |
 | Brand Workspace | `/brands`, `/brands/:brandId/(ventas|clientes|productos|inteligencia|pronostico)` | MB-001: directorio y pestañas Ventas, Clientes y Productos servidos por `/api/brands/*` fuera de `DataHydrationGate`; MB-003: Inteligencia (`/inteligencia`) se calcula en el servidor (`/api/brands/:brand/intelligence`), así que la ficha completa queda fuera del gate; MB-002: la pestaña Pronóstico (`/pronostico`) lee `/api/brands/:brand/forecast` fuera del gate; EX-001: el directorio suma la tendencia mensual de la cartera (`GET /api/brand-portfolio/series`, 24 meses con cuota; Mis marcas / Todas), cuatro órdenes por variación (crecimiento o caída, en $ y en %) y el filtro "Requieren atención" con su motivo; MB-004: Inteligencia suma el bloque "Clientes que impulsan la venta" y Clientes el filtro "Impulsan" con descarga a Excel (`docs/MB-004_CLIENTES_QUE_IMPULSAN_LA_VENTA.md`) |
-| Customer Intelligence | `/customers` | Migrado a BusinessRepository / `customerPeriods` |
+| Customer Intelligence | `/customers`, `/customers/:id` | CU-001: directorio y ficha servidos por `GET /api/customers` (reglas en `customerRules.js`), sin datasets; el motor de decisión del navegador se retiró en CU-001B |
 | Product Workspace | `/products` | Operativo |
 | Pricing Laboratory | `/pricing` | PL-001 a PL-015 completados |
 | Forecast | `/forecast` | MB-002: Pronóstico del cierre del mes (`src/features/forecast/`), una llamada a `/api/forecast` fuera de `DataHydrationGate`. El Forecast Workspace viejo (FW-001 a FW-010) se borró en MB-002B; `ForecastDataQueries` solo conserva la inteligencia de inventario que lee Compras |
@@ -138,7 +138,8 @@ Ciclo de vida de clientes (vigente en `server/services/customerRules.js`, CU-001
 - **Inactivo:** 90 a 179 días sin compra.
 - **Perdido:** 180 días o más sin compra.
 - **Nuevo:** primera compra histórica dentro de la ventana.
-- **Recuperado:** compra actual con historial previo y sin actividad en la ventana comparable.
+- **Recuperado** (CU-001B-HOTFIX1): compra en el periodo seleccionado Y su compra anterior (en las marcas de la vista) fue 90 días o más antes, el mismo umbral de Inactivo; los días se cuentan de la compra anterior a la primera compra del periodo. Ya no depende de la ventana comparable del día hábil. Una sola regla (`customerStatus`) para el indicador, la tabla, el Top 10 y la ficha. Nuevo no cambia (precede a Recuperado).
+- **Universo del directorio de Clientes:** los clientes con venta (un mes con venta positiva) en los últimos 12 meses, el periodo incluido, en las marcas de la vista; los perdidos e inactivos de ese año sí se listan y cuentan, los de más de 12 meses no (su ficha abre por buscador o enlace).
 
 Selector global de periodo: Mes, Últimos 3 meses, Últimos 6 meses, Año actual, con comparación automática contra la ventana equivalente anterior.
 

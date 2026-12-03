@@ -50,6 +50,8 @@ export const CUSTOMER_RULES = Object.freeze({
   seriesMonths: 24,
   visibleMonths: 6,
   yearMonths: 12,
+  // CU-001B-HOTFIX1: the directory (and its indicators) lists the customers with a sale in the last 12 months.
+  universeMonths: 12,
   listedProducts: 10,
   // Reused.
   declineThreshold: MY_DAY_RULES.attentionDeclineThreshold,
@@ -76,7 +78,9 @@ export const CUSTOMER_RULES = Object.freeze({
   }),
   notes: Object.freeze({
     status:
-      'Estado: Nuevo = primera compra histórica en el periodo; Recuperado = compra en el periodo, ninguna en la ventana comparable y compras antes del periodo anterior; Perdido = 180 días o más sin compra al cierre de la ventana; Inactivo = 90 a 179; Activo = el resto. Las compras se cuentan en las marcas de la vista.',
+      'Estado: Nuevo = primera compra histórica en el periodo; Recuperado = compra en el periodo y su compra anterior fue 90 días o más antes (el umbral de Inactivo); Perdido = 180 días o más sin compra al cierre de la ventana; Inactivo = 90 a 179; Activo = el resto. Las compras se cuentan en las marcas de la vista.',
+    universe:
+      'Clientes con venta (un mes con venta positiva) en los últimos 12 meses, el periodo incluido, en las marcas de la vista. Perdidos e inactivos de ese año sí se listan; los de más de 12 meses no se listan ni cuentan (la ficha abre por buscador o enlace).',
     attention:
       'Motivo de atención (el primero que aplique): Perdido, Inactivo, Por recuperar (compraba y 2 meses completos sin comprar, como Mi día) o Caída (−15 % o peor contra la ventana comparable, desde el día hábil 10 de un mes abierto).',
     excluded:
@@ -126,6 +130,11 @@ export function customerWindows(period, cutoff, calendar) {
       CUSTOMER_RULES.lostCustomers.inactivePeriods,
       CUSTOMER_RULES.lostCustomers.basePeriods,
     ),
+    // The customers of the directory: with a sale in the last 12 months, the period included.
+    universe: {
+      from: shiftMonth(period, -(CUSTOMER_RULES.universeMonths - 1)),
+      to: period,
+    },
     // 12 closed months against the 12 before.
     year: {
       last: lastClosed,
@@ -163,9 +172,16 @@ export function daysBetween(from, to) {
  * Nuevo, Recuperado, Perdido, Inactivo or Activo, in that order of precedence (the one of the lifecycle
  * that CLAUDE.md documents). Every fact is in the brands of the view.
  *
- * @param {{ currentRows: number, previousRows: number, firstPeriod: string | null,
- *           lastSaleDate: string | null, period: string, previousPeriod: string,
+ * CU-001B-HOTFIX1 (Juan): Recuperado = a purchase in the selected period AND the purchase before it was
+ * 90 days or more earlier (the same threshold as Inactivo: CUSTOMER_RULES.inactiveDays). It does not depend on the
+ * comparable window of the business day (on day 3 of a month almost nobody had bought yet in it). The gap is
+ * counted from the previous purchase to the FIRST purchase of the period. ONE rule: the indicator, the status of
+ * the table, the Top 10 and the ficha all call this function. Nuevo does not change.
+ *
+ * @param {{ currentRows: number, firstPeriod: string | null, previousPurchaseDate?: string | null,
+ *           firstPurchaseDate?: string | null, lastSaleDate: string | null, period: string,
  *           referenceDate: string }} facts
+ *   previousPurchaseDate: the last purchase BEFORE the period; firstPurchaseDate: the first one inside it.
  */
 export function customerStatus(facts) {
   const bought = facts.currentRows > 0
@@ -176,9 +192,9 @@ export function customerStatus(facts) {
 
   if (
     bought &&
-    facts.previousRows === 0 &&
-    facts.firstPeriod !== null &&
-    facts.firstPeriod < facts.previousPeriod
+    facts.previousPurchaseDate &&
+    facts.firstPurchaseDate &&
+    daysBetween(facts.previousPurchaseDate, facts.firstPurchaseDate) >= CUSTOMER_RULES.inactiveDays
   ) {
     return 'recovered'
   }
@@ -275,7 +291,8 @@ const matches = (row, normalizedQuery) =>
  *
  * @param {Array<{ customerId: string, salesName: string | null, masterName: string | null,
  *   revenue: number, previousRevenue: number, currentRows: number, previousRows: number,
- *   firstPeriod: string | null, lastSale: string | null, toRecover: boolean, excluded: boolean }>} facts
+ *   firstPeriod: string | null, lastSale: string | null, previousPurchase?: string | null,
+ *   firstPurchase?: string | null, toRecover: boolean, excluded: boolean }>} facts
  * @param {{ windows: ReturnType<typeof customerWindows>, declineEvaluable: boolean, q?: string,
  *   filter?: string, sort?: string, direction?: string, limit?: number, offset?: number }} options
  */
@@ -294,11 +311,11 @@ export function assembleDirectory(facts, options) {
   const customers = facts.map((fact) => {
     const status = customerStatus({
       currentRows: fact.currentRows,
-      previousRows: fact.previousRows,
       firstPeriod: fact.firstPeriod,
+      previousPurchaseDate: fact.previousPurchase ?? null,
+      firstPurchaseDate: fact.firstPurchase ?? null,
       lastSaleDate: fact.lastSale,
       period: windows.period,
-      previousPeriod: windows.previousPeriod,
       referenceDate: windows.referenceDate,
     })
     const attention = attentionOf({
@@ -340,6 +357,8 @@ export function assembleDirectory(facts, options) {
     .slice(0, CUSTOMER_RULES.topCustomers)
   const top10Revenue = top10.reduce((total, customer) => total + customer.revenue, 0)
   const excluded = customers.filter((customer) => customer.excluded)
+  const countBy = (list, pick, keys) =>
+    Object.fromEntries(keys.map((key) => [key, list.filter((customer) => pick(customer) === key).length]))
 
   const normalizedQuery = normalizeSearchValue(q)
   const filtered = customers
@@ -355,6 +374,8 @@ export function assembleDirectory(facts, options) {
 
   return {
     kpis: {
+      // CU-001B-HOTFIX1: the universe (customers with a sale in the last 12 months, the excluded ones included).
+      customers: customers.length,
       activeCustomers: active.length,
       revenue,
       previousRevenue,
@@ -366,6 +387,9 @@ export function assembleDirectory(facts, options) {
       newCustomers: ranked.filter((customer) => customer.status.code === 'new').length,
       recoveredCustomers: ranked.filter((customer) => customer.status.code === 'recovered').length,
       attentionCustomers: ranked.filter((customer) => customer.attention !== null).length,
+      // The same populations as the counts above, by status and by reason (to read the rules on real data).
+      statusCounts: countBy(ranked, (customer) => customer.status.code, Object.keys(CUSTOMER_STATUS_LABELS)),
+      attentionByReason: countBy(ranked, (customer) => customer.attention?.code ?? null, CUSTOMER_RULES.attentionPrecedence),
       excluded: {
         customers: excluded.length,
         revenue: excluded.reduce((total, customer) => total + customer.revenue, 0),

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import { brandTopCustomersQuery, loadBrandTopCustomers } from '../../server/services/brandsService.js'
-import { NO_PM_LABEL, customerWindows, pmAssignment } from '../../server/services/customerRules.js'
+import { CUSTOMER_RULES, NO_PM_LABEL, customerWindows, pmAssignment } from '../../server/services/customerRules.js'
 import {
   brandPmsQuery,
   customerBrandMixQuery,
@@ -16,6 +16,7 @@ import {
   directoryFactsQuery,
   loadCustomerDirectory,
   loadCustomerFicha,
+  loadDirectoryFacts,
   loadViewConsistency,
   resolveCustomerQueries,
   viewConsistencyQueries,
@@ -60,6 +61,8 @@ describe('CU-001 directory queries', () => {
       '2026-11-01', '2026-11-26',
       '2026-10-01', WINDOWS.comparison!.previousTo,
       '2026-08', '2026-08', '2026-09', '2026-10',
+      // CU-001B-HOTFIX1: the first month of the universe (12 months with the period).
+      '2025-12',
     ])
   })
 
@@ -466,5 +469,121 @@ describe('CU-001 "Todas" includes every brand (TECNOSINERGIA, INTERLOGIX) and th
 
   it('the directory counts a brand when there was a purchase in the 12 months (not by the net)', () => {
     expect(customerBrandsQuery(null, ['C-1'], WINDOWS).text).toContain('HAVING BOOL_OR(m.revenue > 0)')
+  })
+})
+
+// -- CU-001B-HOTFIX1 -------------------------------------------------------------------------
+
+describe('CU-001B-HOTFIX1 the universe of the directory: customers with a sale in the last 12 months', () => {
+  it('the window is the 12 months ending at the period (the period included), across the year boundary too', () => {
+    expect(customerWindows('2026-12', '2026-12-03', EMPTY_CALENDAR).universe).toEqual({ from: '2026-01', to: '2026-12' })
+    expect(customerWindows('2026-01', '2026-01-20', EMPTY_CALENDAR).universe).toEqual({ from: '2025-02', to: '2026-01' })
+    expect(CUSTOMER_RULES.universeMonths).toBe(12)
+  })
+
+  it('the facts query keeps only the customers with a month of positive sales since the first month of the universe', () => {
+    const windows = customerWindows('2026-12', '2026-12-03', EMPTY_CALENDAR)
+    const query = directoryFactsQuery(['UNVUNIVIEW'], windows)
+
+    expect(query.text).toContain('HAVING BOOL_OR(m.period_id >= $11 AND m.revenue > 0)')
+    expect(query.values[10]).toBe('2026-01')
+    // The ficha does NOT use it: a customer outside the universe still opens by search or link.
+    expect(resolveCustomerQueries('C-1', null)[0].text).not.toContain('$11')
+  })
+
+  it('a customer whose last sale was 13 months ago is out (its last positive month is before the first month of the universe)', () => {
+    const { universe } = customerWindows('2026-12', '2026-12-03', EMPTY_CALENDAR)
+    const lastPositiveMonth = (monthsAgo: number) => {
+      const total = 2026 * 12 + 11 - monthsAgo
+
+      return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+    }
+
+    // The same comparison as the SQL: period_id >= universe.from.
+    expect(lastPositiveMonth(13) >= universe.from).toBe(false)
+    expect(lastPositiveMonth(12) >= universe.from).toBe(false)
+    expect(lastPositiveMonth(11) >= universe.from).toBe(true)
+    expect(lastPositiveMonth(7) >= universe.from).toBe(true)
+  })
+
+  it('lost and inactive customers inside the year ARE listed and counted; the indicators count the universe', async () => {
+    const lost = { customer_id: 'LOST', sales_name: 'Perdido', master_name: null, first_period: '2025-01', last_sale: '2026-03-10', previous_purchase: '2026-03-10', first_purchase: null, revenue: '0', current_rows: '0', previous_revenue: '0', previous_rows: '0', excluded: false, to_recover: false }
+    const inactive = { ...lost, customer_id: 'IDLE', sales_name: 'Inactivo', last_sale: '2026-08-20', previous_purchase: '2026-08-20' }
+    const active = { ...lost, customer_id: 'LIVE', sales_name: 'Activo', last_sale: '2026-11-20', first_purchase: '2026-11-10', previous_purchase: '2026-10-25', revenue: '500', current_rows: '2' }
+    const pool = fakePool([
+      [/WITH hist AS/, [lost, inactive, active]],
+      [/SELECT m\.customer_id, m\.brand_key, SUM/, []],
+      [/FROM brand_period_metrics/, []],
+    ])
+    const result = await loadCustomerDirectory(pool, {
+      brandKeys: null, period: '2026-11', cutoff: CUTOFF, calendar: EMPTY_CALENDAR, sections: ['summary', 'table'], limit: 50, offset: 0,
+    })
+
+    expect(result.kpis.customers).toBe(3)
+    expect(result.page.total).toBe(3)
+    expect(result.kpis.statusCounts).toMatchObject({ lost: 1, inactive: 1, active: 1 })
+    expect(result.kpis.attentionByReason).toMatchObject({ lost: 1, inactive: 1 })
+    expect(result.kpis.attentionCustomers).toBe(2)
+  })
+
+  it('the facts carry the previous purchase and the first purchase of the period', async () => {
+    const pool = fakePool([[/WITH hist AS/, [{
+      customer_id: 'C-1', sales_name: 'Uno', master_name: null, first_period: '2025-01', last_sale: '2026-11-20',
+      previous_purchase: '2026-07-01', first_purchase: '2026-11-04', revenue: '1000', current_rows: '2',
+      previous_revenue: '0', previous_rows: '0', excluded: false, to_recover: false,
+    }]]])
+    const [fact] = await loadDirectoryFacts(pool, null, customerWindows('2026-11', CUTOFF, EMPTY_CALENDAR))
+
+    expect(fact).toMatchObject({ previousPurchase: '2026-07-01', firstPurchase: '2026-11-04' })
+  })
+})
+
+describe('CU-001B-HOTFIX1 Recuperado is one rule: directory, Top 10, indicator and ficha', () => {
+  const comeback = { customer_id: 'C-1', sales_name: 'Uno', master_name: null, first_period: '2025-01', last_sale: '2026-11-20', previous_purchase: '2026-07-20', first_purchase: '2026-11-04', revenue: '1000', current_rows: '2', previous_revenue: '0', previous_rows: '0', excluded: false, to_recover: false }
+  const steady = { ...comeback, customer_id: 'C-2', previous_purchase: '2026-10-25', first_purchase: '2026-11-04' }
+  const rookie = { ...comeback, customer_id: 'C-3', first_period: '2026-11', previous_purchase: null }
+
+  it('after 108 days: recovered; after 10 days: active; first purchase of history: new — in the table, the Top 10 and the indicator', async () => {
+    const pool = fakePool([
+      [/WITH hist AS/, [comeback, steady, rookie]],
+      [/SELECT m\.customer_id, m\.brand_key, SUM/, []],
+      [/FROM brand_period_metrics/, []],
+    ])
+    const result = await loadCustomerDirectory(pool, {
+      brandKeys: null, period: '2026-11', cutoff: CUTOFF, calendar: EMPTY_CALENDAR, limit: 50, offset: 0,
+    })
+    const statusOf = (rows: Array<{ customerId: string, status: { code: string } }>, id: string) => rows.find((row) => row.customerId === id)?.status.code
+
+    expect(statusOf(result.page.rows, 'C-1')).toBe('recovered')
+    expect(statusOf(result.page.rows, 'C-2')).toBe('active')
+    expect(statusOf(result.page.rows, 'C-3')).toBe('new')
+    expect(statusOf(result.top10, 'C-1')).toBe('recovered')
+    expect(result.kpis).toMatchObject({ recoveredCustomers: 1, newCustomers: 1 })
+    expect(result.kpis.statusCounts).toMatchObject({ recovered: 1, new: 1, active: 1 })
+  })
+
+  const mix = (previousPurchase: string | null) => [
+    { brand_key: 'UNVUNIVIEW', sales_name: 'Cliente Uno', first_period: '2025-01', last_sale: '2026-11-20', previous_purchase: previousPurchase, revenue_12m: '90000', positive_months_12m: '12', previous_revenue_12m: '60000' },
+  ]
+  const pair = (firstPurchase: string) => [
+    { brand_key: 'UNVUNIVIEW', revenue: '9000', current_rows: '4', first_purchase: firstPurchase, previous_revenue: '5000', previous_rows: '3' },
+  ]
+
+  it('the ficha uses the same rule: 95 days between purchases = Recuperado; 30 = Activo (the comparable window does not matter)', async () => {
+    // previous_rows 3 in the comparable window: the old rule said "active"; the new one only looks at the gap.
+    const recovered = await loadCustomerFicha(fakePool(FICHA_ANSWERS({ mix: mix('2026-07-31'), pairs: pair('2026-11-03') })), FICHA)
+    const active = await loadCustomerFicha(fakePool(FICHA_ANSWERS({ mix: mix('2026-10-04'), pairs: pair('2026-11-03') })), FICHA)
+
+    expect(recovered.header.status).toEqual({ code: 'recovered', label: 'Recuperado' })
+    expect(active.header.status).toEqual({ code: 'active', label: 'Activo' })
+  })
+
+  it('the ficha reads the previous purchase from the view and the first purchase of the period from the sales', async () => {
+    const pool = fakePool(FICHA_ANSWERS())
+
+    await loadCustomerFicha(pool, FICHA)
+
+    expect(pool.queries.some((query) => /AS revenue_12m/.test(query.text) && /AS previous_purchase/.test(query.text) && /m\.period_id < \$7/.test(query.text))).toBe(true)
+    expect(pool.queries.some((query) => /AS previous_rows/.test(query.text) && /AS first_purchase/.test(query.text))).toBe(true)
   })
 })

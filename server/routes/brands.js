@@ -48,6 +48,13 @@ import {
 } from '../services/brandRules.js'
 
 import {
+  customerListColumns,
+  customerListRow,
+  productListColumns,
+  productListRow,
+} from '../services/brandListExport.js'
+
+import {
   annualTargetFrom,
   loadAllBrandKeys,
   loadBrandIdentity,
@@ -727,112 +734,47 @@ export function createBrandsRouter(pool) {
         return res.json({ ...base, reason: 'no-sales-data', counts: null, hasMore: false, rows: [] })
       }
 
-      const { brandKey, window, costVisible } = context
-
       // CU-001: the Top 10 of the period and its concentration come with every filter of the tab
       // (revenue only: nothing to hide).
       Object.assign(
         base,
-        window.comparison
-          ? await loadBrandTopCustomers(pool, brandKey, window.comparison)
+        context.window.comparison
+          ? await loadBrandTopCustomers(pool, context.brandKey, context.window.comparison)
           : { top10: [], concentration: null },
       )
-      const lossWindow = resolveLossWindow(
-        context.period,
-        context.dataCutoff,
-        MY_DAY_RULES.lostCustomers.inactivePeriods,
-        MY_DAY_RULES.lostCustomers.basePeriods,
-      )
-      const lostCount = lossWindow
-        ? (await countLostCustomers(pool, [brandKey], lossWindow)).get(brandKey) ?? 0
-        : 0
 
-      if (filter === 'por-recuperar') {
-        const lost = lossWindow
-          ? await loadLostCustomers(pool, [brandKey], lossWindow, { limit, offset })
-          : { hasMore: false, rows: [] }
-        const counts = window.comparison
-          ? (await loadCustomerRows(pool, brandKey, window.comparison, 'activos', { limit: 1, offset: 0 })).counts
-          : null
+      return res.json({ ...base, ...(await loadCustomerTabPage(pool, context, filter, { limit, offset })) })
+    } catch (error) {
+      return handleRouteError(res, error, 'No se pudieron consultar los clientes de la marca')
+    }
+  })
 
-        return res.json({
-          ...base,
-          counts: counts ? { ...counts, 'por-recuperar': lostCount } : { 'por-recuperar': lostCount },
-          lossWindow,
-          hasMore: lost.hasMore,
-          rows: lost.rows.map((row) => withoutCost(
-            {
-              customerId: row.customerId,
-              customerName: row.customerName ?? null,
-              baseRevenue: row.baseRevenue,
-              baseGrossProfit: row.baseGrossProfit,
-              activeMonths: row.activeMonths,
-              lastSaleDate: row.lastSaleDate,
-              avgMonthlyRevenue: row.avgMonthlyRevenue,
-            },
-            ['baseGrossProfit'],
-            costVisible,
-          )),
-        })
+  // CU-001B-HOTFIX1: "Descargar Excel" of the tab Clientes: EVERY row of the active filter (not only the visible page),
+  // up to the same maximum as "Exportar detalle", generated here: the columns of the screen plus the key of the
+  // customer, the brand, the period and the cutoff date. The rows are the very ones of the page (loadCustomerTabPage),
+  // with the brand scope of the route and the cost rule (SEC-003D: no profit column without cost access).
+  router.get('/:brand/customers/export', async (req, res) => {
+    try {
+      const context = await loadContext(pool, req)
+      const filter = oneOf(req.query.filter, BRAND_RULES.customerFilters, 'filter', 'activos')
+      const base = { ...baseOf(context), filter, maxRows: BRAND_RULES.exportMaxRows }
+
+      if (!context.period) {
+        return res.json({ ...base, reason: 'no-sales-data', truncated: false, total: 0, columns: [], rows: [] })
       }
 
-      if (!window.comparison) {
-        return res.json({ ...base, counts: null, hasMore: false, rows: [], reason: 'no-comparison-window' })
-      }
-
-      // MB-004: the customers that drive the sales, with the same wait for business day 10 as Inteligencia.
-      if (filter === 'impulsan') {
-        const evaluation = declineEvaluation(window)
-        const counts = (await loadCustomerRows(pool, brandKey, window.comparison, 'activos', { limit: 1, offset: 0 })).counts
-
-        if (!evaluation.evaluable) {
-          return res.json({
-            ...base,
-            comparison: window.comparison,
-            declineEvaluation: evaluation,
-            counts: { ...counts, 'por-recuperar': lostCount, impulsan: null },
-            hasMore: false,
-            rows: [],
-            reason: 'before-business-day-10',
-          })
-        }
-
-        const drivers = await loadDriverCustomerPage(pool, brandKey, window.comparison, context.period, { limit, offset })
-
-        return res.json({
-          ...base,
-          comparison: window.comparison,
-          declineEvaluation: evaluation,
-          rulesVersion: BRAND_INTELLIGENCE_RULES.drivers.version,
-          counts: { ...counts, 'por-recuperar': lostCount, impulsan: drivers.total },
-          hasMore: drivers.hasMore,
-          rows: drivers.rows.map((row) => ({
-            ...row,
-            variationPercentage: variationOf(row.revenue, row.previousRevenue),
-          })),
-        })
-      }
-
-      const result = await loadCustomerRows(pool, brandKey, window.comparison, filter, { limit, offset })
-      const evaluation = declineEvaluation(window)
+      const body = await loadCustomerTabPage(pool, context, filter, { limit: BRAND_RULES.exportMaxRows, offset: 0 })
 
       return res.json({
         ...base,
-        comparison: window.comparison,
-        declineEvaluation: evaluation,
-        counts: { ...result.counts, 'por-recuperar': lostCount },
-        hasMore: result.hasMore,
-        rows: result.rows.map((row) => withoutCost(
-          {
-            ...row,
-            ...variationFields(evaluation, row.revenue, row.previousRevenue),
-          },
-          ['grossProfit', 'previousGrossProfit'],
-          costVisible,
-        )),
+        reason: body.reason,
+        truncated: body.hasMore === true,
+        total: body.rows.length,
+        columns: customerListColumns(filter, context.costVisible),
+        rows: body.rows.map((row) => customerListRow(filter, row, listExportContext(context))),
       })
     } catch (error) {
-      return handleRouteError(res, error, 'No se pudieron consultar los clientes de la marca')
+      return handleRouteError(res, error, 'No se pudo preparar la descarga de clientes')
     }
   })
 
@@ -848,90 +790,234 @@ export function createBrandsRouter(pool) {
         return res.json({ ...base, reason: 'no-sales-data', total: 0, hasMore: false, rows: [] })
       }
 
-      const { brandKey, window, costVisible, dataCutoff } = context
-      const imports = await loadLatestImports(pool)
-      const inventoryImport = imports.get('inventory') ?? null
-      const sources = {
-        inventory: sourceFreshness({ lastImportedAt: inventoryImport?.uploadedAt ?? null }),
-      }
-
-      if (filter === 'agotados') {
-        return res.json({
-          ...base,
-          sources,
-          ...(await loadOutOfStock(pool, brandKey, inventoryImport, dataCutoff, { limit, offset })),
-        })
-      }
-
-      let page
-      let total
-
-      if (filter === 'vendidos') {
-        if (!window.comparison) {
-          return res.json({ ...base, sources, reason: 'no-comparison-window', total: 0, hasMore: false, rows: [] })
-        }
-
-        page = await loadProductRows(pool, brandKey, window.comparison, { limit, offset })
-        total = page.soldTotal
-      } else {
-        const lossWindow = resolveLossWindow(
-          context.period,
-          dataCutoff,
-          MY_DAY_RULES.lostCustomers.inactivePeriods,
-          MY_DAY_RULES.lostCustomers.basePeriods,
-        )
-
-        page = lossWindow
-          ? await loadLostProducts(pool, brandKey, lossWindow, { limit, offset })
-          : { total: 0, hasMore: false, rows: [] }
-        total = page.total
-      }
-
-      // Stock and catalog status come from the latest inventory import.
-      const coverage = inventoryImport
-        ? resolveInventoryCoverage(await loadInventoryCoverage(pool, inventoryImport.importId))
-        : null
-      const stock = inventoryImport && coverage?.coverage.source === 'items'
-        ? await loadInventoryForItems(pool, inventoryImport.importId, page.rows.map((row) => row.itemKey))
-        : null
-
-      const evaluation = declineEvaluation(window)
-
-      return res.json({
-        ...base,
-        sources,
-        comparison: filter === 'vendidos' ? window.comparison : undefined,
-        declineEvaluation: filter === 'vendidos' ? evaluation : undefined,
-        inventoryCoverage: coverage?.coverage ?? null,
-        reason: inventoryImport ? undefined : 'no-inventory-data',
-        total,
-        hasMore: page.hasMore,
-        rows: page.rows.map((row) => {
-          const item = stock?.get(row.itemKey) ?? null
-
-          return withoutCost(
-            {
-              ...row,
-              ...(filter === 'vendidos'
-                ? variationFields(evaluation, row.revenue, row.previousRevenue)
-                : { variation: undefined, variationPercentage: undefined }),
-              // Missing inventory data stays missing (null), never 0.
-              onHand: item?.onHand ?? null,
-              pendingReceiptUnits: item?.pendingReceiptUnits ?? null,
-              catalogStatus: item?.catalogStatus ?? null,
-              lastSaleDate: item?.lastSaleDate ?? null,
-            },
-            ['grossProfit', 'previousGrossProfit', 'baseGrossProfit'],
-            costVisible,
-          )
-        }),
-      })
+      return res.json({ ...base, ...(await loadProductTabPage(pool, context, filter, { limit, offset })) })
     } catch (error) {
       return handleRouteError(res, error, 'No se pudieron consultar los productos de la marca')
     }
   })
 
+  // CU-001B-HOTFIX1: "Descargar Excel" of the tab Productos (every filter: vendidos, por recuperar, agotados), the same
+  // way as the customers one.
+  router.get('/:brand/products/export', async (req, res) => {
+    try {
+      const context = await loadContext(pool, req)
+      const filter = oneOf(req.query.filter, BRAND_RULES.productFilters, 'filter', 'vendidos')
+      const base = { ...baseOf(context), filter, maxRows: BRAND_RULES.exportMaxRows }
+
+      if (!context.period) {
+        return res.json({ ...base, reason: 'no-sales-data', truncated: false, total: 0, columns: [], rows: [] })
+      }
+
+      const body = await loadProductTabPage(pool, context, filter, { limit: BRAND_RULES.exportMaxRows, offset: 0 })
+
+      return res.json({
+        ...base,
+        reason: body.reason,
+        truncated: body.hasMore === true,
+        total: body.rows.length,
+        columns: productListColumns(filter, context.costVisible),
+        rows: body.rows.map((row) => productListRow(filter, row, listExportContext(context))),
+      })
+    } catch (error) {
+      return handleRouteError(res, error, 'No se pudo preparar la descarga de productos')
+    }
+  })
+
   return router
+}
+
+// -- Tabs Clientes and Productos: ONE read for the page and for the Excel ----------------------
+
+/** The months that the "por recuperar" rule reads, from the window of the period (periods YYYY-MM). */
+function lostWindowOf(context) {
+  return resolveLossWindow(
+    context.period,
+    context.dataCutoff,
+    MY_DAY_RULES.lostCustomers.inactivePeriods,
+    MY_DAY_RULES.lostCustomers.basePeriods,
+  )
+}
+
+/** A row of "por recuperar" of the customers tab, with the cost rule. */
+function lostCustomerRowOf(row, costVisible) {
+  return withoutCost(
+    {
+      customerId: row.customerId,
+      customerName: row.customerName ?? null,
+      baseRevenue: row.baseRevenue,
+      baseGrossProfit: row.baseGrossProfit,
+      activeMonths: row.activeMonths,
+      lastSaleDate: row.lastSaleDate,
+      avgMonthlyRevenue: row.avgMonthlyRevenue,
+    },
+    ['baseGrossProfit'],
+    costVisible,
+  )
+}
+
+/**
+ * The tab Clientes of a brand for ONE filter: everything of the answer after the common fields (counts, window,
+ * rows). The page endpoint and the Excel call this same function, so the file has the very rows of the screen.
+ */
+async function loadCustomerTabPage(pool, context, filter, { limit, offset }) {
+  const { brandKey, window, costVisible } = context
+  const lossWindow = lostWindowOf(context)
+  const lostCount = lossWindow
+    ? (await countLostCustomers(pool, [brandKey], lossWindow)).get(brandKey) ?? 0
+    : 0
+
+  if (filter === 'por-recuperar') {
+    const lost = lossWindow
+      ? await loadLostCustomers(pool, [brandKey], lossWindow, { limit, offset })
+      : { hasMore: false, rows: [] }
+    const counts = window.comparison
+      ? (await loadCustomerRows(pool, brandKey, window.comparison, 'activos', { limit: 1, offset: 0 })).counts
+      : null
+
+    return {
+      counts: counts ? { ...counts, 'por-recuperar': lostCount } : { 'por-recuperar': lostCount },
+      lossWindow,
+      hasMore: lost.hasMore,
+      rows: lost.rows.map((row) => lostCustomerRowOf(row, costVisible)),
+    }
+  }
+
+  if (!window.comparison) {
+    return { counts: null, hasMore: false, rows: [], reason: 'no-comparison-window' }
+  }
+
+  // MB-004: the customers that drive the sales, with the same wait for business day 10 as Inteligencia.
+  if (filter === 'impulsan') {
+    const evaluation = declineEvaluation(window)
+    const counts = (await loadCustomerRows(pool, brandKey, window.comparison, 'activos', { limit: 1, offset: 0 })).counts
+
+    if (!evaluation.evaluable) {
+      return {
+        comparison: window.comparison,
+        declineEvaluation: evaluation,
+        counts: { ...counts, 'por-recuperar': lostCount, impulsan: null },
+        hasMore: false,
+        rows: [],
+        reason: 'before-business-day-10',
+      }
+    }
+
+    const drivers = await loadDriverCustomerPage(pool, brandKey, window.comparison, context.period, { limit, offset })
+
+    return {
+      comparison: window.comparison,
+      declineEvaluation: evaluation,
+      rulesVersion: BRAND_INTELLIGENCE_RULES.drivers.version,
+      counts: { ...counts, 'por-recuperar': lostCount, impulsan: drivers.total },
+      hasMore: drivers.hasMore,
+      rows: drivers.rows.map((row) => ({
+        ...row,
+        variationPercentage: variationOf(row.revenue, row.previousRevenue),
+      })),
+    }
+  }
+
+  const result = await loadCustomerRows(pool, brandKey, window.comparison, filter, { limit, offset })
+  const evaluation = declineEvaluation(window)
+
+  return {
+    comparison: window.comparison,
+    declineEvaluation: evaluation,
+    counts: { ...result.counts, 'por-recuperar': lostCount },
+    hasMore: result.hasMore,
+    rows: result.rows.map((row) => withoutCost(
+      {
+        ...row,
+        ...variationFields(evaluation, row.revenue, row.previousRevenue),
+      },
+      ['grossProfit', 'previousGrossProfit'],
+      costVisible,
+    )),
+  }
+}
+
+/** The tab Productos of a brand for ONE filter (everything after the common fields), for the page and the Excel. */
+async function loadProductTabPage(pool, context, filter, { limit, offset }) {
+  const { brandKey, window, costVisible, dataCutoff } = context
+  const imports = await loadLatestImports(pool)
+  const inventoryImport = imports.get('inventory') ?? null
+  const sources = {
+    inventory: sourceFreshness({ lastImportedAt: inventoryImport?.uploadedAt ?? null }),
+  }
+
+  if (filter === 'agotados') {
+    return {
+      sources,
+      ...(await loadOutOfStock(pool, brandKey, inventoryImport, dataCutoff, { limit, offset })),
+    }
+  }
+
+  let page
+  let total
+  // CU-001B-HOTFIX1: "por recuperar" of the products says which months it reads, as the customers tab does.
+  let productLossWindow = null
+
+  if (filter === 'vendidos') {
+    if (!window.comparison) {
+      return { sources, reason: 'no-comparison-window', total: 0, hasMore: false, rows: [] }
+    }
+
+    page = await loadProductRows(pool, brandKey, window.comparison, { limit, offset })
+    total = page.soldTotal
+  } else {
+    const lossWindow = lostWindowOf(context)
+
+    productLossWindow = lossWindow
+    page = lossWindow
+      ? await loadLostProducts(pool, brandKey, lossWindow, { limit, offset })
+      : { total: 0, hasMore: false, rows: [] }
+    total = page.total
+  }
+
+  // Stock and catalog status come from the latest inventory import.
+  const coverage = inventoryImport
+    ? resolveInventoryCoverage(await loadInventoryCoverage(pool, inventoryImport.importId))
+    : null
+  const stock = inventoryImport && coverage?.coverage.source === 'items'
+    ? await loadInventoryForItems(pool, inventoryImport.importId, page.rows.map((row) => row.itemKey))
+    : null
+
+  const evaluation = declineEvaluation(window)
+
+  return {
+    sources,
+    comparison: filter === 'vendidos' ? window.comparison : undefined,
+    declineEvaluation: filter === 'vendidos' ? evaluation : undefined,
+    lossWindow: filter === 'por-recuperar' ? productLossWindow : undefined,
+    inventoryCoverage: coverage?.coverage ?? null,
+    reason: inventoryImport ? undefined : 'no-inventory-data',
+    total,
+    hasMore: page.hasMore,
+    rows: page.rows.map((row) => {
+      const item = stock?.get(row.itemKey) ?? null
+
+      return withoutCost(
+        {
+          ...row,
+          ...(filter === 'vendidos'
+            ? variationFields(evaluation, row.revenue, row.previousRevenue)
+            : { variation: undefined, variationPercentage: undefined }),
+          // Missing inventory data stays missing (null), never 0.
+          onHand: item?.onHand ?? null,
+          pendingReceiptUnits: item?.pendingReceiptUnits ?? null,
+          catalogStatus: item?.catalogStatus ?? null,
+          lastSaleDate: item?.lastSaleDate ?? null,
+        },
+        ['grossProfit', 'previousGrossProfit', 'baseGrossProfit'],
+        costVisible,
+      )
+    }),
+  }
+}
+
+/** What every row of a list export repeats: the brand, the period and the cutoff date. */
+function listExportContext(context) {
+  return { brand: context.brandLabel, period: context.period, cutoff: context.dataCutoff, costVisible: context.costVisible }
 }
 
 // -- Pieces ---------------------------------------------------------------------

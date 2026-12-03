@@ -65,6 +65,7 @@ const directoryAnswer = (overrides: Partial<CustomerDirectoryResponse> = {}): Cu
   dataCutoff: '2026-11-30',
   declineEvaluation: EVALUATED,
   kpis: {
+    customers: 8251,
     activeCustomers: 120,
     revenue: 5_000_000,
     previousRevenue: 4_000_000,
@@ -215,6 +216,26 @@ describe('CU-001B directory: indicators, Top 10 and table', () => {
     expect(excludedRow).toContain('data-customer-excluded="true"')
     expect(text(excludedRow)).toContain('Excluida')
     expect(text(out)).toContain('Cuenta genérica o del fabricante')
+  })
+})
+
+describe('CU-001B-HOTFIX1 directory: the universe of 12 months', () => {
+  it('the header says how many customers have a sale in the last 12 months (the universe, not the filter)', () => {
+    const out = render(<CustomersDirectoryView {...directoryProps()} />)
+
+    expect(text(out)).toContain('8,251 clientes con venta en los últimos 12 meses')
+    // Without a filter or a search the number of the filter is not repeated.
+    expect(text(out)).not.toContain('en este filtro')
+  })
+
+  it('with a filter on, it also says how many are in the filter', () => {
+    const out = render(<CustomersDirectoryView {...directoryProps({ filter: 'attention', table: call(directoryAnswer({ page: { total: 6197, hasMore: true, rows: [row()] } })) })} />)
+
+    expect(text(out)).toContain('8,251 clientes con venta en los últimos 12 meses · 6,197 en este filtro')
+  })
+
+  it('the table explains the universe and where a customer outside of it can still be opened', () => {
+    expect(text(render(<CustomersDirectoryView {...directoryProps()} />))).toContain('Los de más de 12 meses no se listan ni cuentan; su ficha se abre por el buscador o por un enlace')
   })
 })
 

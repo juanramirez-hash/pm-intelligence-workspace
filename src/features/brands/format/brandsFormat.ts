@@ -4,6 +4,7 @@
 
 import {
   EMPTY_VALUE,
+  describeLostCustomersWindow,
   formatDate,
   formatInteger,
   formatPercent,
@@ -230,4 +231,15 @@ export function shortMonthLabel(periodId: string): string {
   const name = names[Number(month) - 1]
 
   return name && year ? `${name} ${year.slice(2)}` : EMPTY_VALUE
+}
+
+/**
+ * CU-001B-HOTFIX1: the note of the filter "Por recuperar" (customers and products tabs) with the REAL months of the
+ * rule: "Por recuperar: compraron en agosto de 2026 y no compraron ni en septiembre ni en octubre de 2026". The
+ * window comes as periods (YYYY-MM), never as dates. null without a window.
+ */
+export function lossWindowNote(window: { baseFrom: string, baseTo: string, inactiveFrom: string, inactiveTo: string } | null | undefined): string | null {
+  const sentence = describeLostCustomersWindow(window)
+
+  return sentence ? `Por recuperar: ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}.` : null
 }

@@ -354,6 +354,16 @@ export interface BrandExportResponse extends BrandBase {
   rows: Array<Record<string, string | number | null>>
 }
 
+/**
+ * CU-001B-HOTFIX1: "Descargar Excel" of the tabs Clientes and Productos: every row of the filter, with the columns of
+ * the screen plus the key, the brand, the period and the cutoff date (the server decides them; the cost columns are not
+ * even sent without cost access).
+ */
+export interface BrandListExportResponse extends BrandExportResponse {
+  filter: string
+  reason?: string
+}
+
 // -- Customers --------------------------------------------------------------------
 
 // MB-004: "impulsan" = the customers that drive the sales (profile and action).
@@ -391,17 +401,20 @@ export interface BrandCustomerRow {
   products?: DriverCustomerProduct[]
 }
 
+/** The months of "por recuperar": bought in the base months, did not buy in the inactive ones (periods YYYY-MM, not dates). */
+export interface BrandLossWindow {
+  baseFrom: string
+  baseTo: string
+  inactiveFrom: string
+  inactiveTo: string
+}
+
 export interface BrandCustomersResponse extends BrandBase {
   filter: BrandCustomerFilter
   limit: number
   offset: number
   comparison?: BrandComparisonDates
-  lossWindow?: {
-    baseFrom: string
-    baseTo: string
-    inactiveFrom: string
-    inactiveTo: string
-  } | null
+  lossWindow?: BrandLossWindow | null
   // "impulsan" is null while an open month has not reached business day 10.
   counts: Partial<Record<BrandCustomerFilter, number | null>> | null
   hasMore: boolean
@@ -468,6 +481,8 @@ export interface BrandProductsResponse extends BrandBase {
   comparison?: BrandComparisonDates
   // MB-002-HOTFIX2: the variation of the "vendidos" rows is null ("—") before business day 10 of an open month.
   declineEvaluation?: DeclineEvaluation
+  // CU-001B-HOTFIX1: the months of "por recuperar" (periods YYYY-MM), as in the customers response.
+  lossWindow?: BrandLossWindow | null
   total: number
   hasMore: boolean
   rows: BrandProductRow[]

@@ -29,11 +29,12 @@ const EARLY = customerWindows('2026-11', '2026-11-05', EMPTY_CALENDAR)
 
 const facts = (overrides: Record<string, unknown> = {}) => ({
   currentRows: 3,
-  previousRows: 3,
   firstPeriod: '2025-01',
+  // CU-001B-HOTFIX1: the purchase before the period and the first one inside it (14 days apart: not recovered).
+  previousPurchaseDate: '2026-10-20',
+  firstPurchaseDate: '2026-11-03',
   lastSaleDate: '2026-11-20',
   period: '2026-11',
-  previousPeriod: '2026-10',
   referenceDate: '2026-11-26',
   ...overrides,
 })
@@ -99,16 +100,54 @@ describe('CU-001 lifecycle', () => {
     expect(customerStatus(facts({ firstPeriod: '2026-11' }))).toBe('new')
   })
 
-  it('Recuperado: bought in the period, nothing in the comparable window, purchases before the previous period', () => {
-    expect(customerStatus(facts({ previousRows: 0, firstPeriod: '2026-03' }))).toBe('recovered')
-    // Bought in the comparable window: just active.
-    expect(customerStatus(facts({ previousRows: 2, firstPeriod: '2026-03' }))).toBe('active')
-    // History starts in the previous period: not recovered (nothing before it).
-    expect(customerStatus(facts({ previousRows: 0, firstPeriod: '2026-10' }))).toBe('active')
+  // CU-001B-HOTFIX1 (Juan): Recuperado = a purchase in the period AND the purchase before it was 90 days or more
+  // earlier (the threshold of Inactivo). Counted from the previous purchase to the first purchase of the period.
+  describe('Recuperado (CU-001B-HOTFIX1)', () => {
+    const afterGap = (days: number) => {
+      const previous = new Date(Date.UTC(2026, 10, 3) - days * 86400000).toISOString().slice(0, 10)
+
+      return customerStatus(facts({ previousPurchaseDate: previous, firstPurchaseDate: '2026-11-03' }))
+    }
+
+    it('a purchase 30 days after the previous one is NOT recovered (active)', () => {
+      expect(afterGap(30)).toBe('active')
+    })
+
+    it('a purchase 95 days after the previous one IS recovered', () => {
+      expect(afterGap(95)).toBe('recovered')
+    })
+
+    it('the threshold is the one of Inactivo (90 days): 89 no, 90 yes', () => {
+      expect(CUSTOMER_RULES.inactiveDays).toBe(90)
+      expect(afterGap(89)).toBe('active')
+      expect(afterGap(90)).toBe('recovered')
+    })
+
+    it('the first purchase of history is NEW, even with no previous purchase at all', () => {
+      expect(customerStatus(facts({ firstPeriod: '2026-11', previousPurchaseDate: null }))).toBe('new')
+      expect(customerStatus(facts({ firstPeriod: '2026-11', previousPurchaseDate: '2026-01-01' }))).toBe('new')
+    })
+
+    it('without a previous purchase (or without a purchase in the period) it cannot be recovered', () => {
+      expect(customerStatus(facts({ previousPurchaseDate: null }))).toBe('active')
+      expect(customerStatus(facts({ currentRows: 0, firstPurchaseDate: null, previousPurchaseDate: '2026-01-01', lastSaleDate: '2026-01-01' }))).toBe('lost')
+    })
+
+    it('it does not depend on the comparable window of the business day (nothing bought yet in it on day 3)', () => {
+      // Day 3 of the month: the comparable window is tiny, and a customer that came back after 100 days is recovered.
+      expect(customerStatus(facts({ currentRows: 1, previousPurchaseDate: '2026-07-25', firstPurchaseDate: '2026-11-03' }))).toBe('recovered')
+      expect(Object.keys(facts())).not.toContain('previousRows')
+    })
+
+    it('Nuevo wins over Recuperado, and Recuperado over Perdido/Inactivo', () => {
+      expect(customerStatus(facts({ firstPeriod: '2026-11', previousPurchaseDate: '2026-01-01' }))).toBe('new')
+      // Bought this month after 150 days: recovered (the purchase of the period is the last one: not lost).
+      expect(customerStatus(facts({ previousPurchaseDate: '2026-06-01', firstPurchaseDate: '2026-11-01', lastSaleDate: '2026-11-01' }))).toBe('recovered')
+    })
   })
 
   it('Perdido from 180 days, Inactivo from 90 to 179, Activo below, counted to the end of the window', () => {
-    const idle = (lastSaleDate: string) => customerStatus(facts({ currentRows: 0, previousRows: 0, lastSaleDate }))
+    const idle = (lastSaleDate: string) => customerStatus(facts({ currentRows: 0, previousPurchaseDate: null, firstPurchaseDate: null, lastSaleDate }))
 
     expect(daysBetween('2026-05-30', '2026-11-26')).toBe(180)
     expect(idle('2026-05-30')).toBe('lost')
@@ -122,7 +161,7 @@ describe('CU-001 lifecycle', () => {
     // A new customer with a purchase today is never lost.
     expect(customerStatus(facts({ firstPeriod: '2026-11', lastSaleDate: '2026-11-20' }))).toBe('new')
     // Without current purchases the days decide.
-    expect(customerStatus(facts({ currentRows: 0, previousRows: 0, firstPeriod: '2026-11', lastSaleDate: '2026-01-01' }))).toBe('lost')
+    expect(customerStatus(facts({ currentRows: 0, firstPurchaseDate: null, firstPeriod: '2026-11', lastSaleDate: '2026-01-01' }))).toBe('lost')
   })
 })
 
@@ -175,6 +214,9 @@ function fact(id: string, revenue: number, overrides: Record<string, unknown> = 
     previousRows: 2,
     firstPeriod: '2025-01',
     lastSale: revenue > 0 ? '2026-11-20' : '2026-01-10',
+    // 14 days between the previous purchase and the first of the period: active, not recovered.
+    previousPurchase: '2026-10-20',
+    firstPurchase: revenue > 0 ? '2026-11-03' : null,
     toRecover: false,
     excluded: false,
     ...overrides,
@@ -186,7 +228,7 @@ describe('CU-001 directory', () => {
     ...Array.from({ length: 12 }, (_, index) => fact(`C${String(index + 1).padStart(2, '0')}`, 1000 - index * 10)),
     fact('GENERIC', 5000, { masterName: 'Venta público general', excluded: true }),
     fact('NEW1', 40, { firstPeriod: '2026-11', previousRows: 0, previousRevenue: 0 }),
-    fact('BACK1', 30, { previousRows: 0, previousRevenue: 0, firstPeriod: '2025-03' }),
+    fact('BACK1', 30, { previousRows: 0, previousRevenue: 0, firstPeriod: '2025-03', previousPurchase: '2026-02-10', firstPurchase: '2026-11-04' }),
     fact('LOST1', 0, { lastSale: '2026-02-01', previousRevenue: 0 }),
     fact('ACCENT', 20, { masterName: 'Peña Núñez SA' }),
   ]

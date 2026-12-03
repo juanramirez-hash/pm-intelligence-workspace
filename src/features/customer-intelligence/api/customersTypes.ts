@@ -79,6 +79,8 @@ export interface CustomerTopRow extends CustomerDirectoryRow {
 }
 
 export interface CustomerDirectoryKpis {
+  // CU-001B-HOTFIX1: the universe: the customers with a sale in the last 12 months (the excluded accounts included).
+  customers: number
   activeCustomers: number
   revenue: number
   previousRevenue: number
@@ -88,6 +90,9 @@ export interface CustomerDirectoryKpis {
   newCustomers: number
   recoveredCustomers: number
   attentionCustomers: number
+  // The same populations by lifecycle status and by attention reason (to read the rules on real data).
+  statusCounts?: Record<CustomerStatusCode, number>
+  attentionByReason?: Record<CustomerAttentionCode, number>
   excluded: { customers: number, revenue: number }
 }
 

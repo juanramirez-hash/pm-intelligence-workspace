@@ -1,3 +1,12 @@
+# 0.57.0-CU-001B-HOTFIX1 Recovered customers, 12-month universe and Excel of the brand lists
+
+- Recuperado = a purchase in the selected period AND the previous purchase (in the brands of the view) was 90 days or more earlier (the threshold of Inactivo), counted from the previous purchase to the first purchase of the period. It no longer depends on the comparable window of the business day. ONE rule (`customerStatus`) for the indicator, the table, the Top 10 and the ficha. Nuevo does not change. CLAUDE.md section 6 updated.
+- The directory and its indicators list the customers with a sale in the last 12 months in the brands of the view (lost and inactive ones inside the year included; older ones are neither listed nor counted, and their ficha still opens by search or link). Header: "N clientes con venta en los últimos 12 meses". The indicators also carry the universe, the counts by status and by attention reason.
+- Brand page, Clientes and Productos tabs: the note of "Por recuperar" says the real months (the window travels as periods, not dates).
+- New `GET /api/brands/:brand/customers/export` and `/products/export` (every row of the filter, up to 20,000, with the columns of the screen plus key, brand, period and cutoff; the same rows as the screen; brand scope and cost rule SEC-003D) and ONE "Descargar Excel" button for both tabs, for every filter (customers: Activos, Por recuperar, Suben, Bajan, Impulsan; products: Vendidos, Por recuperar, Agotados).
+- New read-only script `server/scripts/measureCustomerRules.js` to count the recovered and the ones that require attention, by month and by view.
+- No migrations.
+
 # 0.57.0-CU-001B Clientes screens served by the server
 
 - New `/customers` directory on `GET /api/customers`: Mis clientes / Todos (the shared view of Mi día, Marcas and Pronóstico) and period, 4 indicators, Top 10 of the period, table of 50 (status, attention reason chip, brands, sales, variation, last purchase), "Requieren atención" filter, search and 4 orders. Excluded accounts are tagged "Excluida". The variation is "—" before business day 10 of an open month.

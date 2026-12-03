@@ -13,6 +13,7 @@ import type {
   BrandDirectoryResponse,
   BrandExportResponse,
   BrandHeaderResponse,
+  BrandListExportResponse,
   BrandPortfolioSeriesResponse,
   BrandPortfolioYearResponse,
   BrandProductFilter,
@@ -221,4 +222,22 @@ export function loadBrandProducts(
     }),
     signal,
   )
+}
+
+/** CU-001B-HOTFIX1: EVERY customer of the filter (up to the maximum of the server), for "Descargar Excel". */
+export function loadBrandCustomersExport(
+  brand: string,
+  { period, filter }: { period: string | null, filter: BrandCustomerFilter },
+  signal?: AbortSignal,
+): Promise<BrandListExportResponse> {
+  return requestJson(brandsPath(`${brandUrl(brand)}/customers/export`, { period, filter }), signal)
+}
+
+/** CU-001B-HOTFIX1: EVERY product of the filter (up to the maximum of the server), for "Descargar Excel". */
+export function loadBrandProductsExport(
+  brand: string,
+  { period, filter }: { period: string | null, filter: BrandProductFilter },
+  signal?: AbortSignal,
+): Promise<BrandListExportResponse> {
+  return requestJson(brandsPath(`${brandUrl(brand)}/products/export`, { period, filter }), signal)
 }

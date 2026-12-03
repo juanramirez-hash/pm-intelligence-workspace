@@ -127,6 +127,17 @@ export function directoryRequests(state: {
   }
 }
 
+/** The universe of the directory and of its indicators: what the header and the table say. */
+export const UNIVERSE_NOTE =
+  'Clientes con venta en los últimos 12 meses en las marcas de la vista (perdidos e inactivos de ese año incluidos). Los de más de 12 meses no se listan ni cuentan; su ficha se abre por el buscador o por un enlace.'
+
+/** Header line: "8,251 clientes con venta en los últimos 12 meses". */
+export function universeText(customers: number | null | undefined): string | null {
+  return typeof customers === 'number'
+    ? `${customers.toLocaleString('es-MX')} ${customers === 1 ? 'cliente con venta' : 'clientes con venta'} en los últimos 12 meses`
+    : null
+}
+
 export const EXCLUDED_LABEL = 'Excluida'
 
 export const EXCLUDED_NOTE =
