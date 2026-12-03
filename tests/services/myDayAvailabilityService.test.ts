@@ -78,7 +78,7 @@ describe('MD-002 availability service', () => {
       {
         item_key: 'AH041UNI01', item_code: 'AH041UNI01', brand: '- Unassigned -',
         brand_key: 'UNASSIGNED', catalog_status: 'DE LINEA', last_sale_date: null,
-        on_hand: '0.0000', on_order: '0.0000', positions: '0',
+        on_hand: '0.0000', projects_on_hand: '0.0000', total_on_hand: '0.0000', on_order: '0.0000', positions: '0',
       },
     ])
 
@@ -87,13 +87,14 @@ describe('MD-002 availability service', () => {
     expect(sql()).toContain('FROM inventory_items')
     expect(sql()).toContain("UPPER(BTRIM(REGEXP_REPLACE(item_code, '\\s+', ' ', 'g')))")
     expect(sql()).toContain('WHERE import_id = $1')
-    expect(sql()).toContain('brand_key(items.brand) = ANY($2::TEXT[])')
+    expect(sql()).toContain('brand_key(items.brand) = ANY($3::TEXT[])')
     expect(sql()).not.toMatch(/unit_cost|inventory_value/)
-    expect(params()).toEqual([41, ['UNASSIGNED']])
+    // PR-001A-HOTFIX1: the import, the normalized names of the warehouse of the projects and the brands.
+    expect(params()).toEqual([41, ['PROYECTOS', '002 CDMX PROYECTOS'], ['UNASSIGNED']])
     expect(items).toEqual([{
       itemKey: 'AH041UNI01', itemCode: 'AH041UNI01', brand: '- Unassigned -',
       brandKey: 'UNASSIGNED', catalogStatus: 'DE LINEA', lastSaleDate: null,
-      onHand: 0, pendingReceiptUnits: 0, positions: 0,
+      onHand: 0, projectsOnHand: 0, totalOnHand: 0, pendingReceiptUnits: 0, positions: 0,
     }])
 
     const all = fakePool()
@@ -101,7 +102,7 @@ describe('MD-002 availability service', () => {
     await loadInventoryItemRecords(all.pool, 41, null)
 
     expect(all.sql()).not.toContain('brand_key(items.brand) = ANY')
-    expect(all.params()).toEqual([41])
+    expect(all.params()).toEqual([41, ['PROYECTOS', '002 CDMX PROYECTOS']])
   })
 
   it('sums stock and on order of every branch of the latest import, by item code', async () => {
@@ -109,7 +110,7 @@ describe('MD-002 availability service', () => {
       {
         item_key: '5I100MER01', item_code: '5I100MER01', brand: '- Unassigned -',
         brand_key: 'UNASSIGNED', catalog_status: 'DE LINEA', last_sale_date: '2026-11-20',
-        on_hand: '0.0000', on_order: '40.0000',
+        on_hand: '0.0000', projects_on_hand: '0.0000', total_on_hand: '0.0000', on_order: '40.0000',
       },
     ])
 
@@ -120,13 +121,13 @@ describe('MD-002 availability service', () => {
     expect(sql()).toContain('SUM(on_hand)')
     expect(sql()).toContain('SUM(COALESCE(on_order, 0))')
     expect(sql()).not.toContain('in_transit')
-    expect(sql()).toContain('brand_key(items.brand) = ANY($2::TEXT[])')
-    expect(params()).toEqual([41, ['UNASSIGNED', 'UNV']])
+    expect(sql()).toContain('brand_key(items.brand) = ANY($3::TEXT[])')
+    expect(params()).toEqual([41, ['PROYECTOS', '002 CDMX PROYECTOS'], ['UNASSIGNED', 'UNV']])
     // "- Unassigned -" is not hidden.
     expect(items).toEqual([{
       itemKey: '5I100MER01', itemCode: '5I100MER01', brand: '- Unassigned -',
       brandKey: 'UNASSIGNED', catalogStatus: 'DE LINEA', lastSaleDate: '2026-11-20',
-      onHand: 0, pendingReceiptUnits: 40,
+      onHand: 0, projectsOnHand: 0, totalOnHand: 0, pendingReceiptUnits: 40,
     }])
   })
 
@@ -136,7 +137,7 @@ describe('MD-002 availability service', () => {
     await loadInventoryItems(pool, 41, null)
 
     expect(sql()).not.toContain('brand_key(items.brand) = ANY')
-    expect(params()).toEqual([41])
+    expect(params()).toEqual([41, ['PROYECTOS', '002 CDMX PROYECTOS']])
   })
 
   it('reads net units of the window by item code', async () => {

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import { MY_DAY_RULES } from '../../server/services/myDayRules.js'
-import { MY_DAY_AVAILABILITY_RULES, resolveSalesWindow } from '../../server/services/myDayAvailabilityRules.js'
+import { MY_DAY_AVAILABILITY_RULES, isProjectsWarehouse as isProjectsWarehouseOfMiDia, resolveSalesWindow } from '../../server/services/myDayAvailabilityRules.js'
 import { BRAND_INTELLIGENCE_RULES } from '../../server/services/brandIntelligenceRules.js'
 import { PRODUCT_EXPORT_COLUMNS, productExportRow } from '../../server/services/productExport.js'
 import {
@@ -104,6 +104,18 @@ describe('PR-001A the state of the product', () => {
     expect(productState({ commercialStatus: null, lastSaleDate: '2025-06-01', period: '2026-12' })).toBe('dormant')
   })
 
+  it('PR-001A-HOTFIX1: the status E is Nuevo ALWAYS in the rows of the directory, with or without a sale in the last 2 months', () => {
+    const windows = productWindows('2026-12', CUTOFF, EMPTY_CALENDAR)
+    const rows = buildDirectoryRows([
+      fact({ itemKey: 'E1', itemCode: 'E1', commercialStatus: 'E', lastSaleDate: '2026-12-02' }),
+      fact({ itemKey: 'E2', itemCode: 'E2', commercialStatus: 'E', lastSaleDate: '2026-03-02', revenue: 0, previousRevenue: 0, currentRows: 0, customers: 0 }),
+      fact({ itemKey: 'E3', itemCode: 'E3', commercialStatus: 'E', lastSaleDate: null, revenue: 0, previousRevenue: 0, currentRows: 0, customers: 0 }),
+      fact({ itemKey: 'D1', itemCode: 'D1', commercialStatus: 'D', lastSaleDate: '2026-03-02', revenue: 0, previousRevenue: 0, currentRows: 0, customers: 0 }),
+    ], { windows, declineEvaluable: true })
+
+    expect(rows.map((row: { itemKey: string, state: { code: string } }) => [row.itemKey, row.state.code])).toEqual([['E1', 'new'], ['E2', 'new'], ['E3', 'new'], ['D1', 'dormant']])
+  })
+
   it('without any sale it is Dormido, and the A-E status is only a separate attribute', () => {
     expect(productState({ commercialStatus: 'A', lastSaleDate: null, period: '2026-12' })).toBe('dormant')
     expect(productState({ commercialStatus: null, lastSaleDate: '2026-12-01', period: '2026-12' })).toBe('active')
@@ -112,6 +124,12 @@ describe('PR-001A the state of the product', () => {
 })
 
 describe('PR-001A the warehouse of the projects is not commercial', () => {
+  it('PR-001A-HOTFIX1: the warehouse of the projects is ONE rule for Mi día and Productos (the same names, the same function)', () => {
+    expect(PRODUCT_RULES.projectsWarehouse).toBe(MY_DAY_AVAILABILITY_RULES.projectsWarehouse)
+    expect(isProjectsWarehouse).toBe(isProjectsWarehouseOfMiDia)
+    expect(MY_DAY_AVAILABILITY_RULES.projectsWarehouse).toEqual(['PROYECTOS', '002 CDMX : PROYECTOS'])
+  })
+
   it('knows it by the importer alias and by the NetSuite name, without capitals nor repeated spaces', () => {
     for (const name of ['PROYECTOS', '002 CDMX : PROYECTOS', ' 002  cdmx :  proyectos ']) {
       expect(isProjectsWarehouse(name), name).toBe(true)
@@ -166,12 +184,12 @@ describe('PR-001A the availability is the one of Mi día', () => {
 })
 
 describe('PR-001A "requieren atención"', () => {
-  const base = { revenue: 1000, previousRevenue: 1000, declineEvaluable: true }
+  const base = { revenue: 10_000, previousRevenue: 10_000, declineEvaluable: true }
 
   it('the first that applies: agotado con demanda, por agotarse, caída, clientes por recuperar', () => {
     expect(attentionOf({ ...base, availabilityKind: 'out-of-stock', hasDemand: true, lostCustomers: 2 })).toBe('out_of_stock')
-    expect(attentionOf({ ...base, availabilityKind: 'low-stock', hasDemand: true, revenue: 500 })).toBe('low_stock')
-    expect(attentionOf({ ...base, revenue: 800, lostCustomers: 3 })).toBe('decline')
+    expect(attentionOf({ ...base, availabilityKind: 'low-stock', hasDemand: true, revenue: 5000 })).toBe('low_stock')
+    expect(attentionOf({ ...base, revenue: 8000, lostCustomers: 3 })).toBe('decline')
     expect(attentionOf({ ...base, lostCustomers: 1 })).toBe('to_recover')
     expect(attentionOf(base)).toBeNull()
   })
@@ -181,10 +199,18 @@ describe('PR-001A "requieren atención"', () => {
   })
 
   it('the decline is -15 % or worse, never before business day 10 of an open month, and needs a base', () => {
-    expect(attentionOf({ ...base, revenue: 850 })).toBe('decline')
-    expect(attentionOf({ ...base, revenue: 851 })).toBeNull()
+    expect(attentionOf({ ...base, revenue: 8500 })).toBe('decline')
+    expect(attentionOf({ ...base, revenue: 8501 })).toBeNull()
     expect(attentionOf({ ...base, revenue: 100, declineEvaluable: false })).toBeNull()
     expect(attentionOf({ ...base, previousRevenue: 0, revenue: 0 })).toBeNull()
+  })
+
+  it('PR-001A-HOTFIX1: the decline also needs a drop of at least the minimum listed amount ($1,000), as in Clientes', () => {
+    // -45 % but only $900 less: not attention. -33 % and exactly $1,000 less: attention.
+    expect(attentionOf({ revenue: 1100, previousRevenue: 2000, declineEvaluable: true })).toBeNull()
+    expect(attentionOf({ revenue: 2000, previousRevenue: 3000, declineEvaluable: true })).toBe('decline')
+    expect(attentionOf({ revenue: 2001, previousRevenue: 3000, declineEvaluable: true })).toBeNull()
+    expect(PRODUCT_RULES.minimumListedAmount).toBe(1000)
   })
 })
 
@@ -385,7 +411,7 @@ describe('PR-001A the signals of the ficha and their "Crear acción" bodies', ()
       ...quiet,
       stock: { kind: 'low-stock', hasDemand: true, coverageDays: 12.5, avgDailyUnits: 2, avgMonthlyUnits: 60, netUnits: 182 },
       inventory: { onHand: 25 },
-      current: { revenue: 700, previousRevenue: 1000 },
+      current: { revenue: 700, previousRevenue: 2000 },
     })
 
     expect(signals.map((signal) => signal.ruleCode).sort()).toEqual([
@@ -426,6 +452,11 @@ describe('PR-001A the signals of the ficha and their "Crear acción" bodies', ()
     expect(buildProductSignals({ ...quiet, stock: { kind: 'out-of-stock', hasDemand: false, coverageDays: null, avgDailyUnits: 0, avgMonthlyUnits: 0, netUnits: 0 } })).toEqual([])
     expect(buildProductSignals({ ...quiet, declineEvaluable: false, current: { revenue: 100, previousRevenue: 1000 } })).toEqual([])
     expect(buildProductSignals({ ...quiet, declineEvaluable: false, current: { revenue: 9000, previousRevenue: 1000 } })).toEqual([])
+  })
+
+  it('PR-001A-HOTFIX1: the decline signal needs the minimum drop too', () => {
+    expect(buildProductSignals({ ...quiet, current: { revenue: 1100, previousRevenue: 2000 } })).toEqual([])
+    expect(buildProductSignals({ ...quiet, current: { revenue: 2000, previousRevenue: 3000 } }).map((signal) => signal.id)).toEqual(['decline'])
   })
 
   it('the growth needs the minimum amount and +15 %; the concentration alert needs 50 %', () => {

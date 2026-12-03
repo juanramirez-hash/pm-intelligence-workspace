@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import { productWindows } from '../../server/services/productRules.js'
+import { identityOf } from '../../server/services/productsService.js'
 import {
   LOCATIONS_QUERY,
   SLOW_THRESHOLD_MS,
@@ -33,28 +34,32 @@ describe('PR-001A the measure: period and views', () => {
 })
 
 describe('PR-001A the measure times each statement of the directory and of the ficha', () => {
-  const names = (item: string | null) => statementsToMeasure({ brandKeys: ['UNVUNIVIEW'], windows, item, brandKey: 'UNVUNIVIEW', importId: 7, costScope: { mode: 'all' } }).map((statement) => statement.name)
+  const identity = identityOf([{ raw_brand: 'UNV (UNIVIEW)', raw_product_name: 'IPC-A1', raw_product_code: 'IPC-A1', raw_model: '' }])
+  const names = (itemKey: string | null) => statementsToMeasure({ brandKeys: ['UNVUNIVIEW'], windows, itemKey, identity: itemKey ? identity : null, brandKey: 'UNVUNIVIEW', importId: 7, costScope: { mode: 'all' } }).map((statement) => statement.name)
 
-  it('the directory: the sales by article, the customers to recover and the stock; the ficha adds its four reads', () => {
+  it('the directory: the identity apart, the sales by canonical product and the stock; the ficha adds its identity and its reads', () => {
     expect(names(null)).toEqual([
-      'Directorio · ventas por artículo (12 meses)',
-      'Directorio · clientes por recuperar por artículo',
-      'Directorio · existencia comercial y de proyectos',
+      'Directorio · identidad (la cascada sobre las tuplas)',
+      'Directorio · ventas por producto canónico, maestro y clientes por recuperar',
+      'Directorio · existencia comercial y de proyectos (cargador de Mi día)',
     ])
-    expect(names('IPC-A1')).toEqual(expect.arrayContaining(['Ficha · 24 meses', 'Ficha · cifras de las ventanas', 'Ficha · clientes de 12 meses', 'Ficha · clientes que dejaron de comprarlo']))
+    expect(names('IPC-A1')).toEqual(expect.arrayContaining(['Ficha · identidad del producto', 'Ficha · 24 meses', 'Ficha · cifras de las ventanas', 'Ficha · clientes de 12 meses', 'Ficha · clientes que dejaron de comprarlo']))
   })
 
   it('without an inventory load the stock statement is not measured', () => {
-    const statements = statementsToMeasure({ brandKeys: null, windows, item: null, brandKey: null, importId: null, costScope: { mode: 'all' } })
+    const statements = statementsToMeasure({ brandKeys: null, windows, itemKey: null, identity: null, brandKey: null, importId: null, costScope: { mode: 'all' } })
 
-    expect(statements.map((statement) => statement.name)).not.toContain('Directorio · existencia comercial y de proyectos')
+    expect(statements.map((statement) => statement.name)).not.toContain('Directorio · existencia comercial y de proyectos (cargador de Mi día)')
   })
 
   it('the statements are the very builders of the reads (same text, same values)', () => {
-    const [facts] = statementsToMeasure({ brandKeys: null, windows, item: null, brandKey: null, importId: null, costScope: { mode: 'all' } })
+    const statements = statementsToMeasure({ brandKeys: null, windows, itemKey: null, identity: null, brandKey: null, importId: 7, costScope: { mode: 'all' } })
+    const facts = statements.find((statement) => statement.name.startsWith('Directorio · ventas'))!
+    const stock = statements.find((statement) => statement.name.startsWith('Directorio · existencia'))!
 
-    expect(facts!.query.text).toContain('in_universe')
-    expect(facts!.query.values[0]).toBeNull()
+    expect(facts.query.text).toContain('in_universe')
+    expect(facts.query.text).toContain('canonical_sales')
+    expect(stock.query.text).toContain('projects_on_hand')
   })
 })
 

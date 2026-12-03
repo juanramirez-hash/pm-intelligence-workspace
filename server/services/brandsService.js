@@ -5,7 +5,12 @@
 
 import {
   itemKeySql,
+  projectsStockSql,
 } from './myDayAvailabilityService.js'
+
+import {
+  projectsWarehouseKeys,
+} from './myDayAvailabilityRules.js'
 
 import {
   combineMonthTarget,
@@ -951,16 +956,20 @@ export async function loadLostProducts(pool, brandKey, window, { limit, offset }
 
 /** Stock and catalog status of the latest inventory import, by item. */
 export function inventoryForItemsQuery(importId, itemKeys) {
+  // PR-001A-HOTFIX1: the existence is the COMMERCIAL one (the warehouse of the projects apart), the same rule as the
+  // stock alerts of Mi día (myDayAvailabilityService.projectsStockSql).
   return {
-    sql: `SELECT ${itemKeySql('item_code')} AS item_key,
-                 SUM(on_hand) AS on_hand,
-                 SUM(on_order) AS on_order,
-                 MAX(UPPER(BTRIM(catalog_status))) AS catalog_status,
-                 MAX(last_sale_date)::TEXT AS last_sale_date
+    sql: `SELECT ${itemKeySql('inventory_items.item_code')} AS item_key,
+                 SUM(inventory_items.on_hand) - COALESCE(MAX(projects.projects_on_hand), 0) AS on_hand,
+                 SUM(inventory_items.on_order) AS on_order,
+                 MAX(UPPER(BTRIM(inventory_items.catalog_status))) AS catalog_status,
+                 MAX(inventory_items.last_sale_date)::TEXT AS last_sale_date
             FROM inventory_items
-           WHERE import_id = $1 AND ${itemKeySql('item_code')} = ANY($2::TEXT[])
+            LEFT JOIN (${projectsStockSql('$1', '$3', '$2')}) AS projects
+              ON projects.item_key = ${itemKeySql('inventory_items.item_code')}
+           WHERE inventory_items.import_id = $1 AND ${itemKeySql('inventory_items.item_code')} = ANY($2::TEXT[])
            GROUP BY 1`,
-    params: [importId, itemKeys],
+    params: [importId, itemKeys, projectsWarehouseKeys()],
   }
 }
 

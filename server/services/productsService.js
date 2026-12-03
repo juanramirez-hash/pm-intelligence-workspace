@@ -2,10 +2,18 @@
 // Every query is a builder returning { text, values } so the tests, the measure and the production simulation use the
 // very same SQL. Nothing is written. The rules live in productRules.js (pure functions).
 //
-// Sources: sales_facts (every figure of the sales, by the item key of Mi día: the NetSuite item code normalized by
-// itemKeySql), inventory_items / inventory_snapshots of the latest inventory load (the stock; the snapshots carry the
-// branch, so the warehouse of the projects can be told apart), purchase_orders (the pending receipts) and the
-// Product Master (products: the A-E status, the description, the substitutes), joined by the normalized Name.
+// IDENTITY (PR-001A-HOTFIX1, Juan): which sales lines are ONE product is NOT decided here. It is the cascade of the browser
+// (Name -> code -> brand + model against the Product Master, the master brand for what matches, unlisted names grouped by
+// Name + the brand of the line and never across brands: SALES::brand::name) that salesAnalyticsService.buildProductIdentityCtes
+// already has in SQL (migration 035). Every read of the sales goes through it (identityStatement): there is no other copy.
+// The cascade only depends on brand, name, code and model, so it runs on the DISTINCT tuples of the lines in scope (thousands)
+// and the lines join back to their canonical product by those same values.
+//
+// Sources: sales_facts (through the identity), inventory_items / inventory_snapshots of the latest inventory load read by the
+// loaders of myDayAvailabilityService (the ONE rule of the commercial stock: the warehouse of the projects apart),
+// purchase_orders (the pending receipts) and the Product Master (products: A-E status, description, substitutes), joined by
+// the canonical product (the normalized Name). The scope is the sales LINES of the brands of the view (the same rows that
+// /api/data/sales gives a PM), the brand shown and the one of the PM of the actions is the MASTER brand.
 // brandKeys === null means every brand (a team-wide user in the "Todas" view).
 
 import {
@@ -14,6 +22,7 @@ import {
 
 import {
   buildCostVisibilityCondition,
+  normalizeBrandKey,
 } from '../middleware/requireBrandScope.js'
 
 import {
@@ -24,6 +33,7 @@ import {
   MY_DAY_AVAILABILITY_RULES,
   sourceFreshness,
   resolveInventoryCoverage,
+  projectsWarehouseKeys,
 } from './myDayAvailabilityRules.js'
 
 import {
@@ -32,7 +42,14 @@ import {
   loadInventoryItemRecords,
   loadInventoryItems,
   loadLatestImports,
+  projectsStockSql,
 } from './myDayAvailabilityService.js'
+
+import {
+  buildPersistedFallbackOwnersCte,
+  buildProductIdentityCtes,
+  normalizeSql,
+} from './salesAnalyticsService.js'
 
 import {
   brandPmsQuery,
@@ -59,10 +76,6 @@ import {
 } from './productRules.js'
 
 import {
-  normalizeSearchValue,
-} from './globalSearchService.js'
-
-import {
   shownVariation,
   variationOf,
 } from './customerRules.js'
@@ -71,10 +84,6 @@ const toNumber = (value) => (value === null || value === undefined ? 0 : Number(
 const toNullableNumber = (value) => (value === null || value === undefined ? null : Number(value))
 const toDate = (value) => (value === null || value === undefined ? null : String(value).slice(0, 10))
 
-/** The brands of the view in a query: null = every brand. */
-const brandsParam = (brandKeys) => (brandKeys === null ? null : brandKeys)
-
-const HAS_NAME = (column) => `NULLIF(BTRIM(${column}), '') IS NOT NULL`
 const HAS_CUSTOMER = (column) => `NULLIF(BTRIM(${column}), '') IS NOT NULL`
 
 /** The same normalization as itemKeySql, in the application: capitals, no spaces at the ends, one space between words. */
@@ -82,76 +91,112 @@ export function normalizeItemKey(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().toUpperCase()
 }
 
-/** The normalized locations of the warehouse of the projects, as they are compared in SQL. */
-export const PROJECTS_WAREHOUSE_PARAM = Object.freeze(
-  PRODUCT_RULES.projectsWarehouse.map((name) => normalizeSearchValue(name).replace(/[^A-Z0-9]+/g, ' ').trim()),
-)
-
-const LOCATION_KEY_SQL = (column) => `UPPER(BTRIM(REGEXP_REPLACE(${column}, '[^[:alnum:]]+', ' ', 'g')))`
-
 const run = async (pool, query) => (await pool.query(query.text, query.values)).rows
+const rowsOf = (result) => result.rows
 
-// -- Directory ------------------------------------------------------------------------------
-
-/**
- * One row per article with sales in the brands of the view in the dates of the directory: the facts every rule reads.
- * $1 brands (NULL = all), $2-$3 current window, $4-$5 comparable window, $6 first day of the 12-month universe,
- * $7-$8 demand window (3 months to the cutoff), $9-$10 the dates the scan covers. The Product Master is joined by the
- * normalized Name (an article that sold but is not in the master has no status A-E: "—").
- */
-export function productFactsQuery(brandKeys, windows) {
-  const comparison = windows.comparison
-  const demand = windows.demand
-  const universeFrom = `${windows.universe.from}-01`
-  const scanFrom = [comparison.previousFrom, universeFrom, demand?.from].filter(Boolean).sort()[0]
-  const scanTo = [comparison.currentTo, demand?.to].filter(Boolean).sort().at(-1)
+/** Numbered parameters: push() returns the placeholder of a value. */
+function builder() {
+  const values = []
 
   return {
-    text: `
-      WITH s AS (
-        SELECT ${itemKeySql('f.product_name')} AS item_key,
-               MIN(f.product_name) AS item_code,
-               MAX(NULLIF(BTRIM(f.model), '')) AS model,
-               MAX(f.brand) AS brand,
-               COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE), 0) AS revenue,
-               COUNT(*) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) AS current_rows,
-               COALESCE(SUM(f.quantity) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE), 0) AS quantity,
-               COUNT(DISTINCT NULLIF(BTRIM(f.customer_id), '')) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) AS customers,
-               COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE), 0) AS previous_revenue,
-               COUNT(*) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE) AS previous_rows,
-               MAX(f.sale_date) FILTER (WHERE f.revenue > 0 AND f.sale_date <= $3::DATE)::TEXT AS last_sale,
-               COALESCE(SUM(f.quantity) FILTER (WHERE f.sale_date BETWEEN $7::DATE AND $8::DATE), 0) AS demand_units,
-               COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $7::DATE AND $8::DATE), 0) AS demand_revenue,
-               COALESCE(BOOL_OR(f.revenue > 0 AND f.sale_date BETWEEN $6::DATE AND $3::DATE), FALSE) AS in_universe
-          FROM sales_facts f
-         WHERE ($1::TEXT[] IS NULL OR brand_key(f.brand) = ANY($1::TEXT[]))
-           AND f.sale_date BETWEEN $9::DATE AND $10::DATE
-           AND ${HAS_NAME('f.product_name')}
-         GROUP BY 1),
-      m AS (
-        SELECT ${itemKeySql('p.name')} AS item_key,
-               MAX(NULLIF(BTRIM(p.commercial_status), '')) AS commercial_status,
-               MAX(NULLIF(BTRIM(p.description), '')) AS description,
-               MAX(NULLIF(BTRIM(p.model), '')) AS master_model
-          FROM products p
-         GROUP BY 1)
-      SELECT s.*, brand_key(s.brand) AS brand_key, m.commercial_status, m.description, m.master_model
-        FROM s
-        LEFT JOIN m ON m.item_key = s.item_key`,
-    values: [
-      brandsParam(brandKeys),
-      comparison.currentFrom,
-      comparison.currentTo,
-      comparison.previousFrom,
-      comparison.previousTo,
-      universeFrom,
-      demand?.from ?? comparison.currentFrom,
-      demand?.to ?? comparison.currentTo,
-      scanFrom,
-      scanTo,
-    ],
+    values,
+    push(value) {
+      values.push(value)
+
+      return `$${values.length}`
+    },
   }
 }
+
+// -- Identity of the products ---------------------------------------------------------------
+
+/** The columns that travel from the identity tuples to the canonical sales (the raw values the lines join back by). */
+const TUPLE_COLUMNS = Object.freeze(['raw_brand', 'raw_product_name', 'raw_product_code', 'raw_model'])
+
+/**
+ * The keys the persisted owners of the unlisted names (migration 035) use as scope: the brand text without signs, WITHOUT
+ * the alias of Streamax (the view brand_key() has it). A user of STREAMAX - MERIVA also owns the historical alias.
+ */
+export function ownerScopeKeys(brandKeys) {
+  return [...new Set(brandKeys.flatMap((key) => (key === 'STREAMAXMERIVA' ? [key, 'MERIVATECHNOLOGYSTREAMAX'] : [key])))]
+}
+
+/** How a line of sales_facts finds the canonical product of its identity tuple. */
+const LINE_JOIN = `JOIN identity_map m
+       ON m.raw_brand = COALESCE(f.brand, '')
+      AND m.raw_product_name = COALESCE(f.product_name, '')
+      AND m.raw_product_code = COALESCE(f.product_code, '')
+      AND m.raw_model = COALESCE(f.model, '')`
+
+/**
+ * The statement of the identity of the products: the lines of the brands of the view between two dates, their DISTINCT
+ * identity tuples and the shared cascade over them (identity_map: raw tuple -> canonical product id). `tail` returns the SQL
+ * that follows (another CTE starting with a comma, or the final SELECT) and gets { push, lineFilter }: the numbered
+ * parameters and the WHERE of the lines in scope (view brands, dates and a brand: the lines without brand are not sales of
+ * any brand, as in the browser).
+ *
+ * @param {{ brandKeys: string[] | null, from: string, to: string, tail: (context: { push: Function, lineFilter: string }) => string }} input
+ */
+export function identityStatement({ brandKeys, from, to, tail }) {
+  const { push, values } = builder()
+  const scope = brandKeys === null ? 'TRUE' : `brand_key(f.brand) = ANY(${push(brandKeys)}::TEXT[])`
+  const ownerScope = brandKeys === null ? null : push(ownerScopeKeys(brandKeys))
+  const lineFilter = `${scope}
+          AND f.sale_date BETWEEN ${push(from)}::DATE AND ${push(to)}::DATE
+          AND NULLIF(BTRIM(f.brand), '') IS NOT NULL`
+  const ctes = buildProductIdentityCtes('', {
+    salesSourceSql: `SELECT MIN(f.id) AS id,
+             MIN(f.sale_date) AS sale_date,
+             COALESCE(f.brand, '') AS brand,
+             NULL::NUMERIC AS revenue,
+             NULL::NUMERIC AS gross_profit,
+             NULL::TEXT AS customer_id,
+             COALESCE(f.product_name, '') AS product_name,
+             COALESCE(f.product_code, '') AS product_code,
+             COALESCE(f.model, '') AS model,
+             NULL::NUMERIC AS quantity,
+             NULL::TEXT AS document_number,
+             NULL::TEXT AS location,
+             NULL::TEXT AS sales_rep,
+             COALESCE(f.brand, '') AS raw_brand,
+             COALESCE(f.product_name, '') AS raw_product_name,
+             COALESCE(f.product_code, '') AS raw_product_code,
+             COALESCE(f.model, '') AS raw_model
+        FROM sales_facts f
+       WHERE ${lineFilter}
+       GROUP BY COALESCE(f.brand, ''), COALESCE(f.product_name, ''), COALESCE(f.product_code, ''), COALESCE(f.model, '')`,
+    passthroughColumns: TUPLE_COLUMNS,
+    fallbackOwnersCte: buildPersistedFallbackOwnersCte(
+      { scope: ownerScope ? 'assigned' : 'all' },
+      { scopeParameter: ownerScope },
+    ),
+  })
+
+  return {
+    text: `${ctes},
+    identity_map AS (
+      SELECT raw_brand, raw_product_name, raw_product_code, raw_model, product_id
+        FROM canonical_sales
+       WHERE product_id IS NOT NULL
+    )
+    ${tail({ push, lineFilter })}`,
+    values,
+  }
+}
+
+/** The lines of ONE canonical product: the identity tuples found by productIdentityQuery, as parallel arrays. */
+const tuplesJoin = (push, identity) => `JOIN unnest(
+         ${push(identity.brands)}::TEXT[], ${push(identity.names)}::TEXT[], ${push(identity.codes)}::TEXT[], ${push(identity.models)}::TEXT[]
+       ) AS t(brand, product_name, product_code, model)
+         ON t.brand = COALESCE(f.brand, '')
+        AND t.product_name = COALESCE(f.product_name, '')
+        AND t.product_code = COALESCE(f.product_code, '')
+        AND t.model = COALESCE(f.model, '')`
+
+const lineScope = (push, brandKeys) =>
+  (brandKeys === null ? 'TRUE' : `brand_key(f.brand) = ANY(${push(brandKeys)}::TEXT[])`)
+
+// -- Directory ------------------------------------------------------------------------------
 
 const loss = (windows) => ({
   baseFrom: `${windows.loss.baseFrom}-01`,
@@ -160,66 +205,112 @@ const loss = (windows) => ({
   inactiveTo: monthEnd(windows.loss.inactiveTo),
 })
 
-const NOT_MANUFACTURER = `NOT EXISTS (
-  SELECT 1 FROM brand_manufacturer_customers x
-   WHERE x.customer_id = f.customer_id AND (x.brand_key IS NULL OR x.brand_key = brand_key(f.brand)))`
+const NOT_MANUFACTURER = (line) => `NOT EXISTS (
+            SELECT 1 FROM brand_manufacturer_customers x
+             WHERE x.customer_id = ${line}.customer_id AND (x.brand_key IS NULL OR x.brand_key = brand_key(${line}.brand)))`
 
 /**
- * Per article: the customers that bought it in the base month and did not in the 2 complete months after (the "por
- * recuperar" window of Mi día), with a base sale of at least the minimum amount each, without the manufacturers and
- * the generic accounts (044/045). $1 brands, $2-$3 base, $4-$5 inactive, $6 minimum.
+ * One row per CANONICAL product with sales in the brands of the view in the dates of the directory: the facts every rule
+ * reads (the revenue and the rest of the period and of the comparable window, the last sale, the 3 months of demand, whether
+ * it is in the 12-month universe) and the customers to recover. The Product Master gives the A-E status, the description, the
+ * model and the BRAND; an article that sold but is not in the master has no status A-E ("—") and keeps the line's brand.
  */
-export function lostCustomersByItemQuery(brandKeys, windows) {
-  const dates = loss(windows)
+export function productFactsQuery(brandKeys, windows) {
+  const comparison = windows.comparison
+  const demand = windows.demand
+  const universeFrom = `${windows.universe.from}-01`
+  const scanFrom = [comparison.previousFrom, universeFrom, demand?.from].filter(Boolean).sort()[0]
+  const scanTo = [comparison.currentTo, demand?.to].filter(Boolean).sort().at(-1)
 
-  return {
-    text: `
-      SELECT item_key, COUNT(*) AS customers, SUM(base_revenue) AS base_revenue
-        FROM (
-          SELECT ${itemKeySql('f.product_name')} AS item_key, f.customer_id,
-                 SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) AS base_revenue
-            FROM sales_facts f
-           WHERE ($1::TEXT[] IS NULL OR brand_key(f.brand) = ANY($1::TEXT[]))
-             AND f.sale_date BETWEEN $2::DATE AND $5::DATE
-             AND ${HAS_NAME('f.product_name')}
-             AND ${HAS_CUSTOMER('f.customer_id')}
-             AND ${NOT_MANUFACTURER}
-           GROUP BY 1, 2
-          HAVING SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $2::DATE AND $3::DATE) >= $6
-             AND COUNT(*) FILTER (WHERE f.sale_date BETWEEN $4::DATE AND $5::DATE) = 0) lost
-       GROUP BY item_key`,
-    values: [
-      brandsParam(brandKeys),
-      dates.baseFrom,
-      dates.baseTo,
-      dates.inactiveFrom,
-      dates.inactiveTo,
-      PRODUCT_RULES.minimumListedAmount,
-    ],
-  }
-}
+  return identityStatement({
+    brandKeys,
+    from: scanFrom,
+    to: scanTo,
+    tail: ({ push, lineFilter }) => {
+      const currentFrom = push(comparison.currentFrom)
+      const currentTo = push(comparison.currentTo)
+      const previousFrom = push(comparison.previousFrom)
+      const previousTo = push(comparison.previousTo)
+      const universe = push(universeFrom)
+      const demandFrom = push(demand?.from ?? comparison.currentFrom)
+      const demandTo = push(demand?.to ?? comparison.currentTo)
+      const current = `l.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE`
+      const dates = windows.loss ? loss(windows) : null
+      const lostCte = dates
+        ? (() => {
+          const baseFrom = push(dates.baseFrom)
+          const baseTo = push(dates.baseTo)
+          const inactiveFrom = push(dates.inactiveFrom)
+          const inactiveTo = push(dates.inactiveTo)
+          const minimum = push(PRODUCT_RULES.minimumListedAmount)
 
-/**
- * The stock of the latest inventory load by article, BY WAREHOUSE KIND: the commercial existence (every branch but the
- * warehouse of the projects) and the existence of the projects apart. $1 import, $2 brands (NULL = all), $3 the
- * normalized names of the warehouse of the projects, $4 the articles (NULL = all).
- */
-export function inventoryStockQuery(importId, brandKeys, itemKeys = null) {
-  return {
-    text: `
-      SELECT ${itemKeySql('product_name')} AS item_key,
-             MIN(product_name) AS item_code,
-             MAX(brand) AS brand,
-             SUM(on_hand) FILTER (WHERE NOT COALESCE(${LOCATION_KEY_SQL('location')} = ANY($3::TEXT[]), FALSE)) AS commercial_on_hand,
-             SUM(on_hand) FILTER (WHERE COALESCE(${LOCATION_KEY_SQL('location')} = ANY($3::TEXT[]), FALSE)) AS projects_on_hand,
-             SUM(on_hand) AS total_on_hand
-        FROM inventory_snapshots
-       WHERE import_id = $1
-         AND ($2::TEXT[] IS NULL OR brand_key(brand) = ANY($2::TEXT[]))
-         AND ($4::TEXT[] IS NULL OR ${itemKeySql('product_name')} = ANY($4::TEXT[]))
-       GROUP BY 1`,
-    values: [importId, brandsParam(brandKeys), PROJECTS_WAREHOUSE_PARAM, itemKeys],
-  }
+          return `lost AS (
+        SELECT q.item_key, COUNT(*) AS customers
+          FROM (
+            SELECT l.product_id AS item_key, l.customer_id
+              FROM line l
+             WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${inactiveTo}::DATE
+               AND ${HAS_CUSTOMER('l.customer_id')}
+               AND ${NOT_MANUFACTURER('l')}
+             GROUP BY l.product_id, l.customer_id
+            HAVING SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE) >= ${minimum}
+               AND COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${inactiveFrom}::DATE AND ${inactiveTo}::DATE) = 0) q
+         GROUP BY q.item_key)`
+        })()
+        : 'lost AS (SELECT NULL::TEXT AS item_key, 0::BIGINT AS customers WHERE FALSE)'
+
+      return `,
+      line AS (
+        SELECT m.product_id, f.sale_date, f.revenue, f.quantity, f.customer_id, f.brand,
+               f.product_name, f.product_code, f.model
+          FROM sales_facts f
+          ${LINE_JOIN}
+         WHERE ${lineFilter}),
+      agg AS (
+        SELECT l.product_id AS item_key,
+               MIN(NULLIF(BTRIM(l.product_name), '')) AS line_name,
+               MIN(NULLIF(BTRIM(l.product_code), '')) AS line_code,
+               MAX(NULLIF(BTRIM(l.model), '')) AS line_model,
+               MAX(l.brand) AS line_brand,
+               COALESCE(SUM(l.revenue) FILTER (WHERE ${current}), 0) AS revenue,
+               COUNT(*) FILTER (WHERE ${current}) AS current_rows,
+               COALESCE(SUM(l.quantity) FILTER (WHERE ${current}), 0) AS quantity,
+               COUNT(DISTINCT NULLIF(BTRIM(l.customer_id), '')) FILTER (WHERE ${current}) AS customers,
+               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE), 0) AS previous_revenue,
+               COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE) AS previous_rows,
+               MAX(l.sale_date) FILTER (WHERE l.revenue > 0 AND l.sale_date <= ${currentTo}::DATE)::TEXT AS last_sale,
+               COALESCE(SUM(l.quantity) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_units,
+               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_revenue,
+               COALESCE(BOOL_OR(l.revenue > 0 AND l.sale_date BETWEEN ${universe}::DATE AND ${currentTo}::DATE), FALSE) AS in_universe
+          FROM line l
+         GROUP BY l.product_id),
+      master_info AS (
+        SELECT x.name_key,
+               MAX(x.name) AS name,
+               MAX(x.brand) AS brand,
+               MAX(NULLIF(BTRIM(x.model), '')) AS model,
+               MAX(NULLIF(BTRIM(x.description), '')) AS description,
+               MAX(NULLIF(BTRIM(x.commercial_status), '')) AS commercial_status
+          FROM (SELECT p.name, p.brand, p.model, p.description, p.commercial_status, ${normalizeSql('p.name')} AS name_key
+                  FROM products p) x
+         WHERE x.name_key IS NOT NULL
+         GROUP BY x.name_key),
+      ${lostCte}
+      SELECT agg.item_key,
+             COALESCE(master_info.name, agg.line_name, agg.line_code, agg.line_model) AS item_code,
+             COALESCE(master_info.model, agg.line_model) AS model,
+             COALESCE(master_info.brand, agg.line_brand) AS brand,
+             brand_key(COALESCE(master_info.brand, agg.line_brand)) AS brand_key,
+             agg.revenue, agg.current_rows, agg.quantity, agg.customers, agg.previous_revenue, agg.previous_rows,
+             agg.last_sale, agg.demand_units, agg.demand_revenue, agg.in_universe,
+             master_info.commercial_status, master_info.description,
+             (master_info.name_key IS NOT NULL) AS in_master,
+             COALESCE(lost.customers, 0) AS lost_customers
+        FROM agg
+        LEFT JOIN master_info ON master_info.name_key = agg.item_key
+        LEFT JOIN lost ON lost.item_key = agg.item_key`
+    },
+  })
 }
 
 /** The Product Master by normalized Name, for the articles that have no sales row in the dates of the read. */
@@ -228,6 +319,7 @@ export function masterByKeysQuery(itemKeys) {
     text: `
       SELECT ${itemKeySql('p.name')} AS item_key,
              MIN(p.name) AS name,
+             MAX(p.brand) AS brand,
              MAX(NULLIF(BTRIM(p.commercial_status), '')) AS commercial_status,
              MAX(NULLIF(BTRIM(p.description), '')) AS description,
              MAX(NULLIF(BTRIM(p.model), '')) AS model,
@@ -240,11 +332,29 @@ export function masterByKeysQuery(itemKeys) {
   }
 }
 
-const rowsOf = (result) => result.rows
+/**
+ * The stock of some articles (the substitutes of a ficha) of an inventory load: the commercial existence and the one of the
+ * projects warehouse apart, by the same rule as the loaders (projectsStockSql). $1 import, $2 articles, $3 warehouse names.
+ */
+export function referenceStockQuery(importId, itemKeys) {
+  return {
+    text: `
+      SELECT s.item_key,
+             s.total_on_hand - COALESCE(p.projects_on_hand, 0) AS commercial_on_hand,
+             COALESCE(p.projects_on_hand, 0) AS projects_on_hand
+        FROM (
+          SELECT ${itemKeySql('product_name')} AS item_key, SUM(on_hand) AS total_on_hand
+            FROM inventory_snapshots
+           WHERE import_id = $1 AND ${itemKeySql('product_name')} = ANY($2::TEXT[])
+           GROUP BY 1) s
+        LEFT JOIN (${projectsStockSql('$1', '$3', '$2')}) p ON p.item_key = s.item_key`,
+    values: [importId, itemKeys, projectsWarehouseKeys()],
+  }
+}
 
 /**
- * The inventory of the view: the articles of the latest load with the commercial existence and the one of the
- * projects apart. null = no inventory loaded (missing, not 0).
+ * The inventory of the view: the articles of the latest load with the commercial existence and the one of the projects apart
+ * (the loaders of Mi día: ONE rule). null = no inventory loaded (missing, not 0).
  */
 export async function loadInventoryView(pool, brandKeys) {
   const imports = await loadLatestImports(pool, ['inventory'])
@@ -258,48 +368,40 @@ export async function loadInventoryView(pool, brandKeys) {
     await loadInventoryCoverage(pool, inventoryImport.importId),
   )
   const loadItems = coverage.source === 'items' ? loadInventoryItemRecords : loadInventoryItems
-  const stockQuery = inventoryStockQuery(inventoryImport.importId, brandKeys)
-  const [items, stockRows] = await Promise.all([
-    loadItems(pool, inventoryImport.importId, brandKeys),
-    pool.query(stockQuery.text, stockQuery.values).then(rowsOf),
-  ])
-  const stock = new Map(stockRows.map((row) => [row.item_key, row]))
+  const items = await loadItems(pool, inventoryImport.importId, brandKeys)
 
   return {
     importId: inventoryImport.importId,
     coverage,
     hasCatalogStatus,
     freshness: sourceFreshness({ lastImportedAt: inventoryImport.uploadedAt }),
-    items: new Map(items.map((item) => {
-      const row = stock.get(item.itemKey)
-
-      return [item.itemKey, {
-        itemKey: item.itemKey,
-        itemCode: item.itemCode,
-        brand: item.brand,
-        brandKey: item.brandKey,
-        catalogStatus: item.catalogStatus,
-        lastSaleDate: item.lastSaleDate,
-        // The commercial existence: every branch but the warehouse of the projects. An article that is in the
-        // load but has no quantity in any branch has 0 (a real 0: NetSuite exports it with empty cells).
-        onHand: toNumber(row?.commercial_on_hand),
-        projectsOnHand: toNumber(row?.projects_on_hand),
-        totalOnHand: toNumber(row?.total_on_hand),
-        pendingReceiptUnits: item.pendingReceiptUnits,
-        positions: item.positions ?? null,
-      }]
-    })),
+    items: new Map(items.map((item) => [item.itemKey, {
+      itemKey: item.itemKey,
+      itemCode: item.itemCode,
+      brand: item.brand,
+      brandKey: item.brandKey,
+      catalogStatus: item.catalogStatus,
+      lastSaleDate: item.lastSaleDate,
+      // The commercial existence: every branch but the warehouse of the projects. An article that is in the load but has
+      // no quantity in any branch has 0 (a real 0: NetSuite exports it with empty cells).
+      onHand: item.onHand,
+      projectsOnHand: item.projectsOnHand ?? 0,
+      totalOnHand: item.totalOnHand ?? item.onHand,
+      pendingReceiptUnits: item.pendingReceiptUnits,
+      positions: item.positions ?? null,
+    }])),
   }
 }
 
 const factOf = (row) => ({
   itemKey: row.item_key,
   itemCode: row.item_code,
-  model: row.model ?? row.master_model ?? null,
+  model: row.model ?? null,
   description: row.description ?? null,
   brandLabel: row.brand ?? null,
   brandKey: row.brand_key ?? null,
   commercialStatus: PRODUCT_RULES.commercialStatuses.includes(row.commercial_status) ? row.commercial_status : null,
+  inMaster: row.in_master === true,
   revenue: toNumber(row.revenue),
   previousRevenue: toNumber(row.previous_revenue),
   currentRows: toNumber(row.current_rows),
@@ -309,15 +411,15 @@ const factOf = (row) => ({
   lastSaleDate: toDate(row.last_sale),
   demandUnits: toNumber(row.demand_units),
   demandRevenue: toNumber(row.demand_revenue),
+  lostCustomers: toNumber(row.lost_customers),
 })
 
 /**
- * The facts of the universe of the directory: the articles with a sale in the last 12 months plus every article with
- * existence in the latest inventory (merged by the item key).
+ * The facts of the universe of the directory: the canonical products with a sale in the last 12 months plus every article with
+ * existence in the latest inventory (merged by the canonical product, which for an article of the master is its Name).
  */
-export function mergeDirectoryFacts({ salesRows, masterRows = [], inventory, lostRows = [], referenceDate }) {
+export function mergeDirectoryFacts({ salesRows, masterRows = [], inventory, referenceDate }) {
   const inventoryItems = inventory?.items ?? new Map()
-  const lost = new Map(lostRows.map((row) => [row.item_key, toNumber(row.customers)]))
   const masters = new Map(masterRows.map((row) => [row.item_key, row]))
   const facts = new Map()
 
@@ -336,11 +438,13 @@ export function mergeDirectoryFacts({ salesRows, masterRows = [], inventory, los
       facts.set(itemKey, factOf({
         item_key: itemKey,
         item_code: item.itemCode,
-        brand: item.brand,
-        brand_key: item.brandKey,
+        // The brand of the master; the one of the inventory when the article is not in the master.
+        brand: master?.brand ?? item.brand,
+        brand_key: master?.brand ? null : item.brandKey,
         model: master?.model ?? null,
         description: master?.description ?? null,
         commercial_status: master?.commercial_status ?? null,
+        in_master: Boolean(master),
       }))
     }
   }
@@ -354,7 +458,6 @@ export function mergeDirectoryFacts({ salesRows, masterRows = [], inventory, los
     return {
       ...fact,
       lastSaleDate: fact.lastSaleDate ?? inventoryLastSale,
-      lostCustomers: lost.get(fact.itemKey) ?? 0,
       inventory: item
         ? {
           catalogStatus: item.catalogStatus,
@@ -385,18 +488,16 @@ export async function loadProductDirectory(pool, input) {
   }
 
   const factsQuery = productFactsQuery(input.brandKeys, windows)
-  const lostQuery = windows.loss ? lostCustomersByItemQuery(input.brandKeys, windows) : null
-  const [inventory, salesRows, lostRows] = await Promise.all([
+  const [inventory, salesRows] = await Promise.all([
     loadInventoryView(pool, input.brandKeys),
     pool.query(factsQuery.text, factsQuery.values).then(rowsOf),
-    lostQuery ? pool.query(lostQuery.text, lostQuery.values).then(rowsOf) : [],
   ])
   const soldKeys = new Set(salesRows.map((row) => row.item_key))
   const missing = [...(inventory?.items.values() ?? [])]
     .filter((item) => item.totalOnHand > 0 && !soldKeys.has(item.itemKey))
     .map((item) => item.itemKey)
   const masterRows = missing.length > 0 ? await run(pool, masterByKeysQuery(missing)) : []
-  const facts = mergeDirectoryFacts({ salesRows, masterRows, inventory, lostRows, referenceDate: windows.referenceDate })
+  const facts = mergeDirectoryFacts({ salesRows, masterRows, inventory, referenceDate: windows.referenceDate })
   const rows = buildDirectoryRows(facts, { windows, declineEvaluable: evaluation.evaluable })
   const directory = assembleProductDirectory(rows, {
     declineEvaluable: evaluation.evaluable,
@@ -432,21 +533,29 @@ export async function loadProductDirectory(pool, input) {
 
 // -- Ficha ----------------------------------------------------------------------------------
 
-const ITEM_SCOPE = '($2::TEXT[] IS NULL OR brand_key(f.brand) = ANY($2::TEXT[]))'
-
-/** The article of the ficha as the sales have it, within the brands of the view (24 months of series). */
+/**
+ * The identity tuples (brand, name, code, model of the sales lines) of ONE canonical product in the brands of the view, 24
+ * months of series. Every other read of the ficha filters the lines by them. Empty when the product has no sales there.
+ */
 export function productIdentityQuery(itemKey, brandKeys, windows) {
+  return identityStatement({
+    brandKeys,
+    from: `${windows.series.from}-01`,
+    to: windows.comparison.currentTo,
+    tail: ({ push }) => `
+    SELECT raw_brand, raw_product_name, raw_product_code, raw_model
+      FROM identity_map
+     WHERE product_id = ${push(itemKey)}`,
+  })
+}
+
+/** The tuples as the parallel arrays the other reads join by. */
+export function identityOf(rows) {
   return {
-    text: `
-      SELECT MIN(f.product_name) AS item_code,
-             MAX(NULLIF(BTRIM(f.model), '')) AS model,
-             MAX(f.brand) AS brand,
-             brand_key(MAX(f.brand)) AS brand_key
-        FROM sales_facts f
-       WHERE ${itemKeySql('f.product_name')} = $1
-         AND ${ITEM_SCOPE}
-         AND f.sale_date BETWEEN $3::DATE AND $4::DATE`,
-    values: [itemKey, brandsParam(brandKeys), `${windows.series.from}-01`, windows.comparison.currentTo],
+    brands: rows.map((row) => row.raw_brand ?? ''),
+    names: rows.map((row) => row.raw_product_name ?? ''),
+    codes: rows.map((row) => row.raw_product_code ?? ''),
+    models: rows.map((row) => row.raw_model ?? ''),
   }
 }
 
@@ -465,7 +574,7 @@ export function inventoryItemQuery(importId, itemKey, brandKeys) {
        WHERE import_id = $1
          AND ${itemKeySql('item_code')} = $2
          AND ($3::TEXT[] IS NULL OR brand_key(brand) = ANY($3::TEXT[]))`,
-    values: [importId, itemKey, brandsParam(brandKeys)],
+    values: [importId, itemKey, brandKeys],
   }
 }
 
@@ -510,11 +619,15 @@ export function purchaseOrderLinesQuery(itemKey, rules = MY_DAY_AVAILABILITY_RUL
 }
 
 /**
- * The 24 months of the article: revenue, profit, pieces and customers. The profit is read with the cost rule of
+ * The 24 months of the product: revenue, profit, pieces and customers. The profit is read with the cost rule of
  * SEC-003D: NULL (never a partial sum, never 0) when the user has no cost access to every brand of the month.
  */
-export function productSeriesQuery(itemKey, brandKeys, windows, costScope) {
-  const values = [itemKey, brandsParam(brandKeys), `${windows.series.from}-01`, windows.comparison.currentTo]
+export function productSeriesQuery(identity, brandKeys, windows, costScope) {
+  const { push, values } = builder()
+  const join = tuplesJoin(push, identity)
+  const scope = lineScope(push, brandKeys)
+  const from = push(`${windows.series.from}-01`)
+  const to = push(windows.comparison.currentTo)
   const visible = buildCostVisibilityCondition(costScope, 'f.brand', values)
 
   return {
@@ -526,9 +639,9 @@ export function productSeriesQuery(itemKey, brandKeys, windows, costScope) {
              SUM(f.quantity) AS quantity,
              COUNT(DISTINCT NULLIF(BTRIM(f.customer_id), '')) AS customers
         FROM sales_facts f
-       WHERE ${itemKeySql('f.product_name')} = $1
-         AND ${ITEM_SCOPE}
-         AND f.sale_date BETWEEN $3::DATE AND $4::DATE
+        ${join}
+       WHERE ${scope}
+         AND f.sale_date BETWEEN ${from}::DATE AND ${to}::DATE
        GROUP BY f.period_id
        ORDER BY f.period_id`,
     values,
@@ -536,11 +649,10 @@ export function productSeriesQuery(itemKey, brandKeys, windows, costScope) {
 }
 
 /**
- * The figures of the article in the windows: the period and the comparable one, the 12 closed months and the 12 before,
- * the 3 months of demand and the last sale. $1 article, $2 brands, $3-$4 current, $5-$6 comparable, $7-$8 year, $9-$10
- * previous year, $11-$12 demand.
+ * The figures of the product in the windows: the period and the comparable one, the 12 closed months and the 12 before,
+ * the 3 months of demand and the last sale.
  */
-export function productWindowsQuery(itemKey, brandKeys, windows) {
+export function productWindowsQuery(identity, brandKeys, windows) {
   const comparison = windows.comparison
   const year = windows.year
   const demand = windows.demand
@@ -550,50 +662,58 @@ export function productWindowsQuery(itemKey, brandKeys, windows) {
   const previousYearTo = monthEnd(year.previous.to)
   const scanFrom = [comparison.previousFrom, previousYearFrom, demand?.from].filter(Boolean).sort()[0]
   const scanTo = [comparison.currentTo, yearTo, demand?.to].filter(Boolean).sort().at(-1)
+  const { push, values } = builder()
+  const join = tuplesJoin(push, identity)
+  const scope = lineScope(push, brandKeys)
+  const currentFrom = push(comparison.currentFrom)
+  const currentTo = push(comparison.currentTo)
+  const previousFrom = push(comparison.previousFrom)
+  const previousTo = push(comparison.previousTo)
+  const yFrom = push(yearFrom)
+  const yTo = push(yearTo)
+  const pyFrom = push(previousYearFrom)
+  const pyTo = push(previousYearTo)
+  const dFrom = push(demand?.from ?? comparison.currentFrom)
+  const dTo = push(demand?.to ?? comparison.currentTo)
+  const from = push(scanFrom)
+  const to = push(scanTo)
 
   return {
     text: `
-      SELECT COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE), 0) AS revenue,
-             COUNT(*) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE) AS current_rows,
-             COALESCE(SUM(f.quantity) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE), 0) AS quantity,
-             COUNT(DISTINCT NULLIF(BTRIM(f.customer_id), '')) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE) AS customers,
-             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE), 0) AS previous_revenue,
-             COUNT(*) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE) AS previous_rows,
-             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $7::DATE AND $8::DATE), 0) AS year_revenue,
-             COUNT(DISTINCT NULLIF(BTRIM(f.customer_id), '')) FILTER (WHERE f.sale_date BETWEEN $7::DATE AND $8::DATE) AS year_customers,
-             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $9::DATE AND $10::DATE), 0) AS previous_year_revenue,
-             COALESCE(SUM(f.quantity) FILTER (WHERE f.sale_date BETWEEN $11::DATE AND $12::DATE), 0) AS demand_units,
-             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $11::DATE AND $12::DATE), 0) AS demand_revenue,
-             MAX(f.sale_date) FILTER (WHERE f.revenue > 0 AND f.sale_date <= $4::DATE)::TEXT AS last_sale
+      SELECT COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE), 0) AS revenue,
+             COUNT(*) FILTER (WHERE f.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE) AS current_rows,
+             COALESCE(SUM(f.quantity) FILTER (WHERE f.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE), 0) AS quantity,
+             COUNT(DISTINCT NULLIF(BTRIM(f.customer_id), '')) FILTER (WHERE f.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE) AS customers,
+             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE), 0) AS previous_revenue,
+             COUNT(*) FILTER (WHERE f.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE) AS previous_rows,
+             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${yFrom}::DATE AND ${yTo}::DATE), 0) AS year_revenue,
+             COUNT(DISTINCT NULLIF(BTRIM(f.customer_id), '')) FILTER (WHERE f.sale_date BETWEEN ${yFrom}::DATE AND ${yTo}::DATE) AS year_customers,
+             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${pyFrom}::DATE AND ${pyTo}::DATE), 0) AS previous_year_revenue,
+             COALESCE(SUM(f.quantity) FILTER (WHERE f.sale_date BETWEEN ${dFrom}::DATE AND ${dTo}::DATE), 0) AS demand_units,
+             COALESCE(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${dFrom}::DATE AND ${dTo}::DATE), 0) AS demand_revenue,
+             MAX(f.sale_date) FILTER (WHERE f.revenue > 0 AND f.sale_date <= ${currentTo}::DATE)::TEXT AS last_sale
         FROM sales_facts f
-       WHERE ${itemKeySql('f.product_name')} = $1
-         AND ${ITEM_SCOPE}
-         AND f.sale_date BETWEEN $13::DATE AND $14::DATE`,
-    values: [
-      itemKey,
-      brandsParam(brandKeys),
-      comparison.currentFrom,
-      comparison.currentTo,
-      comparison.previousFrom,
-      comparison.previousTo,
-      yearFrom,
-      yearTo,
-      previousYearFrom,
-      previousYearTo,
-      demand?.from ?? comparison.currentFrom,
-      demand?.to ?? comparison.currentTo,
-      scanFrom,
-      scanTo,
-    ],
+        ${join}
+       WHERE ${scope}
+         AND f.sale_date BETWEEN ${from}::DATE AND ${to}::DATE`,
+    values,
   }
 }
 
 /**
- * The customers of the 12 closed months with their REAL sale of the article, the largest first (the whole 12-month sale,
- * with the sales that have no customer code, is productYearTotalQuery). $1 article, $2 brands, $3-$4 the 12
- * months, $5 the brand of the article (a manufacturer of that brand or a generic account is an excluded account).
+ * The customers of the 12 closed months with their REAL sale of the product, the largest first (the whole 12-month sale,
+ * with the sales that have no customer code, is productYearTotalQuery). `brandKey` = the brand of the product (a manufacturer
+ * of that brand or a generic account is an excluded account).
  */
-export function productCustomersQuery(itemKey, brandKeys, windows, brandKey) {
+export function productCustomersQuery(identity, brandKeys, windows, brandKey) {
+  const { push, values } = builder()
+  const join = tuplesJoin(push, identity)
+  const scope = lineScope(push, brandKeys)
+  const from = push(`${windows.year.current.from}-01`)
+  const to = push(monthEnd(windows.year.current.to))
+  const brand = push(brandKey ?? '')
+  const limit = push(PRODUCT_RULES.topCustomers * 3)
+
   return {
     text: `
       WITH per AS (
@@ -602,81 +722,79 @@ export function productCustomersQuery(itemKey, brandKeys, windows, brandKey) {
                SUM(f.revenue) AS revenue,
                MAX(f.sale_date) FILTER (WHERE f.revenue > 0)::TEXT AS last_sale
           FROM sales_facts f
-         WHERE ${itemKeySql('f.product_name')} = $1
-           AND ${ITEM_SCOPE}
-           AND f.sale_date BETWEEN $3::DATE AND $4::DATE
+          ${join}
+         WHERE ${scope}
+           AND f.sale_date BETWEEN ${from}::DATE AND ${to}::DATE
          GROUP BY 1)
       SELECT per.customer_id, per.sales_name, NULLIF(BTRIM(c.name), '') AS master_name, per.revenue, per.last_sale,
              EXISTS (SELECT 1 FROM brand_manufacturer_customers x
-                      WHERE x.customer_id = per.customer_id AND (x.brand_key IS NULL OR x.brand_key = $5::TEXT)) AS excluded
+                      WHERE x.customer_id = per.customer_id AND (x.brand_key IS NULL OR x.brand_key = ${brand}::TEXT)) AS excluded
         FROM per
         LEFT JOIN customers c ON c.customer_id = per.customer_id
        WHERE per.customer_id IS NOT NULL
        ORDER BY per.revenue DESC, per.customer_id
-       LIMIT $6`,
-    values: [
-      itemKey,
-      brandsParam(brandKeys),
-      `${windows.year.current.from}-01`,
-      monthEnd(windows.year.current.to),
-      brandKey ?? '',
-      // The Top 10 plus the room to find the first customer that is not an excluded account.
-      PRODUCT_RULES.topCustomers * 3,
-    ],
+       LIMIT ${limit}`,
+    values,
   }
 }
 
-/** The 12-month sale of the article to EVERY customer (the denominator of the concentration). */
-export function productYearTotalQuery(itemKey, brandKeys, windows) {
+/** The 12-month sale of the product to EVERY customer (the denominator of the concentration). */
+export function productYearTotalQuery(identity, brandKeys, windows) {
+  const { push, values } = builder()
+  const join = tuplesJoin(push, identity)
+  const scope = lineScope(push, brandKeys)
+  const from = push(`${windows.year.current.from}-01`)
+  const to = push(monthEnd(windows.year.current.to))
+
   return {
     text: `
       SELECT COALESCE(SUM(f.revenue), 0) AS total_revenue
         FROM sales_facts f
-       WHERE ${itemKeySql('f.product_name')} = $1
-         AND ${ITEM_SCOPE}
-         AND f.sale_date BETWEEN $3::DATE AND $4::DATE`,
-    values: [itemKey, brandsParam(brandKeys), `${windows.year.current.from}-01`, monthEnd(windows.year.current.to)],
+        ${join}
+       WHERE ${scope}
+         AND f.sale_date BETWEEN ${from}::DATE AND ${to}::DATE`,
+    values,
   }
 }
 
 /**
- * The customers that bought the article in the base month and did not in the 2 complete months after it, each with a
- * base sale of at least the minimum, without the manufacturers and the generic accounts. `lost_total` = how many.
+ * The customers that bought the product in the base month and did not in the 2 complete months after it, each with a base
+ * sale of at least the minimum, without the manufacturers and the generic accounts. `lost_total` = how many.
  */
-export function lostCustomersOfItemQuery(itemKey, brandKeys, windows) {
+export function lostCustomersOfItemQuery(identity, brandKeys, windows) {
   const dates = loss(windows)
+  const { push, values } = builder()
+  const join = tuplesJoin(push, identity)
+  const scope = lineScope(push, brandKeys)
+  const baseFrom = push(dates.baseFrom)
+  const baseTo = push(dates.baseTo)
+  const inactiveFrom = push(dates.inactiveFrom)
+  const inactiveTo = push(dates.inactiveTo)
+  const minimum = push(PRODUCT_RULES.minimumListedAmount)
+  const limit = push(PRODUCT_RULES.lostCustomersListed)
 
   return {
     text: `
       SELECT f.customer_id,
              MIN(f.customer_name) AS sales_name,
              NULLIF(BTRIM(MAX(c.name)), '') AS master_name,
-             SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE) AS base_revenue,
+             SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE) AS base_revenue,
              MAX(f.sale_date) FILTER (WHERE f.revenue > 0)::TEXT AS last_sale,
              COUNT(*) OVER () AS lost_total,
-             SUM(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE)) OVER () AS lost_base_revenue
+             SUM(SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE)) OVER () AS lost_base_revenue
         FROM sales_facts f
+        ${join}
         LEFT JOIN customers c ON c.customer_id = f.customer_id
-       WHERE ${itemKeySql('f.product_name')} = $1
-         AND ${ITEM_SCOPE}
-         AND f.sale_date BETWEEN $3::DATE AND $6::DATE
+       WHERE ${scope}
+         AND f.sale_date BETWEEN ${baseFrom}::DATE AND ${inactiveTo}::DATE
          AND ${HAS_CUSTOMER('f.customer_id')}
-         AND ${NOT_MANUFACTURER}
+         AND ${NOT_MANUFACTURER('f')}
        GROUP BY f.customer_id
-      HAVING SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN $3::DATE AND $4::DATE) >= $7
-         AND COUNT(*) FILTER (WHERE f.sale_date BETWEEN $5::DATE AND $6::DATE) = 0
+      HAVING SUM(f.revenue) FILTER (WHERE f.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE) >= ${minimum}
+         AND COUNT(*) FILTER (WHERE f.sale_date BETWEEN ${inactiveFrom}::DATE AND ${inactiveTo}::DATE) = 0
        ORDER BY base_revenue DESC, f.customer_id
-       LIMIT $8`,
-    values: [
-      itemKey,
-      brandsParam(brandKeys),
-      dates.baseFrom,
-      dates.baseTo,
-      dates.inactiveFrom,
-      dates.inactiveTo,
-      PRODUCT_RULES.minimumListedAmount,
-      PRODUCT_RULES.lostCustomersListed,
-    ],
+       LIMIT ${limit}`,
+    values,
   }
 }
 
@@ -711,7 +829,8 @@ function referenceOf(reference, master, stock) {
 }
 
 /**
- * The ficha of ONE article. null when it has no sales (24 months) nor stock in the brands of the view.
+ * The ficha of ONE canonical product (its key is the normalized Name of the master, or SALES::brand::name / AMBIGUOUS::... for
+ * what is not in the master). null when it has no sales (24 months) nor stock in the brands of the view.
  *
  * @param {{ query: Function }} pool
  * @param {{ itemKey: string, brandKeys: string[] | null, period: string, cutoff: string, calendar: object,
@@ -728,42 +847,41 @@ export async function loadProductFicha(pool, input) {
   const evaluation = declineEvaluation(windows.window)
   const imports = await loadLatestImports(pool, ['inventory'])
   const inventoryImport = imports.get('inventory') ?? null
-  const [identityRows, inventoryItemRows, masterRows] = await Promise.all([
+  const [tupleRows, inventoryItemRows, masterRows] = await Promise.all([
     run(pool, productIdentityQuery(itemKey, input.brandKeys, windows)),
     inventoryImport ? run(pool, inventoryItemQuery(inventoryImport.importId, itemKey, input.brandKeys)) : [],
     run(pool, masterByKeysQuery([itemKey])),
   ])
-  const identity = identityRows[0]?.item_code ? identityRows[0] : null
   const inventoryItem = inventoryItemRows[0]?.item_code ? inventoryItemRows[0] : null
 
-  if (!identity && !inventoryItem) {
+  if (tupleRows.length === 0 && !inventoryItem) {
     return null
   }
 
+  const identity = identityOf(tupleRows)
   const master = masterRows[0] ?? null
-  const brandLabelRaw = identity?.brand ?? inventoryItem?.brand ?? null
-  const brandKey = identity?.brand_key ?? inventoryItem?.brand_key ?? null
-
-  // An article with no brand only belongs to the team-wide view; one of another brand is outside the scope.
-  if (input.brandKeys !== null && (brandKey === null || !input.brandKeys.includes(brandKey))) {
-    return null
-  }
+  // The brand of the product is the MASTER brand; an article that is not in the master keeps the brand of its sales lines
+  // (or of the inventory).
+  const lineBrand = tupleRows.map((row) => row.raw_brand).filter(Boolean).sort()[0] ?? null
+  const brandLabelRaw = master?.brand ?? lineBrand ?? inventoryItem?.brand ?? null
+  // The same key as brand_key() of the database (capitals and no signs, with the alias of Streamax).
+  const brandKey = normalizeBrandKey(brandLabelRaw)
 
   const references = [master?.superseded_by, master?.direct_substitute].filter(Boolean).map(normalizeItemKey)
   const [
     seriesRows, windowRows, customerRows, yearTotalRows, lostRows, branchRows, orderRows, referenceMasters, referenceStock,
     pmRows, actionRows, labels,
   ] = await Promise.all([
-    run(pool, productSeriesQuery(itemKey, input.brandKeys, windows, input.costScope)),
-    run(pool, productWindowsQuery(itemKey, input.brandKeys, windows)),
-    run(pool, productCustomersQuery(itemKey, input.brandKeys, windows, brandKey)),
-    run(pool, productYearTotalQuery(itemKey, input.brandKeys, windows)),
-    windows.loss ? run(pool, lostCustomersOfItemQuery(itemKey, input.brandKeys, windows)) : [],
+    run(pool, productSeriesQuery(identity, input.brandKeys, windows, input.costScope)),
+    run(pool, productWindowsQuery(identity, input.brandKeys, windows)),
+    run(pool, productCustomersQuery(identity, input.brandKeys, windows, brandKey)),
+    run(pool, productYearTotalQuery(identity, input.brandKeys, windows)),
+    windows.loss ? run(pool, lostCustomersOfItemQuery(identity, input.brandKeys, windows)) : [],
     inventoryImport ? run(pool, inventoryBranchesQuery(inventoryImport.importId, itemKey)) : [],
     run(pool, purchaseOrderLinesQuery(itemKey)),
     references.length > 0 ? run(pool, masterByKeysQuery(references)) : [],
     inventoryImport && references.length > 0
-      ? run(pool, inventoryStockQuery(inventoryImport.importId, null, references))
+      ? run(pool, referenceStockQuery(inventoryImport.importId, references))
       : [],
     brandKey ? run(pool, brandPmsQuery([brandKey])) : [],
     run(pool, productOpenActionsQuery(itemKey)),
@@ -772,8 +890,13 @@ export async function loadProductFicha(pool, input) {
 
   const window = windowRows[0] ?? {}
   const brandLabel = labels.get(brandKey) ?? brandLabelRaw ?? brandKey
-  const itemCode = identity?.item_code ?? inventoryItem?.item_code ?? itemKey
-  const model = identity?.model ?? master?.model ?? null
+  const itemCode = master?.name
+    ?? tupleRows.map((row) => row.raw_product_name).filter(Boolean).sort()[0]
+    ?? tupleRows.map((row) => row.raw_product_code).filter(Boolean).sort()[0]
+    ?? tupleRows.map((row) => row.raw_model).filter(Boolean).sort()[0]
+    ?? inventoryItem?.item_code
+    ?? itemKey
+  const model = master?.model ?? tupleRows.map((row) => row.raw_model).filter(Boolean).sort()[0] ?? null
 
   // Stock: the commercial existence and the one of the projects apart (by branch, from the snapshots).
   const branches = branchRows.map((row) => ({
@@ -995,4 +1118,3 @@ export async function loadProductFicha(pool, input) {
     })),
   }
 }
-

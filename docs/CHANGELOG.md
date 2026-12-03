@@ -1,3 +1,12 @@
+# 0.57.0-PR-001A-HOTFIX1 Productos: identity, availability and decline
+
+- The identity of a product is the cascade of reconciliation that already existed in SQL (Name -> code -> brand + model against the Product Master, the master brand, the unlisted names per brand: SALES::brand::name), reused from `salesAnalyticsService` (`buildProductIdentityCtes`, exported with two options that leave its default SQL untouched). Every read of Productos goes through it, on the DISTINCT identity tuples of the lines. No third copy.
+- The brand shown (and the one of the PM of the actions) is the master brand; the scope of "Mis marcas" is the sales lines of its brands, as in `/api/data/sales`.
+- The status E of the master is Nuevo always. The decline needs a drop of at least $1,000 as well as -15 % (as in Clientes).
+- One rule of availability: the existence of the warehouse "002 CDMX : PROYECTOS" is shown apart and does not count in the available stock nor in the coverage, for Mi día (agotados, por agotarse), the brand pages, Inteligencia, Pronóstico and Productos (`myDayAvailabilityService` loaders and `inventoryForItemsQuery`).
+- New read-only script `server/scripts/compareAvailabilityRule.js` (how many articles change of group in Mi día). `measureProducts.js` times the identity apart.
+- No migrations.
+
 # 0.57.0-PR-001A Productos, server side
 
 - New `GET /api/products` (directory: indicators, Top 10, table, filters by A-E status and "requieren atención", six orders, paging), `GET /api/products/export` (the Excel, server-built like the brand tabs) and `GET /api/products/:itemKey` (ficha: header with the substitutes and their stock, four indicators, 24 months with the cost rule of SEC-003D, stock by branch with the projects warehouse apart and the pending purchase orders, main customers with their real sale, customers that stopped buying it, signals with the body of "Crear acción"). No screens yet (PR-001B).

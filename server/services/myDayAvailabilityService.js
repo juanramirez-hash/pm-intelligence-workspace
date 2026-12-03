@@ -8,12 +8,31 @@ import {
 
 import {
   MY_DAY_AVAILABILITY_RULES,
+  projectsWarehouseKeys,
 } from './myDayAvailabilityRules.js'
 
 /** UPPER, BTRIM and collapsed spaces of a NetSuite item code column. */
 export function itemKeySql(column) {
   return `UPPER(BTRIM(REGEXP_REPLACE(${column}, '\\s+', ' ', 'g')))`
 }
+
+/** A location of the inventory as the SQL compares it with the names of the warehouse of the projects. */
+export const locationKeySql = (column) =>
+  `UPPER(BTRIM(REGEXP_REPLACE(${column}, '[^[:alnum:]]+', ' ', 'g')))`
+
+/**
+ * The existence of the warehouse of the projects by article of one inventory load (PR-001A-HOTFIX1: the commercial
+ * existence does not count it). The ONE place of the rule: Mi día, the brand pages, Inteligencia, Pronóstico and Productos
+ * read the stock through the loaders of this file. $importParam the import, $namesParam the normalized names of the warehouse.
+ * A NULL location is commercial.
+ */
+export const projectsStockSql = (importParam, namesParam, itemKeysParam = null) => `
+  SELECT ${itemKeySql('product_name')} AS item_key,
+         SUM(on_hand) FILTER (WHERE COALESCE(${locationKeySql('location')} = ANY(${namesParam}::TEXT[]), FALSE)) AS projects_on_hand
+    FROM inventory_snapshots
+   WHERE import_id = ${importParam}${itemKeysParam ? `
+     AND ${itemKeySql('product_name')} = ANY(${itemKeysParam}::TEXT[])` : ''}
+   GROUP BY 1`
 
 export const AVAILABILITY_SOURCES = Object.freeze({
   inventory: 'inventory',
@@ -115,8 +134,8 @@ export async function loadInventoryCoverage(pool, importId) {
  * articles without any quantity included. Same shape and brand filter as
  * loadInventoryItems. No costs: the table has none.
  */
-export async function loadInventoryItemRecords(pool, importId, brandKeys) {
-  const params = [importId]
+export function inventoryItemRecordsQuery(importId, brandKeys, rules = MY_DAY_AVAILABILITY_RULES) {
+  const params = [importId, projectsWarehouseKeys(rules)]
   let brandFilter = ''
 
   if (brandKeys) {
@@ -124,25 +143,36 @@ export async function loadInventoryItemRecords(pool, importId, brandKeys) {
     brandFilter = `WHERE brand_key(items.brand) = ANY($${params.length}::TEXT[])`
   }
 
-  const result = await pool.query(
-    `SELECT items.*, brand_key(items.brand) AS brand_key
+  return {
+    text: `SELECT items.item_key, items.item_code, items.brand, items.catalog_status, items.last_sale_date,
+                  items.total_on_hand - COALESCE(projects.projects_on_hand, 0) AS on_hand,
+                  COALESCE(projects.projects_on_hand, 0) AS projects_on_hand,
+                  items.total_on_hand, items.on_order, items.positions,
+                  brand_key(items.brand) AS brand_key
        FROM (
          SELECT ${itemKeySql('item_code')} AS item_key,
                 MIN(item_code) AS item_code,
                 MAX(brand) AS brand,
                 MAX(UPPER(BTRIM(catalog_status))) AS catalog_status,
                 MAX(last_sale_date)::TEXT AS last_sale_date,
-                SUM(on_hand) AS on_hand,
+                SUM(on_hand) AS total_on_hand,
                 SUM(on_order) AS on_order,
                 SUM(positions) AS positions
            FROM inventory_items
           WHERE import_id = $1
           GROUP BY 1
        ) AS items
+       LEFT JOIN (${projectsStockSql('$1', '$2')}) AS projects
+         ON projects.item_key = items.item_key
      ${brandFilter}
      ORDER BY items.item_key`,
     params,
-  )
+  }
+}
+
+export async function loadInventoryItemRecords(pool, importId, brandKeys) {
+  const query = inventoryItemRecordsQuery(importId, brandKeys)
+  const result = await pool.query(query.text, query.params)
 
   return result.rows.map((row) => ({
     itemKey: row.item_key,
@@ -151,7 +181,10 @@ export async function loadInventoryItemRecords(pool, importId, brandKeys) {
     brandKey: row.brand_key ?? null,
     catalogStatus: row.catalog_status ?? null,
     lastSaleDate: toDateKey(row.last_sale_date),
+    // The COMMERCIAL existence (the warehouse of the projects apart), the one of the projects and the whole.
     onHand: toNumber(row.on_hand) ?? 0,
+    projectsOnHand: toNumber(row.projects_on_hand) ?? 0,
+    totalOnHand: toNumber(row.total_on_hand) ?? 0,
     pendingReceiptUnits: toNumber(row.on_order) ?? 0,
     positions: toNumber(row.positions) ?? 0,
   }))
@@ -162,8 +195,8 @@ export async function loadInventoryItemRecords(pool, importId, brandKeys) {
  * over every branch. brandKeys null = every brand ("- Unassigned -"
  * included); otherwise brand_key(brand) inside the list.
  */
-export async function loadInventoryItems(pool, importId, brandKeys) {
-  const params = [importId]
+export function inventoryItemsQuery(importId, brandKeys, rules = MY_DAY_AVAILABILITY_RULES) {
+  const params = [importId, projectsWarehouseKeys(rules)]
   let brandFilter = ''
 
   if (brandKeys) {
@@ -171,15 +204,17 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
     brandFilter = `WHERE brand_key(items.brand) = ANY($${params.length}::TEXT[])`
   }
 
-  const result = await pool.query(
-    `SELECT items.*, brand_key(items.brand) AS brand_key
+  return {
+    text: `SELECT items.*, brand_key(items.brand) AS brand_key
        FROM (
          SELECT ${itemKeySql('product_name')} AS item_key,
                 MIN(product_name) AS item_code,
                 MAX(brand) AS brand,
                 MAX(UPPER(BTRIM(catalog_status))) AS catalog_status,
                 MAX(last_sale_date)::TEXT AS last_sale_date,
-                SUM(on_hand) AS on_hand,
+                SUM(on_hand) FILTER (WHERE NOT COALESCE(${locationKeySql('location')} = ANY($2::TEXT[]), FALSE)) AS on_hand,
+                SUM(on_hand) FILTER (WHERE COALESCE(${locationKeySql('location')} = ANY($2::TEXT[]), FALSE)) AS projects_on_hand,
+                SUM(on_hand) AS total_on_hand,
                 SUM(COALESCE(on_order, 0)) AS on_order
            FROM inventory_snapshots
           WHERE import_id = $1
@@ -188,7 +223,12 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
      ${brandFilter}
      ORDER BY items.item_key`,
     params,
-  )
+  }
+}
+
+export async function loadInventoryItems(pool, importId, brandKeys) {
+  const query = inventoryItemsQuery(importId, brandKeys)
+  const result = await pool.query(query.text, query.params)
 
   return result.rows.map((row) => ({
     itemKey: row.item_key,
@@ -197,7 +237,10 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
     brandKey: row.brand_key ?? null,
     catalogStatus: row.catalog_status ?? null,
     lastSaleDate: toDateKey(row.last_sale_date),
+    // The COMMERCIAL existence (the warehouse of the projects apart), the one of the projects and the whole.
     onHand: toNumber(row.on_hand) ?? 0,
+    projectsOnHand: toNumber(row.projects_on_hand) ?? 0,
+    totalOnHand: toNumber(row.total_on_hand) ?? 0,
     pendingReceiptUnits: toNumber(row.on_order) ?? 0,
   }))
 }

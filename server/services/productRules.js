@@ -14,7 +14,14 @@
 //     every article with stock in the last inventory load, even if it did not sell;
 //   - the concentration in a customer uses the REAL sale of each customer: one alert when a customer weighs 50 % or more
 //     of the 12-month sale of the product (PRODUCT_RULES.concentrationShare);
-//   - the warehouse "002 CDMX : PROYECTOS" is shown apart: the commercial stock and the coverage do not count it.
+//   - the warehouse "002 CDMX : PROYECTOS" is shown apart: the commercial stock and the coverage do not count it. It is ONE
+//     rule for Mi día, the brand pages and Productos (myDayAvailabilityService reads the stock);
+//   - the status E of the master is Nuevo ALWAYS, even without a sale in the last 2 months (PR-001A-HOTFIX1);
+//   - the decline needs a fall of at least the minimum listed amount ($1,000), as in Clientes (PR-001A-HOTFIX1).
+//
+// The identity of the product (which sales lines are ONE product) is the cascade of the browser (Name -> code -> brand +
+// model against the master, with the master brand; unlisted names stay per brand) that salesAnalyticsService already has in
+// SQL (migration 035): productsService reads through it, there is no other copy.
 //
 // The salud 0-100, the fixed probabilities, the BCG, the adoption and the Product Radar of the browser are retired:
 // they are not rules here.
@@ -33,7 +40,9 @@ import {
 import {
   MY_DAY_AVAILABILITY_RULES,
   buildStockAlerts,
+  isProjectsWarehouse,
   itemSales,
+  projectsWarehouseKeys,
   resolveSalesWindow,
 } from './myDayAvailabilityRules.js'
 
@@ -72,9 +81,8 @@ export const PRODUCT_RULES = Object.freeze({
   seriesMonths: 24,
   // One customer weighing this share of the 12-month sale of the product is a concentration.
   concentrationShare: 0.5,
-  // The warehouse apart (the importer's alias is PROYECTOS; the NetSuite name is kept as well). Compared without
-  // capitals, accents, signs nor repeated spaces.
-  projectsWarehouse: Object.freeze(['PROYECTOS', '002 CDMX : PROYECTOS']),
+  // The warehouse apart (the importer's alias is PROYECTOS; the NetSuite name is kept as well): the rule of Mi día.
+  projectsWarehouse: MY_DAY_AVAILABILITY_RULES.projectsWarehouse,
   // Reused.
   declineThreshold: MY_DAY_RULES.attentionDeclineThreshold,
   growthThreshold: Math.abs(MY_DAY_RULES.attentionDeclineThreshold),
@@ -108,8 +116,10 @@ export const PRODUCT_RULES = Object.freeze({
     growth: 'medium',
   }),
   notes: Object.freeze({
+    identity:
+      'Producto = la conciliación de las ventas con el Product Master: Name, luego código, luego marca + modelo (la misma regla que el modelo del navegador y Sales Analytics). Lo que coincide toma la marca, el modelo y el estatus del maestro; lo que no está en el maestro se agrupa por Name + la marca de la línea y nunca junta marcas distintas (clave SALES::marca::nombre); lo ambiguo queda aparte (AMBIGUOUS::).',
     state:
-      'Estado: Nuevo = estatus comercial E del Product Master; Activo = venta en los últimos 2 meses (el periodo y el anterior); Dormido = 2 meses o más sin venta. El estatus A–E se muestra aparte, como viene del maestro.',
+      'Estado: Nuevo = estatus comercial E del Product Master, siempre (aunque no tenga venta en 2 meses); Activo = venta en los últimos 2 meses (el periodo y el anterior); Dormido = 2 meses o más sin venta. El estatus A–E se muestra aparte, como viene del maestro.',
     universe:
       'Productos con venta (una línea de factura con importe positivo) en los últimos 12 meses, el periodo incluido, en las marcas de la vista, más todo artículo con existencia en la última carga de inventario, aunque no haya vendido.',
     available:
@@ -117,7 +127,7 @@ export const PRODUCT_RULES = Object.freeze({
     coverage:
       'Cobertura (días) = disponible comercial ÷ venta diaria de los últimos 3 meses al corte (la regla de Mi día). Sin venta o sin existencia es "—".',
     attention:
-      'Requieren atención (el primer motivo que aplique): agotado con demanda (de línea, existencia 0 y venta en los últimos 3 meses), por agotarse (de línea, cobertura de 30 días o menos), caída (−15 % o peor contra la ventana comparable, desde el día hábil 10 de un mes abierto) o clientes por recuperar (compraban el producto en el mes base y no en los 2 meses completos siguientes, con una venta base de al menos $1,000 por cliente; sin fabricantes ni cuentas genéricas).',
+      'Requieren atención (el primer motivo que aplique): agotado con demanda (de línea, existencia 0 y venta en los últimos 3 meses), por agotarse (de línea, cobertura de 30 días o menos), caída (−15 % o peor contra la ventana comparable y una caída de al menos $1,000, desde el día hábil 10 de un mes abierto) o clientes por recuperar (compraban el producto en el mes base y no en los 2 meses completos siguientes, con una venta base de al menos $1,000 por cliente; sin fabricantes ni cuentas genéricas).',
     concentration:
       'Concentración Top 10 = venta de los 10 productos con más venta del periodo entre la venta de todos los productos del periodo. La alerta de concentración en un cliente es otra cosa: un cliente con 50 % o más de la venta de 12 meses del producto.',
     year:
@@ -179,17 +189,9 @@ export function seriesPeriods(period) {
 
 // -- State, availability and attention ------------------------------------------------------------
 
-const normalizeWarehouse = (value) =>
-  normalizeSearchValue(value).replace(/[^A-Z0-9]+/g, ' ').trim()
-
-const PROJECTS_WAREHOUSES = new Set(PRODUCT_RULES.projectsWarehouse.map(normalizeWarehouse))
-
-/** True when the location of the inventory is the warehouse of the projects (shown apart, not commercial). */
-export const isProjectsWarehouse = (location) => PROJECTS_WAREHOUSES.has(normalizeWarehouse(location))
-
 /**
  * Nuevo, Activo or Dormido, in that order of precedence. lastSaleDate: the last sale up to the end of the period
- * (a line with a positive amount). Without a sale it is Dormido (unless it is Nuevo).
+ * (a line with a positive amount). Without a sale it is Dormido (unless it is Nuevo: the status E is Nuevo ALWAYS).
  */
 export function productState({ commercialStatus, lastSaleDate, period }) {
   if (commercialStatus === PRODUCT_RULES.newCommercialStatus) {
@@ -265,7 +267,8 @@ export function availabilityByItem(facts, window, cutoff) {
 
 /**
  * The reason of attention, or null. The first that applies: agotado con demanda, por agotarse, caída (-15 % or worse
- * against the comparable window, once it can be judged: business day 10 of an open month) or clientes por recuperar
+ * against the comparable window AND a fall of at least the minimum listed amount, once it can be judged: business day 10
+ * of an open month) or clientes por recuperar
  * (at least one customer with a base sale of the minimum amount, computed by the read).
  */
 export function attentionOf({
@@ -287,7 +290,8 @@ export function attentionOf({
   if (
     declineEvaluable &&
     previousRevenue > 0 &&
-    revenue - previousRevenue <= PRODUCT_RULES.declineThreshold * previousRevenue
+    revenue - previousRevenue <= PRODUCT_RULES.declineThreshold * previousRevenue &&
+    previousRevenue - revenue >= PRODUCT_RULES.minimumListedAmount
   ) {
     return 'decline'
   }
@@ -647,7 +651,8 @@ export function buildProductSignals({
   if (
     declineEvaluable &&
     current.previousRevenue > 0 &&
-    current.revenue - current.previousRevenue <= PRODUCT_RULES.declineThreshold * current.previousRevenue
+    current.revenue - current.previousRevenue <= PRODUCT_RULES.declineThreshold * current.previousRevenue &&
+    current.previousRevenue - current.revenue >= PRODUCT_RULES.minimumListedAmount
   ) {
     const title = 'Caída de venta'
     const detail = `La venta de ${name} bajó ${(Math.abs(percentage) * 100).toFixed(1)} % contra el periodo comparable.`
@@ -711,4 +716,4 @@ export function buildProductSignals({
 }
 
 // Re-exported so the callers read the shared rules from one place.
-export { daysBetween, pmAssignment }
+export { daysBetween, isProjectsWarehouse, pmAssignment, projectsWarehouseKeys }

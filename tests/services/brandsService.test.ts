@@ -457,7 +457,9 @@ describe('MB-001 products', () => {
     )
     expect(sql()).toContain('FROM inventory_items')
     expect(sql()).toContain('WHERE import_id = $1')
-    expect(params()).toEqual([41, ['ABC-1', 'ZZZ']])
+    // PR-001A-HOTFIX1: the existence is the commercial one: the warehouse of the projects goes as a parameter.
+    expect(sql()).toContain('AS projects_on_hand')
+    expect(params()).toEqual([41, ['ABC-1', 'ZZZ'], ['PROYECTOS', '002 CDMX PROYECTOS']])
 
     const none = fakePool()
 

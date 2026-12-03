@@ -36,7 +36,7 @@ function buildBrandScopeFilter(access) {
   }
 }
 
-const normalizeSql = (column) => `
+export const normalizeSql = (column) => `
   NULLIF(
     UPPER(
       REGEXP_REPLACE(
@@ -50,13 +50,51 @@ const normalizeSql = (column) => `
   )
 `
 
-function buildProductIdentityCtes(
+/**
+ * The canonical identity of the products of the sales: the cascade of the browser (Name -> code -> brand + model against
+ * the Product Master, with the master brand; unlisted names stay per brand: SALES::brand::name) as CTEs. It is the ONE
+ * implementation: the segmentation of Sales Analytics and the Productos reads (PR-001A-HOTFIX1) use it.
+ *
+ * Options (all optional; without them the text is the one of Sales Analytics):
+ *   - salesSourceScopeSql: the WHERE of sales_source;
+ *   - salesSourceSql: the whole body of sales_source (Productos feeds it the DISTINCT identity tuples of the scoped lines:
+ *     the cascade only depends on brand, name, code and model, so it runs on thousands of tuples, not on every line);
+ *   - passthroughColumns: columns of sales_source that travel unchanged to normalized_sales and canonical_sales
+ *     (Productos uses them to join the lines back to their canonical product);
+ *   - fallbackOwnersCte: the owners of the unlisted names.
+ */
+export function buildProductIdentityCtes(
   brandScopeSql,
   options = {},
 ) {
   const salesSourceScopeSql =
     options.salesSourceScopeSql ??
       brandScopeSql
+
+  const passthroughColumns = options.passthroughColumns ?? []
+
+  const passthroughList = (prefix) =>
+    passthroughColumns
+      .map((column) => `,\n        ${prefix}${column}`)
+      .join('')
+
+  const salesSourceSql = options.salesSourceSql ?? `
+      SELECT
+        id,
+        sale_date,
+        brand,
+        revenue,
+        gross_profit,
+        customer_id,
+        product_name,
+        product_code,
+        model,
+        quantity,
+        document_number,
+        location,
+        sales_rep
+      FROM sales_facts
+      ${salesSourceScopeSql}`
 
   const fallbackOwnersCte =
   options.fallbackOwnersCte ??
@@ -81,22 +119,7 @@ function buildProductIdentityCtes(
 
   return `
     WITH sales_source AS (
-      SELECT
-        id,
-        sale_date,
-        brand,
-        revenue,
-        gross_profit,
-        customer_id,
-        product_name,
-        product_code,
-        model,
-        quantity,
-        document_number,
-        location,
-        sales_rep
-      FROM sales_facts
-      ${salesSourceScopeSql}
+      ${salesSourceSql}
     ),
     normalized_sales AS (
       SELECT
@@ -122,7 +145,7 @@ function buildProductIdentityCtes(
         quantity,
         ${normalizeSql('document_number')} AS document_number,
         ${normalizeSql('location')} AS location_id,
-        ${normalizeSql('sales_rep')} AS sales_representative_id
+        ${normalizeSql('sales_rep')} AS sales_representative_id${passthroughList('')}
       FROM sales_source
     ),
     normalized_products AS (
@@ -503,7 +526,7 @@ function buildProductIdentityCtes(
         reconciled.quantity,
         reconciled.document_number,
         reconciled.location_id,
-        reconciled.sales_representative_id
+        reconciled.sales_representative_id${passthroughList('reconciled.')}
       FROM reconciled_sales AS reconciled
       LEFT JOIN product_master_names AS master
         ON master.product_id =
@@ -590,15 +613,22 @@ function buildSalesSegmentationSourceQuery(
   }
 }
 
-function buildPersistedFallbackOwnersCte(
+/**
+ * The owners of the unlisted names from the persisted candidates (migration 035). `options.scopeParameter` is the placeholder
+ * of the brand scope when it is not $1 (Productos numbers its own parameters).
+ */
+export function buildPersistedFallbackOwnersCte(
   access,
+  options = {},
 ) {
+  const scopeParameter = options.scopeParameter ?? '$1'
+
   const scopeCondition =
     access?.scope === 'assigned'
       ? `
       WHERE
         candidate.scope_brand_key =
-          ANY($1::TEXT[])
+          ANY(${scopeParameter}::TEXT[])
       `
       : ''
 

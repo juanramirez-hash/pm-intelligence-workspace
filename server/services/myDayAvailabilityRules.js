@@ -17,6 +17,10 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
   // Item status, brand, stock and pending receipt come from the latest
   // completed inventory import (not from the Product Master).
   catalogStatus: 'DE LINEA',
+  // PR-001A-HOTFIX1 (Juan): the warehouse of the projects is shown apart; the available stock and the coverage of the
+  // commercial rules (agotado, por agotarse) do not count it. The importer's alias is PROYECTOS; the NetSuite name is
+  // "002 CDMX : PROYECTOS". Compared without capitals, accents, signs nor repeated spaces (projectsWarehouseKeys).
+  projectsWarehouse: ['PROYECTOS', '002 CDMX : PROYECTOS'],
   salesWindowMonths: 3,
   lowStockCoverageDays: 30,
   arrivalWindowDays: 14,
@@ -33,6 +37,8 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
   notes: {
     itemKey:
       'Código de artículo de NetSuite ("Item" del inventario, "ITEM" de las PO, "Name" de ventas) en mayúsculas, sin espacios al inicio o al final y con espacios colapsados.',
+    onHand:
+      'Existencia comercial: suma de "En mano" de todas las sucursales de la última carga MENOS el almacén de PROYECTOS (002 CDMX : PROYECTOS), que se muestra aparte. Es la cantidad con la que se juzga agotado y por agotarse.',
     pendingReceiptUnits:
       'Suma de "Cantidad Actual en Orden" (on_order) de todas las sucursales del último inventario; NetSuite ya descuenta lo recibido. No usa la cantidad de las PO ni "Cantidad Actual en Tránsito" (traspasos entre sucursales).',
     salesWindow:
@@ -47,6 +53,23 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
       'complete: true cuando el último inventario tiene un registro por artículo (inventory_items), incluidos los artículos sin ninguna cantidad, que NetSuite exporta con celdas vacías. Una carga anterior a MD-002-HOTFIX1 solo tiene posiciones: complete: false, y faltan los artículos sin ninguna cantidad (agotados sin PO); hay que recargar el inventario.',
   },
 })
+
+/** A location compared without capitals, accents, signs nor repeated spaces: "002 CDMX : PROYECTOS" -> "002 CDMX PROYECTOS". */
+export const normalizeLocation = (value) =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+
+/** The normalized names of the warehouse of the projects (what the SQL compares the locations with). */
+export const projectsWarehouseKeys = (rules = MY_DAY_AVAILABILITY_RULES) =>
+  rules.projectsWarehouse.map(normalizeLocation)
+
+/** True when the location of the inventory is the warehouse of the projects (shown apart, not commercial). */
+export const isProjectsWarehouse = (location, rules = MY_DAY_AVAILABILITY_RULES) =>
+  projectsWarehouseKeys(rules).includes(normalizeLocation(location))
 
 /**
  * Source of the items of the availability blocks (MD-002-HOTFIX1): the item

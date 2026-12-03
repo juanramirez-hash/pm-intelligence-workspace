@@ -6,9 +6,11 @@
 // the very reads of the endpoints, so the numbers and the times are the ones of the screen. It also lists the warehouses
 // of the latest inventory load (to confirm which one is the warehouse of the projects) and how much stock each holds.
 //
-// The question it answers: is there something over 1 second? There is no index on the normalized key of the article
-// (itemKeySql); if a statement passes 1 s the proposal is migration 047 (an index by brand and date with the key), with
-// its rollback, and it is made from THIS output, never before.
+// The question it answers: is there something over 1 second? The sales are read through the identity of the products (PR-001A-
+// HOTFIX1: the cascade of salesAnalyticsService on the DISTINCT identity tuples of the lines, then the lines join back to their
+// canonical product): the output times the identity apart, the whole directory statement and each read of the ficha. If a
+// statement passes 1 s the proposal is migration 047 (an index or a persisted map of the identity, with its rollback), and it is
+// made from THIS output, never before.
 //
 // Run it from server/, as the application user (it loads server/.env from its own location, forces every connection to
 // be read only and checks it with SHOW before it reads):
@@ -27,19 +29,21 @@ import { dirname } from 'node:path'
 
 import { loadBusinessCalendar } from '../services/businessCalendar.js'
 import { loadDataCutoff } from '../services/myDayService.js'
-import { loadLatestImports } from '../services/myDayAvailabilityService.js'
+import { inventoryItemRecordsQuery, loadLatestImports } from '../services/myDayAvailabilityService.js'
 import { PRODUCT_RULES, productWindows } from '../services/productRules.js'
 import {
-  inventoryStockQuery,
+  identityOf,
+  identityStatement,
   loadProductDirectory,
   loadProductFicha,
-  lostCustomersByItemQuery,
   lostCustomersOfItemQuery,
   normalizeItemKey,
   productCustomersQuery,
   productFactsQuery,
+  productIdentityQuery,
   productSeriesQuery,
   productWindowsQuery,
+  productYearTotalQuery,
 } from '../services/productsService.js'
 import { openReadOnlyPool } from './lib/readOnlyPool.js'
 
@@ -81,21 +85,33 @@ export const LOCATIONS_QUERY = `
 
 const number = (value) => (value === null || value === undefined ? '—' : Math.round(Number(value)).toLocaleString('es-MX'))
 
-/** The statements of the directory and of the ficha, by name: the same builders the reads use. */
-export function statementsToMeasure({ brandKeys, windows, item, brandKey, importId, costScope }) {
+/**
+ * The statements of the directory and of the ficha, by name: the same builders the reads use. `identity` = the identity tuples
+ * of the product of the ficha (productIdentityQuery); without them only the directory and the identity of the product are timed.
+ */
+export function statementsToMeasure({ brandKeys, windows, itemKey = null, identity = null, brandKey, importId, costScope }) {
   const directory = [
-    ['Directorio · ventas por artículo (12 meses)', productFactsQuery(brandKeys, windows)],
-    windows.loss ? ['Directorio · clientes por recuperar por artículo', lostCustomersByItemQuery(brandKeys, windows)] : null,
-    importId ? ['Directorio · existencia comercial y de proyectos', inventoryStockQuery(importId, brandKeys)] : null,
+    ['Directorio · identidad (la cascada sobre las tuplas)', identityStatement({
+      brandKeys,
+      from: `${windows.universe.from}-01`,
+      to: windows.comparison.currentTo,
+      tail: () => 'SELECT COUNT(*) FROM identity_map',
+    })],
+    ['Directorio · ventas por producto canónico, maestro y clientes por recuperar', productFactsQuery(brandKeys, windows)],
+    importId ? ['Directorio · existencia comercial y de proyectos (cargador de Mi día)', inventoryItemRecordsQuery(importId, brandKeys)] : null,
   ].filter(Boolean)
-  const ficha = item
-    ? [
-      ['Ficha · 24 meses', productSeriesQuery(item, brandKeys, windows, costScope)],
-      ['Ficha · cifras de las ventanas', productWindowsQuery(item, brandKeys, windows)],
-      ['Ficha · clientes de 12 meses', productCustomersQuery(item, brandKeys, windows, brandKey)],
-      windows.loss ? ['Ficha · clientes que dejaron de comprarlo', lostCustomersOfItemQuery(item, brandKeys, windows)] : null,
-    ].filter(Boolean)
-    : []
+  const ficha = [
+    itemKey ? ['Ficha · identidad del producto', productIdentityQuery(itemKey, brandKeys, windows)] : null,
+    ...(identity
+      ? [
+        ['Ficha · 24 meses', productSeriesQuery(identity, brandKeys, windows, costScope)],
+        ['Ficha · cifras de las ventanas', productWindowsQuery(identity, brandKeys, windows)],
+        ['Ficha · clientes de 12 meses', productCustomersQuery(identity, brandKeys, windows, brandKey)],
+        ['Ficha · venta de 12 meses (denominador de la concentración)', productYearTotalQuery(identity, brandKeys, windows)],
+        windows.loss ? ['Ficha · clientes que dejaron de comprarlo', lostCustomersOfItemQuery(identity, brandKeys, windows)] : null,
+      ]
+      : []),
+  ].filter(Boolean)
 
   return [...directory, ...ficha].map(([name, query]) => ({ name, query }))
 }
@@ -247,7 +263,12 @@ async function main() {
     for (const view of views) {
       statementLines.push(`Sentencias · ${view.label}`)
 
-      for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, item: bestSeller, brandKey: bestBrand, importId, costScope })) {
+      const identityQuery = bestSeller ? productIdentityQuery(bestSeller, view.brandKeys, windows) : null
+      const identity = identityQuery
+        ? identityOf((await pool.query(identityQuery.text, identityQuery.values)).rows)
+        : null
+
+      for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope })) {
         const { ms, rows: count } = await timed(pool, query, runs)
 
         statementLines.push(`  ${name.padEnd(52)} ${ms.map((value) => `${value} ms`).join(' / ')} · ${number(count)} filas${ms.at(-1) > SLOW_THRESHOLD_MS ? '  → MÁS DE 1 s' : ''}`)
@@ -260,7 +281,12 @@ async function main() {
 
     if (process.argv.includes('--explain')) {
       for (const view of views) {
-        for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, item: bestSeller, brandKey: bestBrand, importId, costScope })) {
+        const identityQuery = bestSeller ? productIdentityQuery(bestSeller, view.brandKeys, windows) : null
+        const identity = identityQuery
+          ? identityOf((await pool.query(identityQuery.text, identityQuery.values)).rows)
+          : null
+
+        for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope })) {
           lines.push(...(await explain(pool, `EXPLAIN · ${view.label} · ${name}`, query)))
         }
       }
