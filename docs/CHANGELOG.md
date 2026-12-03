@@ -5,6 +5,7 @@
 - Cost (SEC-003D): the directory has no profit; the ficha shows the profit of a month only with cost access to EVERY brand of the month (null + costHidden otherwise).
 - `GET /api/data/customers` no longer sends email, phone, whatsapp, tax_id, primary_contact nor price_level (format version 4).
 - Read-only production simulation: `npm run build:simulation:customers` (server vs the current model, view vs sales_facts). No migration (production measure: directory 29-221 ms, ficha of the largest customer 131 ms).
+- Fix after the first production run: an active brand of the customer is one with a purchase (a month with positive revenue) in the 12 closed months, not a positive net of the 12 months; the brand mix keeps listing every brand. The mix shows PM "—" for a brand without a PM and the signal says why "Crear acción" is disabled (no PM or several: POST /api/actions answers 409).
 - The screens (CU-001B) and the removal of `customerDecisionEngine` come next.
 
 # 0.57.0-C-001B Compras downloads no sales

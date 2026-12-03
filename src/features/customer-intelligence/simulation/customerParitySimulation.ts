@@ -39,7 +39,7 @@ export interface ServerFicha {
     products: number | null
     brands: number | null
   }>
-  brandMix: Array<{ brandKey: string, revenue12: number }>
+  brandMix: Array<{ brandKey: string, revenue12: number, positiveMonths12: number, active12: boolean }>
 }
 
 export interface ServerDirectoryRow {
@@ -319,11 +319,30 @@ export async function simulateCustomers(
         .filter((period) => period.periodId >= yearFrom && period.periodId <= yearTo && period.revenue > 0)
         .map((period) => api.brandKey(period.brandId)),
     )
-    const serverBrands = new Set(ficha.brandMix.filter((brand) => brand.revenue12 > 0).map((brand) => brand.brandKey))
+    // A brand is active when the customer bought it in some month of the 12 closed months (not by the net of the 12).
+    const serverBrands = new Set(ficha.brandMix.filter((brand) => brand.active12).map((brand) => brand.brandKey))
     const same =
       clientBrands.size === serverBrands.size && [...clientBrands].every((brand) => serverBrands.has(brand))
+    const differing = [...new Set([...clientBrands, ...serverBrands])].filter(
+      (brand) => clientBrands.has(brand) !== serverBrands.has(brand),
+    )
+    // For each brand that differs: what each side has, so the cause is visible in the report itself.
+    const explain = (brand: string) => {
+      const server = ficha.brandMix.find((item) => item.brandKey === brand)
+      const months = repository.customerBrand
+        .findPeriodsByCustomerId(id)
+        .filter((period) => api.brandKey(period.brandId) === brand && period.periodId >= yearFrom && period.periodId <= yearTo)
+        .map((period) => `${period.periodId}=${Math.round(period.revenue)}`)
+        .join(' ')
 
-    record('brands-12m', same, `${id}: servidor [${[...serverBrands].sort().join(', ')}] · hoy [${[...clientBrands].sort().join(', ')}]`)
+      return `${brand}: servidor ${server ? `suma 12 m ${Math.round(server.revenue12)}, ${server.positiveMonths12} meses con compra` : 'sin filas en la vista'} · hoy [${months || 'sin meses'}]`
+    }
+
+    record(
+      'brands-12m',
+      same,
+      `${id}: servidor [${[...serverBrands].sort().join(', ')}] · hoy [${[...clientBrands].sort().join(', ')}] · ${differing.map(explain).join(' | ')}`,
+    )
   }
 
   const consistency = await api.consistency()

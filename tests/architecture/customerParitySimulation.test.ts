@@ -97,7 +97,7 @@ function oracle(overrides: Partial<ServerCustomersApi> = {}, tamper?: (id: strin
           repository.customerBrand.findPeriodsByCustomerId(customerId)
             .filter((period) => period.periodId >= '2025-03' && period.periodId <= '2026-02' && period.revenue > 0)
             .map((period) => brandKey(period.brandId)),
-        )].map((key) => ({ brandKey: key, revenue12: 1 })),
+        )].map((key) => ({ brandKey: key, revenue12: 1, positiveMonths12: 1, active12: true })),
       }
 
       return tamper ? tamper(customerId, ficha) : ficha
@@ -177,7 +177,7 @@ describe('CU-001A the simulation', () => {
       ...ficha,
       header: { ...ficha.header, customerName: 'Otro nombre' },
       series: ficha.series.map((month) => (month.hasSales ? { ...month, grossProfit: (month.grossProfit ?? 0) + 5, brands: (month.brands ?? 0) + 1 } : month)),
-      brandMix: [...ficha.brandMix, { brandKey: 'INVENTADA', revenue12: 10 }],
+      brandMix: [...ficha.brandMix, { brandKey: 'INVENTADA', revenue12: 10, positiveMonths12: 1, active12: true }],
     })))
 
     for (const kind of ['name', 'history-gross-profit', 'history-brands', 'brands-12m'] as const) {
@@ -264,5 +264,31 @@ describe('CU-001A the simulation', () => {
 
     expect(report.kinds.name.different).toBe(report.sampled.total)
     expect(report.failingKinds).toContain('name')
+  })
+})
+
+describe('CU-001A the simulation explains a brand that differs', () => {
+  it('names the brand and what each side has (the net of the 12 months and the months with a purchase)', async () => {
+    wire()
+
+    const report = await simulateCustomers(oracle({}, (_id, ficha) => ({
+      ...ficha,
+      // The server says this brand is not active; the model has purchases of it.
+      brandMix: ficha.brandMix.map((brand, index) => (index === 0 ? { ...brand, revenue12: -300, positiveMonths12: 0, active12: false } : brand)),
+    })))
+
+    expect(report.kinds['brands-12m'].different).toBeGreaterThan(0)
+    expect(report.kinds['brands-12m'].samples[0]).toMatch(/servidor suma 12 m -300, 0 meses con compra · hoy \[/)
+  })
+
+  it('a brand whose net is below zero but had purchases is NOT a difference (the rule is a purchase, as in the model)', async () => {
+    wire()
+
+    const report = await simulateCustomers(oracle({}, (_id, ficha) => ({
+      ...ficha,
+      brandMix: ficha.brandMix.map((brand) => ({ ...brand, revenue12: -300, positiveMonths12: 2, active12: true })),
+    })))
+
+    expect(report.kinds['brands-12m'].different).toBe(0)
   })
 })

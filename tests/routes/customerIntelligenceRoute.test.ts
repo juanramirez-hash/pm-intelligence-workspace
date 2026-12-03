@@ -255,3 +255,37 @@ describe('CU-001 mount', () => {
     expect(read('server', 'index.js')).toContain("'/api/data/customers'")
   })
 })
+
+describe('CU-001 "Todas" with a team-wide scope: every brand, with or without a PM', () => {
+  it('the ficha of a team-wide user reads every brand (null) and passes the PM of each brand through', async () => {
+    services.loadCustomerFicha.mockResolvedValue({
+      ...FICHA,
+      brandMix: [
+        { brandKey: 'TECNOSINERGIA', pmLabel: 'PM Uno', canCreateAction: true, createActionDisabledReason: null },
+        { brandKey: 'INTERLOGIX', pmLabel: '—', canCreateAction: false, createActionDisabledReason: 'La marca no tiene un PM activo asignado.' },
+      ],
+    })
+
+    const res = await call('/:customerId', fichaRequest(ADMIN, { view: 'all' }))
+
+    expect(services.loadCustomerFicha.mock.calls[0]![1].brandKeys).toBeNull()
+    expect(bodyOf(res).brandMix[1]).toMatchObject({ pmLabel: '—', canCreateAction: false })
+  })
+
+  it('no brand is excluded by name anywhere in the server (the brand lists come from the sales and the targets)', () => {
+    const { readdirSync } = require('node:fs') as typeof import('node:fs')
+    const offenders: string[] = []
+
+    for (const folder of ['routes', 'services', 'middleware']) {
+      const dir = join(process.cwd(), 'server', folder)
+
+      for (const file of readdirSync(dir).filter((name) => name.endsWith('.js'))) {
+        if (/TECNOSINERGIA|INTERLOGIX/i.test(readFileSync(join(dir, file), 'utf8'))) {
+          offenders.push(`${folder}/${file}`)
+        }
+      }
+    }
+
+    expect(offenders).toEqual([])
+  })
+})

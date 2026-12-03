@@ -650,6 +650,39 @@ export function buildCustomerSignals({
   )
 }
 
+/** The PM column of the brand mix when the brand has no PM. */
+export const NO_PM_LABEL = '—'
+
+/**
+ * Who receives the action of a rule for a brand, as POST /api/actions resolves it (resolveRuleOwner: ONE
+ * active PM with write access). Without a PM, or with several, the action cannot be created (the server
+ * answers 409): the mix shows "—" (or the names) and "Crear acción" is disabled with this reason.
+ *
+ * @param {Array<{ id: number, name: string }>} pms the eligible PMs of the brand
+ */
+export function pmAssignment(pms) {
+  if (pms.length === 0) {
+    return { label: NO_PM_LABEL, canCreate: false, reason: 'La marca no tiene un PM activo asignado.' }
+  }
+
+  if (pms.length > 1) {
+    return {
+      label: pms.map((pm) => pm.name).join(', '),
+      canCreate: false,
+      reason: 'La marca tiene varios PM activos asignados: la acción no tiene un responsable único.',
+    }
+  }
+
+  return { label: pms[0].name, canCreate: true, reason: null }
+}
+
+/**
+ * A brand is active for the customer when it had a purchase (a month with positive revenue) in the 12
+ * closed months. The net revenue of the 12 months is not the criterion: credit notes or discounts of a
+ * brand can leave the net at 0 or below while the customer did buy it.
+ */
+export const brandActiveIn12Months = (positiveMonths) => positiveMonths > 0
+
 /** Profit visible only when the user has cost access to EVERY brand of the row (never a partial sum). */
 export function costVisibleForBrands(costScope, brandKeys) {
   return brandKeys.length > 0 && brandKeys.every((brandKey) => costVisibleForBrand(costScope, brandKey))

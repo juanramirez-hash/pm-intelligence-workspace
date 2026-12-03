@@ -38,9 +38,11 @@ import {
   assembleDirectory,
   buildCustomerSeries,
   buildCustomerSignals,
+  brandActiveIn12Months,
   customerStatus,
   customerWindows,
   daysBetween,
+  pmAssignment,
   variationOf,
 } from './customerRules.js'
 
@@ -162,7 +164,7 @@ export function customerBrandsQuery(brandKeys, customerIds, windows) {
          AND ($2::TEXT[] IS NULL OR m.brand_key = ANY($2::TEXT[]))
          AND m.period_id BETWEEN $3 AND $4
        GROUP BY m.customer_id, m.brand_key
-      HAVING SUM(m.revenue) > 0
+      HAVING BOOL_OR(m.revenue > 0)
        ORDER BY m.customer_id, revenue DESC, m.brand_key`,
     values: [customerIds, brandsParam(brandKeys), windows.year.current.from, windows.period],
   }
@@ -283,6 +285,7 @@ export function customerBrandMixQuery(customerId, brandKeys, windows) {
              MIN(m.period_id) AS first_period,
              MAX(m.last_sale_date)::TEXT AS last_sale,
              COALESCE(SUM(m.revenue) FILTER (WHERE m.period_id BETWEEN $3 AND $4), 0) AS revenue_12m,
+             COUNT(*) FILTER (WHERE m.period_id BETWEEN $3 AND $4 AND m.revenue > 0) AS positive_months_12m,
              COALESCE(SUM(m.revenue) FILTER (WHERE m.period_id BETWEEN $5 AND $6), 0) AS previous_revenue_12m
         FROM brand_customer_period_metrics m
        WHERE m.customer_id = $1
@@ -434,11 +437,15 @@ export const customerExclusionsQuery = (customerId) => ({
   values: [customerId],
 })
 
-/** The active PMs of each brand. */
+/**
+ * The PMs of each brand that can receive its actions: the same conditions as resolveRuleOwner
+ * (actionService.js): active PM, with an active role with write access and commercial scope.
+ */
 export const brandPmsQuery = (brandKeys) => ({
   text: `SELECT brand_key(a.brand_id) AS brand_key, u.id, COALESCE(NULLIF(BTRIM(u.name), ''), u.email) AS name
            FROM app_user_brand_assignments a
            JOIN app_users u ON u.id = a.user_id AND u.active = TRUE AND u.role = 'pm'
+           JOIN app_roles r ON r.role_key = u.role AND r.active = TRUE AND r.write_access = TRUE AND r.scope IN ('all', 'assigned')
           WHERE brand_key(a.brand_id) = ANY($1::TEXT[])
           GROUP BY 1, 2, 3
           ORDER BY 1, 3`,
@@ -602,10 +609,17 @@ export async function loadCustomerFicha(pool, input) {
     })),
   )
 
-  const withAction = (signal) => ({
-    ...signal,
-    existingAction: openActions.get(`${signal.ruleCode}|${signal.brandKey}`) ?? null,
-  })
+  // "Crear acción" needs ONE PM in the brand (POST /api/actions answers 409 otherwise): the reason is told here.
+  const withAction = (signal) => {
+    const assignment = pmAssignment(pmsByBrand.get(signal.brandKey) ?? [])
+
+    return {
+      ...signal,
+      existingAction: openActions.get(`${signal.ruleCode}|${signal.brandKey}`) ?? null,
+      canCreate: assignment.canCreate,
+      createDisabledReason: assignment.reason,
+    }
+  }
 
   return {
     customerId,
@@ -642,7 +656,7 @@ export async function loadCustomerFicha(pool, input) {
         days: lastSale ? daysBetween(lastSale, windows.referenceDate) : null,
       },
       active: {
-        brands: scopedMix.filter((row) => toNumber(row.revenue_12m) > 0).length,
+        brands: scopedMix.filter((row) => brandActiveIn12Months(toNumber(row.positive_months_12m))).length,
         products: toNumber(topProducts[0]?.total_items),
       },
     },
@@ -651,10 +665,15 @@ export async function loadCustomerFicha(pool, input) {
       brandKey: row.brand_key,
       brandLabel: label(row.brand_key),
       revenue12: toNumber(row.revenue_12m),
+      positiveMonths12: toNumber(row.positive_months_12m),
+      active12: brandActiveIn12Months(toNumber(row.positive_months_12m)),
       previousRevenue12: toNumber(row.previous_revenue_12m),
       ...variationOf(toNumber(row.revenue_12m), toNumber(row.previous_revenue_12m)),
       lastPurchaseDate: toDate(row.last_sale),
       pms: pmsByBrand.get(row.brand_key) ?? [],
+      pmLabel: pmAssignment(pmsByBrand.get(row.brand_key) ?? []).label,
+      canCreateAction: pmAssignment(pmsByBrand.get(row.brand_key) ?? []).canCreate,
+      createActionDisabledReason: pmAssignment(pmsByBrand.get(row.brand_key) ?? []).reason,
       excluded: generic || manufacturerBrands.has(row.brand_key),
     })),
     products: {

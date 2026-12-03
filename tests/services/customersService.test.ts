@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest'
 
 import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import { brandTopCustomersQuery, loadBrandTopCustomers } from '../../server/services/brandsService.js'
-import { customerWindows } from '../../server/services/customerRules.js'
+import { NO_PM_LABEL, customerWindows, pmAssignment } from '../../server/services/customerRules.js'
 import {
+  brandPmsQuery,
   customerBrandMixQuery,
+  customerBrandsQuery,
   customerSeriesQuery,
   directoryFactsQuery,
   loadCustomerDirectory,
@@ -126,8 +128,8 @@ const FICHA_ANSWERS = (overrides: Partial<Record<string, Row[]>> = {}): Answers 
   [/FROM customers WHERE customer_id/, overrides.master ?? [{ name: 'Cliente Uno SA', kam: 'Ana KAM', sales_rep: 'Beto Rep' }]],
   [/FROM brand_manufacturer_customers WHERE customer_id/, overrides.exclusions ?? []],
   [/AS revenue_12m/, overrides.mix ?? [
-    { brand_key: 'UNVUNIVIEW', sales_name: 'Cliente Uno', first_period: '2025-01', last_sale: '2026-11-20', revenue_12m: '90000', previous_revenue_12m: '60000' },
-    { brand_key: 'ZKTECO', sales_name: 'Cliente Uno', first_period: '2025-03', last_sale: '2026-07-02', revenue_12m: '10000', previous_revenue_12m: '30000' },
+    { brand_key: 'UNVUNIVIEW', sales_name: 'Cliente Uno', first_period: '2025-01', last_sale: '2026-11-20', revenue_12m: '90000', positive_months_12m: '12', previous_revenue_12m: '60000' },
+    { brand_key: 'ZKTECO', sales_name: 'Cliente Uno', first_period: '2025-03', last_sale: '2026-07-02', revenue_12m: '10000', positive_months_12m: '4', previous_revenue_12m: '30000' },
   ]],
   [/BOOL_AND/, overrides.series ?? [
     { period_id: '2026-10', revenue: '8000', gross_profit: '2000', cost_hidden: false, documents: '3', products: '4', brands: '2' },
@@ -362,5 +364,107 @@ describe('CU-001 view consistency and Top 10 of a brand', () => {
     expect(result.concentration).toEqual({ top10Revenue: 800, totalRevenue: 1000, sharePercent: 0.8 })
     expect(result.top10[0]).toMatchObject({ customerId: 'A', sharePercent: 0.6, variationPercentage: 1 })
     expect(result.top10[1]).toMatchObject({ variationPercentage: null })
+  })
+})
+
+// "Todas": a team-wide user sees EVERY brand, with or without a PM, and a brand whose net revenue of the 12 months
+// is 0 or negative (credit notes, discounts) is still a brand the customer bought.
+describe('CU-001 "Todas" includes every brand (TECNOSINERGIA, INTERLOGIX) and the PM of each', () => {
+  const MIX = [
+    { brand_key: 'UNVUNIVIEW', sales_name: 'Cliente Uno', first_period: '2025-01', last_sale: '2026-11-20', revenue_12m: '90000', positive_months_12m: '12', previous_revenue_12m: '60000' },
+    // Bought in 3 months, but the credit notes leave the net of the 12 months below zero.
+    { brand_key: 'TECNOSINERGIA', sales_name: 'Cliente Uno', first_period: '2025-01', last_sale: '2026-10-30', revenue_12m: '-1500', positive_months_12m: '3', previous_revenue_12m: '2000' },
+    // A brand without a PM.
+    { brand_key: 'INTERLOGIX', sales_name: 'Cliente Uno', first_period: '2025-05', last_sale: '2026-09-10', revenue_12m: '700', positive_months_12m: '2', previous_revenue_12m: '0' },
+    // Not bought in the 12 closed months (only older rows).
+    { brand_key: 'OLDBRAND', sales_name: 'Cliente Uno', first_period: '2024-01', last_sale: '2025-02-10', revenue_12m: '0', positive_months_12m: '0', previous_revenue_12m: '500' },
+  ]
+  const PMS = [{ brand_key: 'UNVUNIVIEW', id: 7, name: 'PM Uno' }, { brand_key: 'TECNOSINERGIA', id: 8, name: 'PM Dos' }, { brand_key: 'TECNOSINERGIA', id: 9, name: 'PM Tres' }]
+  const ALL_VIEW = { ...FICHA, brandKeys: null }
+
+  const answers = () => fakePool(FICHA_ANSWERS({
+    mix: MIX,
+    pms: PMS,
+    pairs: [],
+    leftBrands: [
+      { brand_key: 'INTERLOGIX', customer_id: 'C-1', base_revenue: '3000', avg_monthly_revenue: '1500', last_sale_date: '2026-09-10' },
+      { brand_key: 'TECNOSINERGIA', customer_id: 'C-1', base_revenue: '1000', avg_monthly_revenue: '500', last_sale_date: '2026-10-30' },
+      { brand_key: 'UNVUNIVIEW', customer_id: 'C-1', base_revenue: '2000', avg_monthly_revenue: '1000', last_sale_date: '2026-08-05' },
+    ],
+    leftProducts: [],
+    actions: [],
+  }))
+
+  it('no brand filter at all: the brands of the view are NULL in every read', async () => {
+    const pool = answers()
+
+    await loadCustomerFicha(pool, ALL_VIEW)
+
+    const brandReads = pool.queries.filter((query) => /AS revenue_12m|BOOL_AND|AS previous_rows|total_items/.test(query.text))
+
+    expect(brandReads.length).toBeGreaterThanOrEqual(4)
+
+    for (const query of brandReads) {
+      expect(query.values[1], query.text.slice(0, 60)).toBeNull()
+    }
+  })
+
+  it('the mix lists EVERY brand of the customer, also the one with a net below zero and the one without a PM', async () => {
+    const { brandMix, header } = await loadCustomerFicha(answers(), ALL_VIEW)
+
+    expect(brandMix.map((brand: { brandKey: string }) => brand.brandKey)).toEqual(['UNVUNIVIEW', 'TECNOSINERGIA', 'INTERLOGIX', 'OLDBRAND'])
+    expect(brandMix[1]).toMatchObject({ revenue12: -1500, positiveMonths12: 3, active12: true })
+    expect(brandMix[3]).toMatchObject({ active12: false })
+    expect(header.brandOptions.map((option: { id: string }) => option.id)).toEqual(['', 'UNVUNIVIEW', 'TECNOSINERGIA', 'INTERLOGIX', 'OLDBRAND'])
+  })
+
+  it('a brand is active when there was a purchase in the 12 closed months, not when the net is positive', async () => {
+    const { kpis } = await loadCustomerFicha(answers(), ALL_VIEW)
+
+    // UNV, TECNOSINERGIA (net below zero) and INTERLOGIX: 3 brands; OLDBRAND is not.
+    expect(kpis.active.brands).toBe(3)
+  })
+
+  it('a brand without a PM: PM "—" and "Crear acción" disabled with the reason (POST /api/actions would answer 409)', async () => {
+    const { brandMix, signals } = await loadCustomerFicha(answers(), ALL_VIEW)
+    const interlogix = brandMix.find((brand: { brandKey: string }) => brand.brandKey === 'INTERLOGIX')
+
+    expect(NO_PM_LABEL).toBe('—')
+    expect(interlogix).toMatchObject({
+      pms: [], pmLabel: '—', canCreateAction: false, createActionDisabledReason: 'La marca no tiene un PM activo asignado.',
+    })
+
+    const signal = signals.find((item: { brandKey: string }) => item.brandKey === 'INTERLOGIX')
+
+    expect(signal).toMatchObject({ canCreate: false, createDisabledReason: 'La marca no tiene un PM activo asignado.' })
+    // The body is still there, so the screen can show what would be sent.
+    expect(signal.create).toMatchObject({ originEntityType: 'customer', originRuleCode: 'customer.left-brand' })
+  })
+
+  it('one PM: it can be created; several PMs: it cannot (the owner is not unique)', async () => {
+    const { brandMix, signals } = await loadCustomerFicha(answers(), ALL_VIEW)
+
+    expect(brandMix[0]).toMatchObject({ pmLabel: 'PM Uno', canCreateAction: true, createActionDisabledReason: null })
+    expect(signals.find((item: { brandKey: string }) => item.brandKey === 'UNVUNIVIEW')).toMatchObject({ canCreate: true, createDisabledReason: null })
+
+    const several = brandMix[1]
+
+    expect(several).toMatchObject({ pmLabel: 'PM Dos, PM Tres', canCreateAction: false })
+    expect(several.createActionDisabledReason).toContain('varios PM activos')
+    expect(signals.find((item: { brandKey: string }) => item.brandKey === 'TECNOSINERGIA')).toMatchObject({ canCreate: false })
+  })
+
+  it('the PM rule is the one of POST /api/actions: active PM with write access and an active role with commercial scope', () => {
+    const { text } = brandPmsQuery(['A'])
+
+    expect(text).toContain("u.active = TRUE AND u.role = 'pm'")
+    expect(text).toContain('JOIN app_roles r ON r.role_key = u.role AND r.active = TRUE AND r.write_access = TRUE')
+    expect(text).toContain("r.scope IN ('all', 'assigned')")
+    expect(pmAssignment([]).canCreate).toBe(false)
+    expect(pmAssignment([{ id: 1, name: 'A' }]).canCreate).toBe(true)
+  })
+
+  it('the directory counts a brand when there was a purchase in the 12 months (not by the net)', () => {
+    expect(customerBrandsQuery(null, ['C-1'], WINDOWS).text).toContain('HAVING BOOL_OR(m.revenue > 0)')
   })
 })
