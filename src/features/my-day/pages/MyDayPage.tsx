@@ -96,6 +96,10 @@ import {
 } from '../components/MyDayKpis'
 
 import {
+  projectsHref,
+} from '../../projects/format/projectsFormat'
+
+import {
   MyDayLostCustomers,
 } from '../components/MyDayLostCustomers'
 
@@ -184,6 +188,7 @@ function SummarySection({
           portfolio={data.portfolio}
           workingDays={data.workingDays}
           periodStatus={data.periodStatus}
+          projectsHref={projectsHref({ month: data.period, view })}
         />
       ) : null}
 

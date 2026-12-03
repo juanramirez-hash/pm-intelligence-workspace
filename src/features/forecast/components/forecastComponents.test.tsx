@@ -409,6 +409,18 @@ describe('MB-002 brand tab Pronóstico', () => {
     expect(noDays).toContain('Ritmo restante Sin días hábiles restantes')
   })
 
+  // PRJ-001B: "Ver proyectos del mes" from the brand page > Pronóstico, with the brand and the month.
+  it('PRJ-001B: links to the projects of the month of this brand', () => {
+    const href = '/projects?month=2026-11&brand=BELDEN&view=all'
+    const html = render(<BrandForecastContent data={data()} projectsHref={href} />)
+
+    expect(html).toContain('data-projects-link="true"')
+    expect(html).toContain(`href="/projects?month=2026-11&amp;brand=BELDEN&amp;view=all"`)
+    expect(text(html)).toContain('Ver proyectos del mes')
+    // Without the href (the tests of the other blocks) there is no link.
+    expect(render(<BrandForecastContent data={data()} />)).not.toContain('data-projects-link')
+  })
+
   it('a brand without sales says so', () => {
     const html = text(render(<BrandForecastContent data={data({ forecast: null, reason: 'no-sales-data' })} />))
 
@@ -422,5 +434,27 @@ describe('MB-002 brand tab Pronóstico', () => {
 
     expect(html).toContain('No tienes acceso a costos de esta marca: la utilidad bruta no se muestra.')
     expect(html).not.toContain('Utilidad bruta: real')
+  })
+})
+
+describe('PRJ-001B Pronóstico: "Ver proyectos del mes" in the block of the projects 05–06', () => {
+  it('the page of the portfolio links to the projects of its month and view', async () => {
+    const { ForecastProjectsBlock } = await import('./ForecastProjectsBlock')
+    const html = render(
+      <ForecastProjectsBlock projects={response().projects!} showBrand projectsHref="/projects?month=2026-11&view=all" />,
+    )
+
+    expect(html).toContain('data-projects-link="true"')
+    expect(html).toContain('href="/projects?month=2026-11&amp;view=all"')
+    expect(text(html)).toContain('Ver proyectos del mes')
+    // One link: in the block of the projects that enter the close, not in the opportunity.
+    expect(html.match(/data-projects-link/g)).toHaveLength(1)
+  })
+
+  it('the page wires the month (period) and the view of the screen into the link', () => {
+    const html = render(<ForecastContent data={response({ period: '2026-11' })} view="all" />)
+
+    expect(html).toContain('href="/projects?month=2026-11&amp;view=all"')
+    expect(render(<ForecastContent data={response({ period: '2026-11' })} view="mine" />)).toContain('href="/projects?month=2026-11&amp;view=mine"')
   })
 })

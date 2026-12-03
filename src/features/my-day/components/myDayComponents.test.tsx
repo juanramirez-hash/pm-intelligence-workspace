@@ -267,6 +267,25 @@ describe('MD-003 header and indicators', () => {
     expect(html).not.toMatch(/Project-Aware|Upside|Baseline|Pipeline|Superseded/)
   })
 
+  // PRJ-001B: "Ver proyectos del mes" next to "Cómo se calcula" (the card of the month close).
+  it('PRJ-001B: links to the projects of the month, next to "Cómo se calcula el cierre del mes"', () => {
+    const markup = render(
+      <MyDayKpis
+        portfolio={PORTFOLIO}
+        workingDays={{ elapsed: 15, total: 21, remaining: 6, holidaysExcluded: true }}
+        periodStatus="open"
+        projectsHref="/projects?month=2026-12&view=all"
+      />,
+    )
+
+    expect(markup).toContain('data-projects-link="true"')
+    expect(markup).toContain('href="/projects?month=2026-12&amp;view=all"')
+    expect(text(markup)).toContain('Ver proyectos del mes')
+    expect(markup.indexOf('Cómo se calcula el cierre del mes')).toBeLessThan(markup.indexOf('data-projects-link'))
+    // Without the href there is no link.
+    expect(render(<MyDayKpis portfolio={PORTFOLIO} workingDays={null} periodStatus="open" />)).not.toContain('data-projects-link')
+  })
+
   it('"Ritmo restante" of Mi día: Mes cerrado, Sin días hábiles restantes, Aún no hay días hábiles transcurridos', () => {
     const forecast = {
       transactional: 600000,

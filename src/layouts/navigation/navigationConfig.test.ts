@@ -52,11 +52,11 @@ function menu(role: AuthenticatedUserRole) {
 }
 
 describe('NAV-001 menu by role', () => {
-  it('shows admin every section, Proyectos still hidden', () => {
+  it('shows admin every section, with Proyectos in Análisis (PRJ-001B)', () => {
     expect(menu('admin')).toEqual({
       Inicio: ['Mi día'],
       'Mi trabajo': ['Marcas', 'Clientes', 'Productos', 'Acciones'],
-      'Análisis': ['Pronóstico', 'Inventario'],
+      'Análisis': ['Pronóstico', 'Proyectos', 'Inventario'],
       Gerencia: ['Pricing Lab', 'Compras'],
       'Administración': ['Centro de datos', 'Calidad de producto', 'Configuración'],
     })
@@ -66,7 +66,7 @@ describe('NAV-001 menu by role', () => {
     expect(menu('manager')).toEqual({
       Inicio: ['Mi día'],
       'Mi trabajo': ['Marcas', 'Clientes', 'Productos', 'Acciones'],
-      'Análisis': ['Pronóstico', 'Inventario'],
+      'Análisis': ['Pronóstico', 'Proyectos', 'Inventario'],
       Gerencia: ['Pricing Lab', 'Compras'],
       'Administración': ['Centro de datos', 'Calidad de producto'],
     })
@@ -76,7 +76,7 @@ describe('NAV-001 menu by role', () => {
     expect(menu('pm')).toEqual({
       Inicio: ['Mi día'],
       'Mi trabajo': ['Marcas', 'Clientes', 'Productos', 'Acciones'],
-      'Análisis': ['Pronóstico', 'Inventario'],
+      'Análisis': ['Pronóstico', 'Proyectos', 'Inventario'],
     })
 
     // Permissions unchanged in NAV-001: still reachable by URL.
@@ -98,7 +98,7 @@ describe('NAV-001 menu by role', () => {
     expect(menu('assistant')).toEqual({
       Inicio: ['Mi día'],
       'Mi trabajo': ['Marcas', 'Clientes', 'Productos', 'Acciones'],
-      'Análisis': ['Pronóstico', 'Inventario'],
+      'Análisis': ['Pronóstico', 'Proyectos', 'Inventario'],
     })
 
     // Unlike a PM, no URL access to Gerencia or Administración either.
@@ -107,7 +107,7 @@ describe('NAV-001 menu by role', () => {
     }
 
     expect(accessibleScreens(user('assistant')).map((item) => item.id)).toEqual([
-      'my-day', 'brands', 'customers', 'products', 'actions', 'forecast', 'inventory',
+      'my-day', 'brands', 'customers', 'products', 'actions', 'forecast', 'projects', 'inventory',
     ])
   })
 
@@ -121,19 +121,33 @@ describe('NAV-001 menu by role', () => {
     }
   })
 
-  it('marks the analysis entries as temporary and reserves Proyectos', () => {
+  it('marks the analysis entries as temporary; Proyectos is a real entry after Pronóstico, not reserved (PRJ-001B)', () => {
     const items = NAVIGATION.flatMap((section) => section.items)
+    const analysis = NAVIGATION.find((section) => section.id === 'analysis')!.items.map((item) => item.id)
 
     expect(items.filter((item) => item.temporary).map((item) => item.id)).toEqual([
       'forecast', 'inventory',
     ])
-    expect(items.find((item) => item.id === 'projects')).toMatchObject({ reserved: true })
-    expect(accessibleScreens(user('admin')).some((item) => item.id === 'projects')).toBe(false)
+    expect(analysis).toEqual(['forecast', 'projects', 'inventory'])
+    expect(items.find((item) => item.id === 'projects')).toMatchObject({ path: '/projects', workspaceId: 'projects', label: 'Proyectos' })
+    expect(items.find((item) => item.id === 'projects')?.reserved).toBeUndefined()
+    // It is only in Análisis (it left Gerencia).
+    expect(items.filter((item) => item.id === 'projects')).toHaveLength(1)
+    expect(accessibleScreens(user('admin')).some((item) => item.id === 'projects')).toBe(true)
+  })
+
+  it('PRJ-001B: Proyectos has the same access as Pronóstico, for every role', () => {
+    for (const role of ['admin', 'manager', 'pm', 'assistant', 'engineering'] as const) {
+      expect(canAccessWorkspace(user(role), 'projects'), role).toBe(canAccessWorkspace(user(role), 'forecast'))
+    }
+
+    expect(canAccessWorkspace(user('engineering'), 'projects')).toBe(false)
+    expect(menu('engineering')).not.toEqual(expect.objectContaining({ 'Análisis': expect.arrayContaining(['Proyectos']) }))
   })
 
   it('lists for a PM every screen it can open, Gerencia included', () => {
     expect(accessibleScreens(user('pm')).map((item) => item.id)).toEqual([
-      'my-day', 'brands', 'customers', 'products', 'actions', 'forecast',
+      'my-day', 'brands', 'customers', 'products', 'actions', 'forecast', 'projects',
       'inventory', 'pricing', 'purchasing',
     ])
   })
@@ -144,12 +158,12 @@ describe('NAV-001 screen titles', () => {
     expect([
       '/', '/brands', '/brands/UNV',
       '/customers', '/customers/C-1', '/products', '/products/P-1', '/actions',
-      '/forecast', '/inventory', '/pricing', '/purchasing', '/data-center',
+      '/forecast', '/projects', '/inventory', '/pricing', '/purchasing', '/data-center',
       '/data-quality/products', '/settings', '/desconocida',
     ].map(screenTitle)).toEqual([
       'Mi día', 'Marcas', 'Ficha de marca',
       'Clientes', 'Ficha de cliente', 'Productos', 'Ficha de producto', 'Acciones',
-      'Pronóstico', 'Inventario', 'Pricing Lab', 'Compras', 'Centro de datos',
+      'Pronóstico', 'Proyectos', 'Inventario', 'Pricing Lab', 'Compras', 'Centro de datos',
       'Calidad de producto', 'Configuración', 'PM Intelligence',
     ])
   })

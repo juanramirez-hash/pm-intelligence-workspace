@@ -202,6 +202,19 @@ const loadPricingLaboratory = async () => {
 // MB-002: Pronóstico (the month close) reads only /api/forecast, so it is
 // outside DataHydrationGate. The old workspace (forecast-workspace) has no route
 // any more; its code stays until MB-002B.
+// PRJ-001B: Proyectos (the project analysis) reads only /api/projects: outside DataHydrationGate.
+const loadProjectsPage = async () => {
+  const module =
+    await import(
+      '../features/projects/pages/ProjectsPage'
+    )
+
+  return {
+    Component:
+      module.ProjectsPage,
+  }
+}
+
 const loadForecastPage = async () => {
   const module =
     await import(
@@ -520,6 +533,22 @@ const brandsRoute: RouteObject = {
   ],
 }
 
+// PRJ-001B: /projects reads only /api/projects: outside DataHydrationGate, with the access of Pronóstico.
+const projectsRoute: RouteObject = {
+  element: (
+    <WorkspaceRouteGuard
+      workspaceId="projects"
+    />
+  ),
+  children: [
+    {
+      path: 'projects',
+      lazy:
+        loadProjectsPage,
+    },
+  ],
+}
+
 // MB-002: /forecast reads only /api/forecast: outside DataHydrationGate.
 const forecastRoute: RouteObject = {
   element: (
@@ -577,6 +606,7 @@ export function withDataHydrationGate(
       myDayRoute,
       brandsRoute,
       forecastRoute,
+      projectsRoute,
       ...legacyRedirects,
       ...(root.children ?? []),
     ],

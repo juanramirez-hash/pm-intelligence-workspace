@@ -24,6 +24,7 @@ import {
   listTruncatedNotice,
   runListExport,
   type ListExportKind,
+  type ListExportPayload,
 } from '../export/exportBrandList'
 
 type ExportState =
@@ -35,26 +36,28 @@ type ExportState =
 const NOUNS: Record<ListExportKind, [one: string, many: string]> = {
   clientes: ['cliente', 'clientes'],
   productos: ['producto', 'productos'],
+  proyectos: ['proyecto', 'proyectos'],
 }
 
-export function ListExportButton({
+export function ListExportButton<T extends ListExportPayload = BrandListExportResponse>({
   kind,
   load,
   costHidden = false,
-  write = downloadBrandList,
+  write,
 }: {
   kind: ListExportKind
   // The call of the server for the filter that is active when the user clicks (a new one per filter).
-  load: () => Promise<BrandListExportResponse>
+  load: () => Promise<T>
   costHidden?: boolean
-  // Injectable for the tests (the browser writes the file with SheetJS).
-  write?: (kind: ListExportKind, response: BrandListExportResponse) => Promise<{ fileName: string, rows: number }>
+  // The writer of the file (the browser writes it with SheetJS); injectable for the tests. Without it, the one of the
+  // brand lists. The project analysis passes its own.
+  write?: (kind: ListExportKind, response: T) => Promise<{ fileName: string, rows: number }>
 }) {
   const [state, setState] = useState<ExportState>({ status: 'idle' })
 
   const run = async () => {
     setState({ status: 'working' })
-    setState(await runListExport(kind, load, write))
+    setState(await runListExport<T>(kind, load, write ?? (downloadBrandList as unknown as NonNullable<typeof write>)))
   }
 
   const [one, many] = NOUNS[kind]

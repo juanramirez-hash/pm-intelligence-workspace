@@ -60,6 +60,10 @@ import {
 } from '../format/forecastFormat'
 
 import {
+  projectsHref,
+} from '../../projects/format/projectsFormat'
+
+import {
   ForecastBrandsTable,
 } from '../components/ForecastBrandsTable'
 
@@ -244,6 +248,7 @@ export function ForecastContent({
           projects={data.projects}
           showBrand
           stageProbabilities={data.rules?.stageProbabilities}
+          projectsHref={projectsHref({ month: data.period, view })}
         />
       ) : null}
 

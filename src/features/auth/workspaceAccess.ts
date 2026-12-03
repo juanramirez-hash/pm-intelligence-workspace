@@ -11,6 +11,8 @@ export type WorkspaceAccessId =
   | 'products'
   | 'pricing'
   | 'forecast'
+  // PRJ-001B: Análisis > Proyectos, with the same roles as Pronóstico.
+  | 'projects'
   | 'inventory'
   | 'purchasing'
   | 'actions'
@@ -31,6 +33,7 @@ const ROLE_WORKSPACE_ACCESS:
       'products',
       'pricing',
       'forecast',
+      'projects',
       'inventory',
       'purchasing',
       'actions',
@@ -47,6 +50,7 @@ const ROLE_WORKSPACE_ACCESS:
       'products',
       'pricing',
       'forecast',
+      'projects',
       'inventory',
       'purchasing',
       'actions',
@@ -62,6 +66,7 @@ const ROLE_WORKSPACE_ACCESS:
       'products',
       'pricing',
       'forecast',
+      'projects',
       'inventory',
       'purchasing',
       'actions',
@@ -75,6 +80,7 @@ const ROLE_WORKSPACE_ACCESS:
       'customers',
       'products',
       'forecast',
+      'projects',
       'inventory',
       'actions',
     ],

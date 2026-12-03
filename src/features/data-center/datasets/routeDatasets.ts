@@ -116,6 +116,8 @@ export const ROUTES_WITHOUT_DATASETS: readonly string[] = [
   'brands',
   'brands/:brandId',
   'forecast',
+  // PRJ-001B: Análisis > Proyectos reads GET /api/projects (the server applies the brand scope).
+  'projects',
 ]
 
 export function datasetsForRoute(path: string): readonly HydratedDatasetId[] {

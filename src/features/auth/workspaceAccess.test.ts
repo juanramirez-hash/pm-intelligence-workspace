@@ -54,7 +54,7 @@ describe('workspace access', () => {
       getAccessibleWorkspaces(
         user,
       ),
-    ).toHaveLength(13)
+    ).toHaveLength(14)
 
     expect(
       canAccessWorkspace(
@@ -198,7 +198,7 @@ describe('workspace access', () => {
   it('has no access entry for the removed legacy roles', () => {
     expect(
       getAccessibleWorkspaces(buildUser('admin')),
-    ).toHaveLength(13)
+    ).toHaveLength(14)
 
     // A role without an entry has no access and does not break the app.
     for (const role of ['analyst', 'viewer']) {
@@ -244,8 +244,18 @@ describe('workspace access', () => {
       'customers',
       'products',
       'forecast',
+      'projects',
       'inventory',
       'actions',
     ])
+  })
+
+  // PRJ-001B: Análisis > Proyectos opens for the roles that open Pronóstico, and for nobody else.
+  it('opens Proyectos for admin, manager, pm and assistant (the roles of Pronóstico), not for engineering', () => {
+    for (const role of ['admin', 'manager', 'pm', 'assistant'] as const) {
+      expect(canAccessWorkspace(buildUser(role), 'projects'), role).toBe(true)
+    }
+
+    expect(canAccessWorkspace(buildUser('engineering'), 'projects')).toBe(false)
   })
 })

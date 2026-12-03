@@ -65,10 +65,6 @@ export interface NavigationSection {
   items: readonly NavigationItem[]
 }
 
-// Placeholder workspace id of reserved entries (never checked). EX-001: the id
-// 'executive' stays only as this marker of "Proyectos" (the Panorama ejecutivo was retired).
-const RESERVED_WORKSPACE: WorkspaceAccessId = 'executive'
-
 export const NAVIGATION: readonly NavigationSection[] = [
   {
     id: 'home',
@@ -92,6 +88,8 @@ export const NAVIGATION: readonly NavigationSection[] = [
     label: 'Análisis',
     items: [
       { id: 'forecast', label: 'Pronóstico', path: '/forecast', icon: Crosshair, workspaceId: 'forecast', temporary: true },
+      // PRJ-001B: the project analysis, right after Pronóstico.
+      { id: 'projects', label: 'Proyectos', path: '/projects', icon: FolderKanban, workspaceId: 'projects' },
       { id: 'inventory', label: 'Inventario', path: '/inventory', icon: PackageSearch, workspaceId: 'inventory', temporary: true },
     ],
   },
@@ -102,14 +100,6 @@ export const NAVIGATION: readonly NavigationSection[] = [
     items: [
       { id: 'pricing', label: 'Pricing Lab', path: '/pricing', icon: DollarSign, workspaceId: 'pricing' },
       { id: 'purchasing', label: 'Compras', path: '/purchasing', icon: ShoppingCart, workspaceId: 'purchasing' },
-      {
-        id: 'projects',
-        label: 'Proyectos',
-        path: '/projects',
-        icon: FolderKanban,
-        workspaceId: RESERVED_WORKSPACE,
-        reserved: true,
-      },
     ],
   },
   {
@@ -176,6 +166,7 @@ const SCREEN_TITLES: ReadonlyArray<[prefix: string, title: string]> = [
   ['/products', 'Productos'],
   ['/actions', 'Acciones'],
   ['/forecast', 'Pronóstico'],
+  ['/projects', 'Proyectos'],
   ['/inventory', 'Inventario'],
   ['/pricing', 'Pricing Lab'],
   ['/purchasing', 'Compras'],

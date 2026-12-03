@@ -11,11 +11,21 @@ import {
   buildExportSheet,
 } from './exportBrandDetail'
 
-export type ListExportKind = 'clientes' | 'productos'
+// PRJ-001B: the project analysis (Análisis > Proyectos) downloads its list with this same button and flow.
+export type ListExportKind = 'clientes' | 'productos' | 'proyectos'
 
-const SHEET_NAMES: Record<ListExportKind, string> = {
+export const SHEET_NAMES: Record<ListExportKind, string> = {
   clientes: 'Clientes',
   productos: 'Productos',
+  proyectos: 'Proyectos',
+}
+
+/** What every list export answers: the columns and the rows the server decided, and whether it was cut. */
+export interface ListExportPayload {
+  columns: BrandListExportResponse['columns']
+  rows: BrandListExportResponse['rows']
+  truncated?: boolean
+  maxRows?: number
 }
 
 export const LIST_EXPORT_COST_NOTE =
@@ -67,10 +77,11 @@ export type ListExportOutcome =
  * What the button does: asks the server for the WHOLE list of the active filter, writes the file and tells how many rows
  * it wrote and whether the list was cut at the maximum. A failure is a message, never an exception.
  */
-export async function runListExport(
+export async function runListExport<T extends ListExportPayload = BrandListExportResponse>(
   kind: ListExportKind,
-  load: () => Promise<BrandListExportResponse>,
-  write: (kind: ListExportKind, response: BrandListExportResponse) => Promise<{ fileName: string, rows: number }> = downloadBrandList,
+  load: () => Promise<T>,
+  // The default writer is the one of the brand lists (BrandListExportResponse); another list passes its own.
+  write: (kind: ListExportKind, response: T) => Promise<{ fileName: string, rows: number }> = downloadBrandList as unknown as (kind: ListExportKind, response: T) => Promise<{ fileName: string, rows: number }>,
 ): Promise<ListExportOutcome> {
   try {
     const response = await load()

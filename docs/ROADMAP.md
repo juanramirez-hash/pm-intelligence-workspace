@@ -831,13 +831,22 @@ CU-001B-HOTFIX2 (implementada, sin commit; decisión de Juan):
 
 | Entrega | Alcance | Estado |
 |---|---|---|
-| PRJ-001A | Servidor: el cierre solo cuenta proyectos de la última carga, seguridad de `/api/data/projects`, historial (migración 046), `GET /api/projects` y su Excel, script de medición | Implementada · sin commit · pendiente de medir en producción |
-| PRJ-001B | Pantallas del boceto (Análisis → Proyectos) y los enlaces "Ver proyectos del mes" desde Mi día, Pronóstico y la ficha de marca | Pendiente |
+| PRJ-001A | Servidor: el cierre solo cuenta proyectos de la última carga, seguridad de `/api/data/projects`, historial (migración 046), `GET /api/projects` y su Excel, script de medición | Desplegada y validada (b67aedb): 3,997 proyectos sembrados; cierre sin PROY4052 (−$23,520 ponderado); dic: 79 por cerrar USD 2,202,976, E5–E6 ponderado $28,400,639, facturado del mes $1,558,530 (12), muy poco facturado 31, vencida 2, concentración ALERTA PROY4019 67.5 % |
+| PRJ-001B | Pantalla Análisis → Proyectos (solo frontend) y los enlaces "Ver proyectos del mes" desde Mi día, Pronóstico y la ficha de marca | Implementada · sin commit · pendiente de validación en producción |
 | PRJ-002 | Ficha de proyecto | Pendiente |
 
 Inventario en producción (dic 2026): 308 proyectos vivos (01–06), todos en USD; los responsables vienen como "RH### NOMBRE" (BD, PM, ejecutivo); ningún proyecto vivo con fecha por facturar anterior a diciembre; 235 sin PM asignado.
 
 Decisiones (Juan, dic 2026): (1) % facturado = `invoiced_amount` ÷ (`invoiced_amount` + `amount_to_close`), ambos del reporte (USD); "muy poco facturado" = menos de 10 %; (2) filtros PM, BD, ejecutivo y sucursal = el texto del archivo ("RH### NOMBRE"), opciones solo con proyectos vivos, alcance del usuario = marcas; (3) historial desde el despliegue; (4) el cierre cuenta SOLO proyectos de la última carga; (5) el monto por cerrar y el ponderado por marca principal, lo facturado por la marca de cada artículo, columna "Marcas facturadas", el proyecto entra a una selección por su marca principal O una marca facturada sin duplicar el pipeline; (6) alerta de concentración: un proyecto con 30 % o más del ponderado del mes; (7) fecha recorrida = fecha por facturar actual − primera fecha registrada en el historial, 60 días o más; (8) menú Análisis → Proyectos y enlaces desde el cierre; ficha de proyecto en PRJ-002.
+
+PRJ-001B (implementada, sin commit; solo frontend, `src/features/projects/`):
+
+- **Ruta `/projects`**, menú **Análisis → Proyectos** (después de Pronóstico; salió de Gerencia, donde estaba reservada). Workspace nuevo `projects` con los mismos roles que Pronóstico (admin, manager, pm y assistant). Sin datasets (`ROUTES_WITHOUT_DATASETS`) y fuera de la compuerta: solo lee `GET /api/projects` y `/api/projects/export`. "Todas" solo con alcance total (vista compartida `usePortfolioView`); un enlace puede abrirla en una vista (`?view=`) pero nunca amplía el alcance (el hook gana un segundo parámetro `fromUrl`).
+- **Encabezado**: datos al corte, la carga de proyectos usada (#, fecha), Mis marcas / Todas y el mes de facturación (con "Todos los meses"). **Filtros** (marca, PM, BD, ejecutivo, sucursal, etapa 01–06 y búsqueda): las opciones salen de `GET /api/projects` ("Sin PM asignado" incluido) y TODO vive en la URL (`?month=&brand=&pm=&bd=&executive=&branch=&stage=&q=&sort=&dir=&offset=`): los enlaces y "volver" funcionan; un valor inválido cae a su default. La búsqueda llega a la URL al dejar de escribir (300 ms).
+- **5 indicadores** (por cerrar del mes en USD y MXN, E5–E6 ponderado, facturado del mes, muy poco facturado y fecha recorrida con "Historial desde <fecha>"), la línea de fechas vencidas, la **concentración** (top 5 con % del ponderado; ≥ 30 % en rojo con alerta) y el **pipeline por mes y etapa** (un clic en un mes cambia el filtro). **Tabla** de 50 con las columnas del boceto más "Marcas facturadas", avisos de fecha (vencida, recorrida con sus días, sin fecha), "No entra al cierre" por etapa o por tipo de cambio, "Entra por una marca facturada", USD y MXN, % facturado ("—" sin dato, nunca 0 %), ponderado ("—" si no cuenta), facturado del mes, responsables como vienen en el archivo, historial (cambios de fecha y de monto) y 6 órdenes. La fila todavía no abre ficha (PRJ-002): solo un tooltip.
+- **"Descargar Excel"** = el mismo componente de las pestañas de marca (`ListExportButton`, ahora genérico; `kind="proyectos"`) con `GET /api/projects/export` y los mismos filtros (lista completa, tope 20,000).
+- **Enlaces "Ver proyectos del mes"**: Mi día (junto a "Cómo se calcula el cierre del mes"), Pronóstico (bloque de proyectos 05–06) y ficha de marca → Pronóstico (con `?brand=` y, para quien tiene alcance total, `view=all`). Abren `/projects` con el mes y la vista.
+- Fragmento de consola para medir `/projects` y una página: ver el reporte de la entrega.
 
 PRJ-001A (implementada, sin commit):
 

@@ -1,3 +1,11 @@
+# 0.57.0-PRJ-001B Project analysis screen
+
+- New screen `/projects` (menu Análisis > Proyectos, after Pronóstico) on `GET /api/projects`: filters (brand, PM, BD, executive, branch, stage, search) and the billing month in the URL, the 5 indicators, the concentration with the red alert from 30 %, the pipeline by month and stage, the table of 50 with the billed brands, the date notices, USD and MXN, % facturado ("—" without data) and the weighted amount, 6 orders and the Excel of the whole list (same button as the brand lists).
+- "Ver proyectos del mes" links from Mi día (card of the month close), Pronóstico (projects block) and the brand page > Pronóstico (with the brand), opening /projects on the month and the view.
+- New workspace `projects` with the access of Pronóstico; no datasets; `usePortfolioView` accepts the view of a link without widening the scope; `ListExportButton` is generic.
+- The project row has no ficha yet (PRJ-002).
+- No server changes.
+
 # 0.57.0-PRJ-001A Project analysis, server side
 
 - The month close (Mi día, Pronóstico, brand page, Inteligencia) counts ONLY the projects of the latest projects load: a project that is no longer in the file left the report and stops weighing in the close. `pipelineProjectsReport.js` shows the impact of the rule (projects, net and weighted amount that leave the close, by brand) and which projects would have entered without it.

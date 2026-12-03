@@ -6,6 +6,10 @@ import {
 } from 'react'
 
 import {
+  ProjectsLink,
+} from '../../projects/components/ProjectsLink'
+
+import {
   MyDayBlock,
   MyDayTable,
   TD,
@@ -72,11 +76,13 @@ function IncludedProjects({
   showBrand,
   totals,
   stageProbabilities,
+  projectsHref,
 }: {
   rows: ForecastProject[]
   showBrand: boolean
   totals: ForecastProjects['totals']
   stageProbabilities?: Record<string, number> | null
+  projectsHref?: string | null
 }) {
   const [expanded, setExpanded] = useState(false)
   const visible = expanded ? rows : rows.slice(0, PROJECT_ROWS_VISIBLE)
@@ -88,6 +94,7 @@ function IncludedProjects({
       note={`Por facturar = monto por cerrar en pesos menos lo ya facturado después de la última carga de proyectos. ${stageRuleNote(stageProbabilities)}`}
       status={rows.length === 0 ? 'empty' : 'ready'}
       emptyMessage="No hay proyectos 05–06 con facturación estimada en el mes."
+      toolbar={projectsHref ? <ProjectsLink href={projectsHref} /> : undefined}
     >
       <MyDayTable minWidth="min-w-[960px]">
         <thead>
@@ -185,15 +192,18 @@ export function ForecastProjectsBlock({
   projects,
   showBrand,
   stageProbabilities,
+  projectsHref,
 }: {
   projects: ForecastProjects
   stageProbabilities?: Record<string, number> | null
   // The page of all the brands shows the brand of each project.
   showBrand: boolean
+  // PRJ-001B: "Ver proyectos del mes" (the month, the view or the brand of the screen).
+  projectsHref?: string | null
 }) {
   return (
     <div data-forecast-projects="true" className="flex flex-col gap-6">
-      <IncludedProjects rows={projects.included} showBrand={showBrand} totals={projects.totals} stageProbabilities={stageProbabilities} />
+      <IncludedProjects rows={projects.included} showBrand={showBrand} totals={projects.totals} stageProbabilities={stageProbabilities} projectsHref={projectsHref} />
       <OpportunityProjects rows={projects.opportunity} showBrand={showBrand} totals={projects.totals} />
     </div>
   )

@@ -12,9 +12,16 @@ import {
   type PortfolioView,
 } from './portfolioView'
 
-/** [view, changeView]: opens on the scope default or the shared choice; a change is stored for the other screens. */
-export function usePortfolioView(canViewAll: boolean): [PortfolioView, (next: PortfolioView) => void] {
-  const [view, setView] = useState<PortfolioView>(() => initialPortfolioView(canViewAll))
+/**
+ * [view, changeView]: opens on the scope default or the shared choice; a change is stored for the other screens.
+ * PRJ-001B: a screen that is opened from a link can pass the view of the URL (`fromUrl`): it wins over the stored
+ * choice, but never widens the scope (a user without "Todas" always gets "mine").
+ */
+export function usePortfolioView(
+  canViewAll: boolean,
+  fromUrl: string | null = null,
+): [PortfolioView, (next: PortfolioView) => void] {
+  const [view, setView] = useState<PortfolioView>(() => initialPortfolioView(canViewAll, undefined, fromUrl))
   const changeView = useCallback((next: PortfolioView) => {
     setView(next)
 

@@ -83,8 +83,9 @@ describe('C-001A registry of datasets per route', () => {
     expect(ROUTE_DATASETS.find((entry) => entry.path === 'purchasing')!.reason).toContain('working_days')
   })
 
-  it('Mi día, Marcas and Pronóstico are outside the registry (they read their own endpoints)', () => {
-    expect(ROUTES_WITHOUT_DATASETS).toEqual(['', 'brands', 'brands/:brandId', 'forecast'])
+  it('Mi día, Marcas, Pronóstico and Proyectos are outside the registry (they read their own endpoints)', () => {
+    // PRJ-001B: Proyectos reads GET /api/projects.
+    expect(ROUTES_WITHOUT_DATASETS).toEqual(['', 'brands', 'brands/:brandId', 'forecast', 'projects'])
   })
 
   it('an unknown route is an error, not "no datasets"', () => {

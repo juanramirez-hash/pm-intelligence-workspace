@@ -45,6 +45,10 @@ import {
 } from '../../forecast/components/ForecastComposition'
 
 import {
+  ProjectsLink,
+} from '../../projects/components/ProjectsLink'
+
+import {
   CLOSE_LABEL,
   NEEDED_DAILY_LABEL,
   closeCalendar,
@@ -62,12 +66,15 @@ interface MyDayKpisProps {
   portfolio: MyDayPortfolio
   workingDays: MyDayWorkingDays | null | undefined
   periodStatus: MyDayPeriodStatus | null | undefined
+  // PRJ-001B: "Ver proyectos del mes" (the month and the view of Mi día), next to "Cómo se calcula".
+  projectsHref?: string | null
 }
 
 export function MyDayKpis({
   portfolio,
   workingDays,
   periodStatus,
+  projectsHref = null,
 }: MyDayKpisProps) {
   const expected = expectedProgress(workingDays, periodStatus)
   const remaining = periodStatus === 'open' && workingDays
@@ -117,6 +124,8 @@ export function MyDayKpis({
       </p>
 
       <ForecastCompositionDetail parts={portfolio.forecast} calendar={closeCalendar(periodStatus, workingDays)} />
+
+      {projectsHref ? <ProjectsLink href={projectsHref} /> : null}
     </section>
   )
 }

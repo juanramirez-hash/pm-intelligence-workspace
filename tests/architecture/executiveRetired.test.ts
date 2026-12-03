@@ -56,11 +56,11 @@ describe('EX-001 retired Panorama ejecutivo', () => {
     expect(navigation).not.toContain("'/executive")
   })
 
-  it("keeps the id 'executive' only as the marker of the reserved Proyectos entry", () => {
+  it("PRJ-001B: Proyectos is a real entry (workspace 'projects'): the 'executive' marker is no longer used by the menu", () => {
     const navigation = read('src/layouts/navigation/navigationConfig.ts')
 
-    expect(navigation).toContain("const RESERVED_WORKSPACE: WorkspaceAccessId = 'executive'")
-    expect(navigation).toContain('workspaceId: RESERVED_WORKSPACE')
+    expect(navigation).not.toContain('RESERVED_WORKSPACE')
+    expect(navigation).toContain("workspaceId: 'projects'")
     expect(navigation.match(/workspaceId: 'executive'/g)).toBeNull()
   })
 
