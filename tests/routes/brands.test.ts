@@ -526,3 +526,52 @@ describe('CAL-001 calendar in the brand page', () => {
     expect(body(await invoke('/', PM)).calendarMissingYears).toEqual([2027])
   })
 })
+
+// MB-002-HOTFIX2: the brand page tabs wait for business day 10 of an open month to compare.
+describe('MB-002-HOTFIX2 brand page: the variation at the start of an open month', () => {
+  it('day 4: header, month against month, customers and products have no variation ("—"), with the evaluation', async () => {
+    myDay.loadDataCutoff.mockResolvedValue('2026-11-05')
+
+    const header = body(await invoke('/:brand', PM, { brand: 'UNVUNIVIEW' }))
+    const sales = body(await invoke('/:brand/sales', PM, { brand: 'UNVUNIVIEW' }, { sections: 'comparison' }))
+    const customers = body(await invoke('/:brand/customers', PM, { brand: 'UNVUNIVIEW' }, { filter: 'suben' }))
+    const products = body(await invoke('/:brand/products', PM, { brand: 'UNVUNIVIEW' }))
+
+    expect(header.declineEvaluation).toMatchObject({ evaluable: false, minWorkingDays: 10 })
+    expect(header.brand).toMatchObject({ revenueVariation: null, revenueVariationPercentage: null, trendStatus: 'without_comparison' })
+    expect(sales.monthOverMonth.declineEvaluation).toMatchObject({ evaluable: false })
+    expect(sales.monthOverMonth.variations).toEqual({
+      revenue: { amount: null, percentage: null },
+      grossProfit: { amount: null, percentage: null },
+      grossMarginPoints: null,
+      customers: { amount: null, percentage: null },
+      products: { amount: null, percentage: null },
+      documents: { amount: null, percentage: null },
+    })
+    // The sales of both windows are still there: only the comparison waits.
+    expect(sales.monthOverMonth.current.revenue).toBeGreaterThan(0)
+    expect(customers.declineEvaluation).toMatchObject({ evaluable: false })
+    expect(customers.rows[0]).toMatchObject({ variation: null, variationPercentage: null })
+    expect(products.rows[0]).toMatchObject({ variation: null, variationPercentage: null })
+  })
+
+  it('from day 10 (the default cutoff is day 17) the same pages keep their variation', async () => {
+    const header = body(await invoke('/:brand', PM, { brand: 'UNVUNIVIEW' }))
+    const sales = body(await invoke('/:brand/sales', PM, { brand: 'UNVUNIVIEW' }, { sections: 'comparison' }))
+    const customers = body(await invoke('/:brand/customers', PM, { brand: 'UNVUNIVIEW' }, { filter: 'suben' }))
+
+    expect(header.declineEvaluation).toMatchObject({ evaluable: true })
+    expect(header.brand.revenueVariation).not.toBeNull()
+    expect(sales.monthOverMonth.variations.revenue.amount).not.toBeNull()
+    expect(customers.rows[0]).toMatchObject({ variation: 100, variationPercentage: 0.5 })
+  })
+
+  it('a closed month: unchanged from its first day of consultation', async () => {
+    myDay.loadDataCutoff.mockResolvedValue('2026-11-05')
+
+    const header = body(await invoke('/:brand', PM, { brand: 'UNVUNIVIEW' }, { period: '2026-10' }))
+
+    expect(header.declineEvaluation).toMatchObject({ evaluable: true })
+    expect(header.brand.revenueVariation).not.toBeNull()
+  })
+})

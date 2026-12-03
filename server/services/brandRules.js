@@ -603,6 +603,8 @@ export function declineEvaluation(window, minWorkingDays = MIN_BUSINESS_DAYS_FOR
   const elapsed = window?.workingDays?.elapsed ?? 0
   const total = window?.workingDays?.total ?? 0
 
+  // MB-002-HOTFIX2: the variation (column and Crece/Cae label) uses this same flag: "—" until the business day
+  // minWorkingDays of an open month (the note is calendarText.variationNote, built from minWorkingDays).
   return {
     minWorkingDays,
     elapsed,

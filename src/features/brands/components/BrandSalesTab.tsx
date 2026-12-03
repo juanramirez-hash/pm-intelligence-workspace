@@ -94,7 +94,13 @@ import {
 
 import {
   missingCalendarNote,
+  variationNote,
 } from '../../../shared/calendar/calendarText'
+
+import {
+  dailyAndProjectsLine,
+  trendText,
+} from '../../my-day/format/salesBreakdownText'
 
 import {
   useBrandContext,
@@ -115,9 +121,12 @@ function Indicator({
   toneClass = 'text-slate-950',
   dataKey,
   tooltip,
+  breakdown,
 }: {
   title: string
   value: string
+  // MB-002-HOTFIX2: "día a día $A · proyectos $B" under the sales (only with project invoices).
+  breakdown?: string | null
   note?: string | null
   toneClass?: string
   dataKey: string
@@ -131,6 +140,7 @@ function Indicator({
     >
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
       <p className={`mt-1 text-2xl font-semibold tabular-nums ${toneClass}`}>{value}</p>
+      {breakdown ? <p data-sales-breakdown="daily-projects" className="mt-1 text-xs text-slate-600">{breakdown}</p> : null}
       {note ? <p className="mt-1 text-xs text-slate-500">{note}</p> : null}
     </article>
   )
@@ -157,7 +167,7 @@ export function BrandIndicators({ header }: { header: BrandHeaderResponse }) {
           {LIFECYCLE_LABELS[brand.lifecycleStatus]}
         </span>
         <span className={`text-xs font-medium ${TREND_CLASSES[brand.trendStatus]}`}>
-          {TREND_LABELS[brand.trendStatus]}
+          {trendText(TREND_LABELS[brand.trendStatus], header.declineEvaluation)}
         </span>
         {header.hasSalesInPeriod === false ? (
           <span data-brand-no-sales="true" className="text-xs font-medium text-amber-700">
@@ -174,6 +184,7 @@ export function BrandIndicators({ header }: { header: BrandHeaderResponse }) {
           dataKey="revenue"
           title="Venta del periodo"
           value={formatMoney(brand.revenue)}
+          breakdown={dailyAndProjectsLine(brand.salesBreakdown)}
           note={brand.target?.revenue != null
             ? `${formatPercent(brand.attainment)} de la cuota de ${formatMoney(brand.target.revenue)}`
             : 'Sin cuota registrada'}
@@ -268,6 +279,7 @@ export function MonthComparison({ data }: { data: BrandMonthOverMonth | undefine
   const { current, previous, variations } = data
   const hidden = data.costHidden
   const missingNote = missingCalendarNote(data.calendarMissingYears)
+  const notes = [missingNote, variationNote(data.declineEvaluation)].filter((note): note is string => note !== null)
   const rows: Array<[string, string, string, BrandVariation | null, string?]> = [
     ['Venta', formatMoney(current.revenue), formatMoney(previous.revenue), variations.revenue],
     ['Utilidad bruta', amountText(current.grossProfit, hidden), amountText(previous.grossProfit, hidden), hidden ? null : variations.grossProfit],
@@ -279,7 +291,7 @@ export function MonthComparison({ data }: { data: BrandMonthOverMonth | undefine
 
   return (
     <>
-      <CalendarNotes className="mb-3" notes={missingNote ? [missingNote] : []} />
+      <CalendarNotes className="mb-3" notes={notes} />
     <MyDayTable minWidth="min-w-[720px]">
       <thead>
         <tr>

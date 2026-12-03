@@ -26,6 +26,10 @@ import {
 } from '../api/brandsApi'
 
 import {
+  variationNote,
+} from '../../../shared/calendar/calendarText'
+
+import {
   COST_HIDDEN_NOTE,
   CUSTOMER_FILTER_IDS,
   PRODUCT_FILTER_IDS,
@@ -300,7 +304,11 @@ export function BrandCustomersTab() {
           : data?.lossWindow
             ? `Por recuperar: compraron entre ${formatDate(data.lossWindow.baseFrom)} y ${formatDate(data.lossWindow.baseTo)} y no compraron entre ${formatDate(data.lossWindow.inactiveFrom)} y ${formatDate(data.lossWindow.inactiveTo)}.`
             : undefined}
-        warnings={[noReason(data?.reason)]}
+        // MB-002-HOTFIX2: the variation column is "—" until business day 10 of an open month.
+        warnings={[
+          noReason(data?.reason),
+          filter === 'activos' || filter === 'suben' || filter === 'bajan' ? variationNote(data?.declineEvaluation) : null,
+        ]}
         status={status}
         errorMessage={block.error?.message}
         onRetry={block.reload}
@@ -484,6 +492,7 @@ export function BrandProductsTab() {
         subtitle={data ? `${formatInteger(data.total)} en este filtro` : undefined}
         warnings={[
           noReason(data?.reason),
+          filter === 'vendidos' ? variationNote(data?.declineEvaluation) : null,
           data?.sources?.inventory?.status === 'stale' ? 'El inventario no está al día: la existencia puede haber cambiado.' : null,
         ]}
         status={status}

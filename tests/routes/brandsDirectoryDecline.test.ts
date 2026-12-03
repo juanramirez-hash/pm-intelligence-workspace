@@ -1,6 +1,6 @@
 // EX-001-HOTFIX2: the "en caída" reason of the attention of the Marcas directory. In an OPEN month
 // it counts only from the business day 10 (calendar: Monday to Friday minus business_calendar,
-// the same function as the rest). Before it the variation is still shown, but it does not mark the
+// the same function as the rest). Before it the variation is "—" (MB-002-HOTFIX2) and it does not mark the
 // brand as requiring attention nor enter the count. Lost and inactive count from day 1; closed
 // months are unchanged. SQL services mocked.
 
@@ -138,15 +138,15 @@ describe('EX-001-HOTFIX2 the drop counts from business day 10 of an open month',
     expect(attentionKeys(result)).toEqual(['IDLE', 'LOST'])
     expect(result.summary.requiringAttention).toBe(2)
     expect(result.declineEvaluation).toEqual({ minWorkingDays: 10, elapsed, total: 21, evaluable: false })
-    // The variation is still shown, and the trend still says it is going down.
+    // MB-002-HOTFIX2: the variation and the trend are not shown yet.
     expect(rowOf(result, 'BIG')).toMatchObject({
       requiresAttention: false,
       attentionReason: null,
-      revenueVariationPercentage: -0.4,
-      revenueVariation: -4000,
-      trendStatus: 'declining',
+      revenueVariationPercentage: null,
+      revenueVariation: null,
+      trendStatus: 'without_comparison',
     })
-    expect(rowOf(result, 'MID')).toMatchObject({ requiresAttention: false, revenueVariationPercentage: -0.2 })
+    expect(rowOf(result, 'MID')).toMatchObject({ requiresAttention: false, revenueVariationPercentage: null })
   })
 
   it('day 10: the drop counts: BIG and MID are attention with their reason', async () => {
@@ -215,5 +215,44 @@ describe('EX-001-HOTFIX2 the drop counts from business day 10 of an open month',
     myDay.loadDataCutoff.mockResolvedValue('2026-11-16')
 
     expect((await directory()).declineEvaluation).toMatchObject({ elapsed: 10, evaluable: true })
+  })
+})
+
+// MB-002-HOTFIX2: the directory carries the breakdown of the sales (from the close of the month) and the variation
+// waits for business day 10 in the same response.
+describe('MB-002-HOTFIX2 the directory: breakdown of the sales and variation at the start of the month', () => {
+  it('BIG has 1,500 of project invoices inside its 6,000; the other brands have no breakdown line', async () => {
+    myDay.loadDataCutoff.mockResolvedValue('2026-11-13')
+    forecastMock.computeForecast.mockResolvedValue({
+      byBrand: new Map([
+        ['BIG', {
+          transactional: 4500, project: 1500, dailyPace: 0, paceRemaining: 0, pipelineRaw: 0, pipelineWeighted: 0, close: 6000, scenarios: null, spread: 0,
+          gap: null, attainment: null, neededDaily: null, neededDailyStatus: 'no-target',
+        }],
+        ['GROW', {
+          transactional: 1500, project: 0, dailyPace: 0, paceRemaining: 0, pipelineRaw: 0, pipelineWeighted: 0, close: 1500, scenarios: null, spread: 0,
+          gap: null, attainment: null, neededDaily: null, neededDailyStatus: 'no-target',
+        }],
+      ]),
+      portfolio: null,
+    })
+
+    const result = await directory()
+    const big = rowOf(result, 'BIG').salesBreakdown
+    const grow = rowOf(result, 'GROW').salesBreakdown
+
+    expect(big).toEqual({ revenue: 6000, daily: 4500, projects: 1500, hasProjects: true })
+    expect(big.daily + big.projects).toBe(rowOf(result, 'BIG').revenue)
+    expect(grow).toMatchObject({ projects: 0, hasProjects: false })
+  })
+
+  it('day 1: variation "—" and no Crece/Cae in the response; the sales are still there', async () => {
+    myDay.loadDataCutoff.mockResolvedValue('2026-11-02')
+
+    const result = await directory()
+
+    expect(rowOf(result, 'BIG')).toMatchObject({ revenue: 6000, revenueVariation: null, revenueVariationPercentage: null, trendStatus: 'without_comparison' })
+    expect(rowOf(result, 'GROW')).toMatchObject({ revenueVariation: null, trendStatus: 'without_comparison' })
+    expect(result.declineEvaluation).toMatchObject({ evaluable: false, minWorkingDays: 10 })
   })
 })

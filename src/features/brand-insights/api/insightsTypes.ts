@@ -4,6 +4,10 @@
 // (costHidden) without cost access.
 
 import type {
+  SalesBreakdown,
+} from '../../my-day/format/salesBreakdownText'
+
+import type {
   MyDayPeriodStatus,
   MyDayWorkingDays,
 } from '../../my-day/api/myDayTypes'
@@ -52,6 +56,8 @@ export interface MonthStatus {
   state: 'open' | 'closed' | 'after-cutoff'
   text: string
   revenue?: number | null
+  // MB-002-HOTFIX2: day a day + projects = revenue (the line exists only with project invoices).
+  salesBreakdown?: SalesBreakdown | null
   target?: number | null
   attainment?: number | null
   close?: number | null

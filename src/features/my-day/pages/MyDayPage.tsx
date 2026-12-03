@@ -28,6 +28,7 @@ import {
 
 import {
   declineNote,
+  variationNote,
   missingCalendarNote,
   summaryNote,
 } from '../../../shared/calendar/calendarText'
@@ -190,13 +191,13 @@ function SummarySection({
         title={title}
         sourceLine={periodLine(data)}
         note={summaryNote(data?.workingDays)}
-        warnings={[missingCalendarNote(data?.calendarMissingYears), declineNote(data?.declineEvaluation), data?.costHidden ? COST_HIDDEN_NOTE : null]}
+        warnings={[missingCalendarNote(data?.calendarMissingYears), declineNote(data?.declineEvaluation), variationNote(data?.declineEvaluation), data?.costHidden ? COST_HIDDEN_NOTE : null]}
         status={status}
         errorMessage={blockErrorMessage(state.error)}
         emptyMessage={reasonMessage(data?.reason) ?? 'Sin marcas con venta o meta en el periodo.'}
         onRetry={state.reload}
       >
-        {data ? <MyDayBrandTable brands={data.brands} /> : null}
+        {data ? <MyDayBrandTable brands={data.brands} declineEvaluation={data.declineEvaluation} /> : null}
       </MyDayBlock>
     </>
   )

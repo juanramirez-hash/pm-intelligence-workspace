@@ -21,6 +21,10 @@ import {
 } from './myDayRules.js'
 
 import {
+  salesBreakdown,
+} from './forecastRules.js'
+
+import {
   monthEnd,
   shiftMonth,
 } from './metricPeriods.js'
@@ -355,11 +359,15 @@ export function buildMonthStatus({ periodStatus, forecast }) {
   const revenue = forecast?.revenue ?? null
   const target = isNumber(forecast?.target) && forecast.target > 0 ? forecast.target : null
   const attainment = target !== null && isNumber(revenue) ? round4(revenue / target) : null
+  // MB-002-HOTFIX2: the same breakdown as every screen ("de la venta real, $B son facturas de proyecto"); the
+  // line only exists when there are project invoices.
+  const breakdown = isNumber(revenue) ? salesBreakdown({ revenue, project: forecast?.project }) : null
 
   if (periodStatus === 'closed') {
     return {
       state: 'closed',
       revenue,
+      salesBreakdown: breakdown,
       target,
       attainment,
       gap: target !== null && isNumber(revenue) ? Math.max(target - revenue, 0) : null,
@@ -372,6 +380,7 @@ export function buildMonthStatus({ periodStatus, forecast }) {
   return {
     state: 'open',
     revenue,
+    salesBreakdown: breakdown,
     target,
     attainment,
     close: forecast?.close ?? null,

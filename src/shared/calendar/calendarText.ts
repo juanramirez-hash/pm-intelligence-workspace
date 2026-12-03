@@ -87,6 +87,18 @@ export interface DeclineEvaluation {
 }
 
 /**
+ * MB-002-HOTFIX2: "Se compara a partir del día hábil N" while an open month has fewer business days than the minimum
+ * (the same constant and function as the "caída" rule: minWorkingDays comes from the server). null once it can be compared.
+ */
+export function variationNote(evaluation: DeclineEvaluation | null | undefined): string | null {
+  if (!evaluation || evaluation.evaluable) {
+    return null
+  }
+
+  return `Se compara a partir del día hábil ${evaluation.minWorkingDays}`
+}
+
+/**
  * The short note of the three screens while an open month has too few business days to judge a
  * drop. null once it can be judged (or when the server did not send it).
  */

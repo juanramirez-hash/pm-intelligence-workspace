@@ -19,6 +19,7 @@ import {
 
 import {
   neededDailySales,
+  salesBreakdown,
 } from './forecastRules.js'
 
 export const MY_DAY_RULES = Object.freeze({
@@ -374,6 +375,9 @@ export function buildMyDayBrands({
       )
       const currentMargin = margin(now.revenue, now.grossProfit)
       const previousMargin = margin(before.revenue, before.grossProfit)
+      // MB-002-HOTFIX2: before business day 10 of an open month the variation is not shown ("—", no Crece/Cae). The
+      // attention above was judged with the same flag; lost and inactive do not depend on the variation.
+      const variationShown = declineEvaluable
 
       return {
         brandKey,
@@ -385,10 +389,12 @@ export function buildMyDayBrands({
           ? closePace(now.revenue, target?.revenue ?? null, forecast)
           : quotaPace(now.revenue, target?.revenue ?? null, window.workingDays, window.periodStatus)),
         forecast: forecast ? forecastSummary(forecast) : null,
+        // MB-002-HOTFIX2: "día a día" + "proyectos facturados" = the sales above (null without the close).
+        salesBreakdown: forecast ? salesBreakdown({ revenue: now.revenue, project: forecast.project }) : null,
 
         previousRevenue: before.revenue,
-        revenueVariation: now.revenue - before.revenue,
-        revenueVariationPercentage,
+        revenueVariation: variationShown ? now.revenue - before.revenue : null,
+        revenueVariationPercentage: variationShown ? revenueVariationPercentage : null,
 
         grossProfit: now.grossProfit,
         grossMargin: currentMargin,
@@ -409,7 +415,7 @@ export function buildMyDayBrands({
         participation: participation(now.revenue, portfolioRevenue),
 
         lifecycleStatus: lifecycle,
-        trendStatus: trend,
+        trendStatus: variationShown ? trend : 'without_comparison',
         requiresAttention: reason !== null,
         attentionReason: reason,
 
@@ -439,7 +445,7 @@ export function buildMyDayBrands({
  * portfolio is the sum of its brands plus the pipeline of projects without a
  * brand in the "Todas" view). Without it the old pace is used.
  */
-export function buildMyDayPortfolio(brands, window, forecast = null) {
+export function buildMyDayPortfolio(brands, window, forecast = null, declineEvaluable = true) {
   const sum = (items, pick) => items.reduce((total, item) => total + pick(item), 0)
   const withTarget = brands.filter((brand) => brand.target?.revenue !== null && brand.target?.revenue !== undefined)
   const revenue = sum(brands, (brand) => brand.revenue)
@@ -466,9 +472,11 @@ export function buildMyDayPortfolio(brands, window, forecast = null) {
         : sum(withTarget, (brand) => brand.projectedRevenue))
       : quotaPace(revenueWithTarget, null, window.workingDays, window.periodStatus).projectedRevenue,
     forecast: forecast ? forecastSummary(forecast) : null,
+    salesBreakdown: forecast ? salesBreakdown({ revenue, project: forecast.project }) : null,
     previousRevenue,
-    revenueVariation: revenue - previousRevenue,
-    revenueVariationPercentage: variationPercentage(revenue, previousRevenue),
+    // MB-002-HOTFIX2: "—" before business day 10 of an open month.
+    revenueVariation: declineEvaluable ? revenue - previousRevenue : null,
+    revenueVariationPercentage: declineEvaluable ? variationPercentage(revenue, previousRevenue) : null,
     grossProfit,
     grossMargin: margin(revenue, grossProfit),
     brandsRequiringAttention: brands.filter((brand) => brand.requiresAttention).length,

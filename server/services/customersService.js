@@ -43,6 +43,7 @@ import {
   customerWindows,
   daysBetween,
   pmAssignment,
+  shownVariation,
   variationOf,
 } from './customerRules.js'
 
@@ -642,7 +643,7 @@ export async function loadCustomerFicha(pool, input) {
       period: {
         revenue: periodRevenue,
         previousRevenue: periodPrevious,
-        ...variationOf(periodRevenue, periodPrevious),
+        ...shownVariation(periodRevenue, periodPrevious, evaluation.evaluable),
       },
       year: {
         revenue: yearRevenue,

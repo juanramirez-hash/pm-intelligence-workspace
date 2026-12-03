@@ -40,7 +40,14 @@ import {
 import {
   calendarNotes,
   declineNote,
+  variationNote,
 } from '../../../shared/calendar/calendarText'
+
+import {
+  includedProjectsLine,
+  trendText,
+  variationHidden,
+} from '../../my-day/format/salesBreakdownText'
 
 import {
   BrandPortfolioPanel,
@@ -122,14 +129,18 @@ export function BrandsDirectoryTable({
   rows,
   costHidden = false,
   periodStatus,
+  declineEvaluation,
 }: {
   rows: readonly BrandDirectoryRow[]
   costHidden?: boolean
+  // MB-002-HOTFIX2: before business day 10 of an open month the variation and Crece/Cae are "—".
+  declineEvaluation?: BrandDirectoryResponse['declineEvaluation']
   // EX-001-HOTFIX3: in a CLOSED month the close is the real sales (it repeats Venta and Avance),
   // so the column is hidden; in an open month it stays.
   periodStatus?: BrandDirectoryResponse['periodStatus']
 }) {
   const showClose = periodStatus !== 'closed'
+  const noVariation = variationHidden(declineEvaluation)
 
   return (
     <MyDayTable minWidth={showClose ? 'min-w-[1155px]' : 'min-w-[1035px]'}>
@@ -167,6 +178,7 @@ export function BrandsDirectoryTable({
         {rows.map((row) => {
           const tone = paceTone(row.projectedAttainment)
           const noSales = !row.hasSalesInPeriod
+          const projectsLine = includedProjectsLine(row.salesBreakdown)
 
           return (
             <tr key={row.brandKey} data-brand-row={row.brandKey}>
@@ -184,7 +196,7 @@ export function BrandsDirectoryTable({
                   {LIFECYCLE_LABELS[row.lifecycleStatus]}
                 </span>
                 <span className={`ml-2 text-xs font-medium ${TREND_CLASSES[row.trendStatus]}`}>
-                  {TREND_LABELS[row.trendStatus]}
+                  {trendText(TREND_LABELS[row.trendStatus], declineEvaluation)}
                 </span>
               </td>
 
@@ -192,7 +204,14 @@ export function BrandsDirectoryTable({
                 {row.requiresAttention ? <AttentionReasonChip brand={row} /> : EMPTY_VALUE}
               </td>
 
-              <td className={TD_NUMBER}>{noSales ? EMPTY_VALUE : formatMoney(row.revenue)}</td>
+              <td className={TD_NUMBER}>
+                {noSales ? EMPTY_VALUE : formatMoney(row.revenue)}
+                {noSales || !projectsLine ? null : (
+                  <div data-sales-breakdown="projects" className="text-xs font-normal text-slate-500">
+                    {projectsLine}
+                  </div>
+                )}
+              </td>
               <td className={TD_NUMBER}>{noSales ? EMPTY_VALUE : formatPercent(row.attainment)}</td>
 
               {showClose ? (
@@ -217,8 +236,11 @@ export function BrandsDirectoryTable({
                 </td>
               ) : null}
 
-              <td className={`${TD_NUMBER} ${TREND_CLASSES[row.trendStatus]}`}>
-                {noSales ? EMPTY_VALUE : formatSignedPercent(row.revenueVariationPercentage)}
+              <td
+                className={`${TD_NUMBER} ${TREND_CLASSES[row.trendStatus]}`}
+                title={noVariation ? variationNote(declineEvaluation) ?? undefined : undefined}
+              >
+                {noSales || noVariation ? EMPTY_VALUE : formatSignedPercent(row.revenueVariationPercentage)}
               </td>
 
               <td className={TD_NUMBER}>
@@ -350,7 +372,7 @@ export function BrandsDirectoryPage() {
         <MyDayBlock
           title="Directorio de marcas"
           subtitle={data ? `${formatInteger(data.total)} marcas` : undefined}
-          warnings={[brandReasonMessage(data?.reason), declineNote(data?.declineEvaluation)]}
+          warnings={[brandReasonMessage(data?.reason), declineNote(data?.declineEvaluation), variationNote(data?.declineEvaluation)]}
           status={status}
           errorMessage={block.error?.message}
           onRetry={block.reload}
@@ -412,7 +434,7 @@ export function BrandsDirectoryPage() {
             <Pager offset={offset} limit={PAGE_SIZE} total={data.total} hasMore={data.hasMore} onChange={setOffset} />
           ) : null}
         >
-          {data ? <BrandsDirectoryTable rows={data.rows} costHidden={!user.costAccess} periodStatus={data.periodStatus} /> : null}
+          {data ? <BrandsDirectoryTable rows={data.rows} costHidden={!user.costAccess} periodStatus={data.periodStatus} declineEvaluation={data.declineEvaluation} /> : null}
         </MyDayBlock>
       </div>
     </main>

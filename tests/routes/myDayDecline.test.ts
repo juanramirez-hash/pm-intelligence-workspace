@@ -1,6 +1,6 @@
 // EX-001-HOTFIX2: in "Mi día" the "en caída" attention of an OPEN month counts only from business
 // day 10 (the same constant and function as the Marcas pages and Inteligencia): its reason column
-// and its counter. Before it the variation is still shown. Lost and inactive count from day 1;
+// and its counter. Before it the variation is "—" (MB-002-HOTFIX2: null, trend "sin comparativo"). Lost and inactive count from day 1;
 // closed months are unchanged. SQL services mocked.
 
 import {
@@ -124,13 +124,13 @@ describe('EX-001-HOTFIX2 Mi día: the drop counts from business day 10 of an ope
     expect(attentionKeys(result)).toEqual(['IDLE', 'LOST'])
     expect(result.portfolio.brandsRequiringAttention).toBe(2)
     expect(result.declineEvaluation).toEqual({ minWorkingDays: 10, elapsed, total: 21, evaluable: false })
-    // The variation is still shown (and the trend says it is going down); there is no reason.
+    // MB-002-HOTFIX2: no reason, and the variation and Crece/Cae are not shown yet.
     expect(rowOf(result, 'BIG')).toMatchObject({
       requiresAttention: false,
       attentionReason: null,
-      revenueVariation: -4000,
-      revenueVariationPercentage: -0.4,
-      trendStatus: 'declining',
+      revenueVariation: null,
+      revenueVariationPercentage: null,
+      trendStatus: 'without_comparison',
     })
   })
 

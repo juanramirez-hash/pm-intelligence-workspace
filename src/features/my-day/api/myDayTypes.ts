@@ -6,6 +6,10 @@ import type {
   DeclineEvaluation,
 } from '../../../shared/calendar/calendarText'
 
+import type {
+  SalesBreakdown,
+} from '../format/salesBreakdownText'
+
 export type MyDayView = 'mine' | 'all'
 
 export type MyDayBrandSource =
@@ -71,6 +75,8 @@ export interface MyDayQuotaPace {
   dailyGapStatus?: 'needed' | 'reached' | 'closed' | 'no-target' | 'no-days'
   // The close above (projectedRevenue) is the month close: its parts.
   forecast?: MyDayForecastSummary | null
+  // MB-002-HOTFIX2: day a day + projects = the revenue shown (null without the close of the month).
+  salesBreakdown?: SalesBreakdown | null
 }
 
 export interface MyDayTarget {
@@ -87,7 +93,8 @@ export interface MyDayBrand extends MyDayQuotaPace {
   revenue: number
   target: MyDayTarget | null
   previousRevenue: number
-  revenueVariation: number
+  // MB-002-HOTFIX2: null ("—") before business day 10 of an open month.
+  revenueVariation: number | null
   revenueVariationPercentage: number | null
   // SEC-003D: null (never 0) when the user has no cost access to the brand.
   grossProfit: number | null
@@ -114,7 +121,7 @@ export interface MyDayPortfolio extends MyDayQuotaPace {
   // information only.
   projectedRevenueWithTarget: number | null
   previousRevenue: number
-  revenueVariation: number
+  revenueVariation: number | null
   revenueVariationPercentage: number | null
   // SEC-003D: null (never 0) unless the user has cost access to every brand of the view.
   grossProfit: number | null

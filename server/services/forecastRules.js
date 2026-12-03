@@ -200,6 +200,25 @@ export function scenarioSpread({ closed, level, variation }, rules = FORECAST_RU
   return roundRatio(clamp(base + volatility, rules.spread.minimum, rules.spread.maximum))
 }
 
+// -- Sales breakdown (MB-002-HOTFIX2) ---------------------------------------------------
+
+/**
+ * THE breakdown of the sales shown in every screen: "día a día" + "proyectos facturados" = the displayed sales, to the
+ * peso. The projects are the ones the close already reconciles (forecastRules `actual.project`, the invoices of
+ * "Facturas por proyecto" inside sales_facts); the daily sales are what is left of the displayed sales, so the two
+ * lines always add up to the number the screen shows. Without projects (0, null or missing) there is no breakdown
+ * line: `hasProjects` false.
+ *
+ * @param {{ revenue: number | null | undefined, project: number | null | undefined }} input
+ * @returns {{ revenue: number, daily: number, projects: number, hasProjects: boolean }}
+ */
+export function salesBreakdown({ revenue, project }) {
+  const total = Math.round(isNumber(revenue) ? revenue : 0)
+  const projects = Math.min(Math.max(Math.round(isNumber(project) ? project : 0), 0), Math.max(total, 0))
+
+  return { revenue: total, daily: total - projects, projects, hasProjects: projects > 0 }
+}
+
 // -- Venta diaria necesaria --------------------------------------------------------
 
 export const NEEDED_DAILY_STATUS_LABELS = Object.freeze({

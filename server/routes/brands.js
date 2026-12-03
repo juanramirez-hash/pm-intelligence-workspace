@@ -492,6 +492,8 @@ export function createBrandsRouter(pool) {
         ),
         calendarMissingYears: window.calendarMissingYears,
         comparison: window.comparison,
+        // MB-002-HOTFIX2: the variation and the Crece/Cae label wait for business day 10 of an open month.
+        declineEvaluation: declineEvaluation(window),
         hasSalesInPeriod: hasSalesIn(current),
         firstSaleDate: context.identity.firstSaleDate,
         lastSaleDate: context.identity.lastSaleDate,
@@ -634,13 +636,19 @@ export function createBrandsRouter(pool) {
       const body = { ...base }
 
       if (wants('comparison')) {
-        body.monthOverMonth = assembleMonthComparison(
+        const evaluation = declineEvaluation(window)
+        const comparison = assembleMonthComparison(
           window,
           month?.current.get(brandKey),
           month?.previous.get(brandKey),
           costVisible,
           calendar,
         )
+
+        // MB-002-HOTFIX2: before business day 10 of an open month every variation of the table is "—".
+        body.monthOverMonth = comparison.available && !evaluation.evaluable
+          ? { ...comparison, declineEvaluation: evaluation, variations: hiddenMonthVariations() }
+          : { ...comparison, declineEvaluation: evaluation }
       }
 
       if (wants('yoy')) {
@@ -806,17 +814,18 @@ export function createBrandsRouter(pool) {
       }
 
       const result = await loadCustomerRows(pool, brandKey, window.comparison, filter, { limit, offset })
+      const evaluation = declineEvaluation(window)
 
       return res.json({
         ...base,
         comparison: window.comparison,
+        declineEvaluation: evaluation,
         counts: { ...result.counts, 'por-recuperar': lostCount },
         hasMore: result.hasMore,
         rows: result.rows.map((row) => withoutCost(
           {
             ...row,
-            variation: row.revenue - row.previousRevenue,
-            variationPercentage: variationOf(row.revenue, row.previousRevenue),
+            ...variationFields(evaluation, row.revenue, row.previousRevenue),
           },
           ['grossProfit', 'previousGrossProfit'],
           costVisible,
@@ -886,10 +895,13 @@ export function createBrandsRouter(pool) {
         ? await loadInventoryForItems(pool, inventoryImport.importId, page.rows.map((row) => row.itemKey))
         : null
 
+      const evaluation = declineEvaluation(window)
+
       return res.json({
         ...base,
         sources,
         comparison: filter === 'vendidos' ? window.comparison : undefined,
+        declineEvaluation: filter === 'vendidos' ? evaluation : undefined,
         inventoryCoverage: coverage?.coverage ?? null,
         reason: inventoryImport ? undefined : 'no-inventory-data',
         total,
@@ -900,8 +912,9 @@ export function createBrandsRouter(pool) {
           return withoutCost(
             {
               ...row,
-              variation: filter === 'vendidos' ? row.revenue - row.previousRevenue : undefined,
-              variationPercentage: filter === 'vendidos' ? variationOf(row.revenue, row.previousRevenue) : undefined,
+              ...(filter === 'vendidos'
+                ? variationFields(evaluation, row.revenue, row.previousRevenue)
+                : { variation: undefined, variationPercentage: undefined }),
               // Missing inventory data stays missing (null), never 0.
               onHand: item?.onHand ?? null,
               pendingReceiptUnits: item?.pendingReceiptUnits ?? null,
@@ -929,6 +942,30 @@ function variationOf(current, previous) {
   }
 
   return (current - previous) / previous
+}
+
+/**
+ * MB-002-HOTFIX2: amount and % of a row against the comparable period; both null ("—") before business day 10 of an
+ * open month (brandRules.declineEvaluation, the same function as every other screen).
+ */
+function variationFields(evaluation, current, previous) {
+  return evaluation.evaluable
+    ? { variation: current - previous, variationPercentage: variationOf(current, previous) }
+    : { variation: null, variationPercentage: null }
+}
+
+/** The table of the month against the month with every variation hidden. */
+function hiddenMonthVariations() {
+  const none = { amount: null, percentage: null }
+
+  return {
+    revenue: none,
+    grossProfit: none,
+    grossMarginPoints: null,
+    customers: none,
+    products: none,
+    documents: none,
+  }
 }
 
 export function exportColumns(costVisible) {

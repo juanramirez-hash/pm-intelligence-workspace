@@ -245,12 +245,23 @@ export function variationOf(revenue, previousRevenue) {
   }
 }
 
+/**
+ * MB-002-HOTFIX2: the same, but both null ("—") before business day 10 of an open month (declineEvaluable false,
+ * brandRules.declineEvaluation). The year indicators are not a month: they keep using variationOf.
+ */
+export function shownVariation(revenue, previousRevenue, declineEvaluable = true) {
+  return declineEvaluable
+    ? variationOf(revenue, previousRevenue)
+    : { variation: null, variationPercentage: null }
+}
+
 // -- Directory ------------------------------------------------------------------------------
 
 const comparators = {
   revenue: (a, b) => b.revenue - a.revenue,
-  growth: (a, b) => b.variation - a.variation,
-  decline: (a, b) => a.variation - b.variation,
+  // The order uses the real difference (rawVariation) even when the variation shown is "—".
+  growth: (a, b) => b.rawVariation - a.rawVariation,
+  decline: (a, b) => a.rawVariation - b.rawVariation,
   'last-purchase': (a, b) => (b.lastPurchaseDate ?? '').localeCompare(a.lastPurchaseDate ?? ''),
 }
 
@@ -299,7 +310,7 @@ export function assembleDirectory(facts, options) {
       previousRevenue: fact.previousRevenue,
       declineEvaluable,
     })
-    const { variation, variationPercentage: percentage } = variationOf(fact.revenue, fact.previousRevenue)
+    const { variation, variationPercentage: percentage } = shownVariation(fact.revenue, fact.previousRevenue, declineEvaluable)
 
     return {
       customerId: fact.customerId,
@@ -311,6 +322,7 @@ export function assembleDirectory(facts, options) {
       previousRevenue: fact.previousRevenue,
       variation,
       variationPercentage: percentage,
+      rawVariation: fact.revenue - fact.previousRevenue,
       lastPurchaseDate: fact.lastSale,
       daysSinceLastPurchase: fact.lastSale ? daysBetween(fact.lastSale, windows.referenceDate) : null,
       currentRows: fact.currentRows,
@@ -339,14 +351,14 @@ export function assembleDirectory(facts, options) {
     (a, b) => sign * sorter(a, b) || a.customerId.localeCompare(b.customerId),
   )
   const page = sorted.slice(offset, offset + limit)
-  const strip = ({ currentRows: _rows, ...row }) => row
+  const strip = ({ currentRows: _rows, rawVariation: _raw, ...row }) => row
 
   return {
     kpis: {
       activeCustomers: active.length,
       revenue,
       previousRevenue,
-      ...variationOf(revenue, previousRevenue),
+      ...shownVariation(revenue, previousRevenue, declineEvaluable),
       top10: {
         revenue: top10Revenue,
         sharePercent: revenue > 0 ? top10Revenue / revenue : null,

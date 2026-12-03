@@ -437,7 +437,7 @@ export function createMyDayRouter(pool) {
         // complete rows first (it sums them) and masked after.
         costHidden: !portfolioVisible,
         portfolio: maskCostFields(
-          buildMyDayPortfolio(brands, window, forecast.portfolio),
+          buildMyDayPortfolio(brands, window, forecast.portfolio, decline.evaluable),
           portfolioVisible,
         ),
         brands: brands.map((brand) => maskCostFields(brand, costVisibleForBrand(costScope, brand.brandKey))),

@@ -33,6 +33,10 @@ import {
 } from '../format/myDayLabels'
 
 import {
+  includedProjectsLine,
+} from '../format/salesBreakdownText'
+
+import {
   targetScopeNote,
 } from '../format/myDaySummary'
 
@@ -78,7 +82,9 @@ export function MyDayKpis({
           tone="blue"
           title="Venta del mes"
           value={formatMoney(portfolio.revenue)}
-          subtitle={`Cuota ${formatMoney(portfolio.target)}`}
+          subtitle={[`Cuota ${formatMoney(portfolio.target)}`, includedProjectsLine(portfolio.salesBreakdown)]
+            .filter((part): part is string => part !== null)
+            .join(' · ')}
         />
 
         <KpiCard

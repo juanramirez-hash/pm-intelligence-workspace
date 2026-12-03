@@ -125,6 +125,8 @@ export interface BrandHeaderResponse extends BrandBase {
   workingDays?: MyDayWorkingDays
   calendarMissingYears?: number[]
   comparison?: BrandComparisonDates | null
+  // MB-002-HOTFIX2: the variation and Crece/Cae are "—" before business day 10 of an open month.
+  declineEvaluation?: DeclineEvaluation
   hasSalesInPeriod?: boolean
   firstSaleDate?: string | null
   lastSaleDate?: string | null
@@ -165,6 +167,8 @@ export interface BrandMonthOverMonth {
   holidaysExcluded?: boolean
   calendarMissingYears?: number[]
   costHidden: boolean
+  // MB-002-HOTFIX2: every variation of the table is null ("—") when evaluable is false.
+  declineEvaluation?: DeclineEvaluation
   current?: BrandMonthSide
   previous?: BrandMonthSide
   variations?: {
@@ -442,6 +446,8 @@ export interface BrandProductsResponse extends BrandBase {
   limit: number
   offset: number
   comparison?: BrandComparisonDates
+  // MB-002-HOTFIX2: the variation of the "vendidos" rows is null ("—") before business day 10 of an open month.
+  declineEvaluation?: DeclineEvaluation
   total: number
   hasMore: boolean
   rows: BrandProductRow[]

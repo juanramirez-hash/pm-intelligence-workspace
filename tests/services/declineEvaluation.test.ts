@@ -89,13 +89,13 @@ describe('EX-001-HOTFIX2 the attention rule with the wait', () => {
     ...(declineEvaluable === undefined ? {} : { declineEvaluable }),
   })[0]
 
-  it('the variation is still computed and shown when the drop is not judged yet', () => {
+  it('MB-002-HOTFIX2: when the drop is not judged yet the variation is not shown ("—") and the trend has no Cae', () => {
     expect(input(false)).toMatchObject({
       requiresAttention: false,
       attentionReason: null,
-      revenueVariation: -4000,
-      revenueVariationPercentage: -0.4,
-      trendStatus: 'declining',
+      revenueVariation: null,
+      revenueVariationPercentage: null,
+      trendStatus: 'without_comparison',
     })
   })
 

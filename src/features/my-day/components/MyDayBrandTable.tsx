@@ -8,11 +8,20 @@ import {
   AttentionReasonChip,
 } from './AttentionReasonChip'
 
+import {
+  variationNote,
+} from '../../../shared/calendar/calendarText'
+
+import type {
+  DeclineEvaluation,
+} from '../../../shared/calendar/calendarText'
+
 import type {
   MyDayBrand,
 } from '../api/myDayTypes'
 
 import {
+  EMPTY_VALUE,
   formatInteger,
   formatMoney,
   formatPercent,
@@ -27,6 +36,12 @@ import {
   TREND_LABELS,
   paceTone,
 } from '../format/myDayLabels'
+
+import {
+  includedProjectsLine,
+  trendText,
+  variationHidden,
+} from '../format/salesBreakdownText'
 
 import {
   sortBrandsByRevenue,
@@ -68,7 +83,16 @@ function AttainmentBar({ value }: { value: number | null }) {
   )
 }
 
-export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
+export function MyDayBrandTable({
+  brands,
+  declineEvaluation,
+}: {
+  brands: readonly MyDayBrand[]
+  // MB-002-HOTFIX2: before business day 10 of an open month the variation and Crece/Cae are "—".
+  declineEvaluation?: DeclineEvaluation
+}) {
+  const noVariation = variationHidden(declineEvaluation)
+
   return (
     <MyDayTable minWidth="min-w-[1180px]">
       <thead>
@@ -92,6 +116,7 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
         {sortBrandsByRevenue(brands).map((brand) => {
           const path = brandPagePath(brand.brandLabel)
           const tone = paceTone(brand.projectedAttainment)
+          const projectsLine = includedProjectsLine(brand.salesBreakdown)
 
           return (
             <tr key={brand.brandKey} data-my-day-brand={brand.brandKey}>
@@ -108,7 +133,7 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
                   {LIFECYCLE_LABELS[brand.lifecycleStatus]}
                 </span>
                 <span className={`ml-2 text-xs font-medium ${TREND_CLASSES[brand.trendStatus]}`}>
-                  {TREND_LABELS[brand.trendStatus]}
+                  {trendText(TREND_LABELS[brand.trendStatus], declineEvaluation)}
                 </span>
               </td>
 
@@ -116,6 +141,11 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
                 <div className={brand.revenue < 0 ? 'text-rose-700' : 'text-slate-900'}>
                   {formatMoney(brand.revenue)}
                 </div>
+                {projectsLine ? (
+                  <div data-sales-breakdown="projects" className="text-xs text-slate-500">
+                    {projectsLine}
+                  </div>
+                ) : null}
                 <div className="text-xs text-slate-500">
                   de {formatMoney(brand.target?.revenue)}
                 </div>
@@ -141,8 +171,11 @@ export function MyDayBrandTable({ brands }: { brands: readonly MyDayBrand[] }) {
                 </div>
               </td>
 
-              <td className={`${TD_NUMBER} ${TREND_CLASSES[brand.trendStatus]}`}>
-                {formatSignedPercent(brand.revenueVariationPercentage)}
+              <td
+                className={`${TD_NUMBER} ${TREND_CLASSES[brand.trendStatus]}`}
+                title={noVariation ? variationNote(declineEvaluation) ?? undefined : undefined}
+              >
+                {noVariation ? EMPTY_VALUE : formatSignedPercent(brand.revenueVariationPercentage)}
               </td>
 
               <td className={TD_NUMBER}>{formatMoney(brand.grossProfit)}</td>

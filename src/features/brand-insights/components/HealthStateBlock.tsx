@@ -3,6 +3,10 @@
 // right the compliance of the month, apart from the health.
 
 import {
+  projectInvoicesLine,
+} from '../../my-day/format/salesBreakdownText'
+
+import {
   MyDayBlock,
 } from '../../my-day/components/MyDayBlock'
 
@@ -86,11 +90,17 @@ export function MonthCard({ month }: { month: MonthStatus | null | undefined }) 
     return null
   }
 
+  const projectsLine = projectInvoicesLine(month.salesBreakdown)
+
   return (
     <section aria-label="Cumplimiento del mes" data-brand-month={month.state} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
       <h3 className="text-sm font-semibold text-slate-900">Cumplimiento del mes</h3>
 
       <p className="text-base font-semibold text-slate-950">{month.text}</p>
+
+      {projectsLine ? (
+        <p data-sales-breakdown="project-invoices" className="-mt-2 text-xs text-slate-600">{projectsLine}</p>
+      ) : null}
 
       {month.state === 'open' ? (
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
