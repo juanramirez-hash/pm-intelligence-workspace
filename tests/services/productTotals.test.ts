@@ -1,5 +1,6 @@
 // PR-001A-HOTFIX2: the TOTAL of the period of Productos is ALL the sales of the view (the rule of Marcas), split into the products of the
-// table, the articles outside the directory and "Otras ventas sin artículo" (lines that are not a product). Nothing is lost.
+// table, "Ajustes y notas de crédito fuera del directorio" and "Ventas sin artículo" (lines that are not a product; shown only when it is
+// not $0). Nothing is lost.
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 
 import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
 import {
-  OTHER_SALES_LABEL,
+  ADJUSTMENTS_LABEL,
+  WITHOUT_PRODUCT_LABEL,
   PRODUCT_RULES,
   assembleProductDirectory,
   buildDirectoryRows,
@@ -37,15 +39,25 @@ describe('PR-001A-HOTFIX2 the total is split without losing anything', () => {
 
     expect(totals).toMatchObject({ revenue: 1000, previousRevenue: 900, listed: { revenue: 700, previousRevenue: 650 } })
     expect(totals.otherSales).toMatchObject({
-      label: 'Otras ventas sin artículo',
       // 1000 - 700 = 300: the articles outside the directory (-150) and the lines that are not an article (450).
       revenue: 300,
       previousRevenue: 250,
-      unlisted: { revenue: -150, previousRevenue: -20, products: 3 },
-      withoutProduct: { revenue: 450, previousRevenue: 270 },
+      unlisted: { label: 'Ajustes y notas de crédito fuera del directorio', revenue: -150, previousRevenue: -20, products: 3 },
+      withoutProduct: { label: 'Ventas sin artículo', revenue: 450, previousRevenue: 270, visible: true },
     })
-    expect(OTHER_SALES_LABEL).toBe('Otras ventas sin artículo')
+    expect(ADJUSTMENTS_LABEL).toBe('Ajustes y notas de crédito fuera del directorio')
+    expect(WITHOUT_PRODUCT_LABEL).toBe('Ventas sin artículo')
+    expect(totals.otherSales).not.toHaveProperty('label')
     expect(totals.listed.revenue + totals.otherSales.revenue).toBe(totals.revenue)
+  })
+
+  it('Ventas sin artículo is shown only when it is not $0 (the real case of November 2026: only 2 adjustments, nothing without article)', () => {
+    const november = buildSalesTotals({ total: 43_667_716.91, previousTotal: 40_000_000, listed: 43_868_090.62, previousListed: 40_100_000, unlisted: -200_373.71, previousUnlisted: -100_000 })
+
+    expect(november.otherSales.unlisted.revenue).toBe(-200_373.71)
+    expect(november.otherSales.withoutProduct).toMatchObject({ revenue: 0, previousRevenue: 0, visible: false })
+    // Only the previous window has something: it is shown.
+    expect(buildSalesTotals({ total: 100, previousTotal: 100, listed: 100, previousListed: 90, unlisted: 0, previousUnlisted: 0 }).otherSales.withoutProduct.visible).toBe(true)
   })
 
   it('money has two decimals and never "-0"', () => {
@@ -82,7 +94,9 @@ describe('PR-001A-HOTFIX2 the total is split without losing anything', () => {
 
   it('the note of the indicator tells where the total comes from', () => {
     expect(PRODUCT_RULES.notes.total).toContain('TODA la venta de la vista')
-    expect(PRODUCT_RULES.notes.total).toContain('otras ventas sin artículo')
+    expect(PRODUCT_RULES.notes.total).toContain('Ajustes y notas de crédito fuera del directorio')
+    expect(PRODUCT_RULES.notes.total).toContain('Ventas sin artículo')
+    expect(PRODUCT_RULES.notes.total).toContain('solo se muestra si es distinta de $0')
     expect(PRODUCT_RULES.notes.total).toContain('Nada se pierde')
   })
 })
@@ -103,9 +117,9 @@ describe('PR-001A-HOTFIX2 the read of the total', () => {
 
     expect(totals).toMatchObject({ revenue: 1000, previousRevenue: 800, listed: { revenue: 700, previousRevenue: 600 } })
     // NOTA (-150) is an article outside the directory; CERO has no revenue in either window (it is not counted as a product).
-    expect(totals.otherSales.unlisted).toEqual({ revenue: -150, previousRevenue: -20, products: 1 })
+    expect(totals.otherSales.unlisted).toMatchObject({ revenue: -150, previousRevenue: -20, products: 1 })
     // 1000 - 700 - (-150) = 450 are lines that are not an article.
-    expect(totals.otherSales.withoutProduct).toEqual({ revenue: 450, previousRevenue: 220 })
+    expect(totals.otherSales.withoutProduct).toMatchObject({ revenue: 450, previousRevenue: 220, visible: true })
   })
 
   it('loadProductDirectory asks for ALL the sales of the window with the function of Marcas and puts it in the indicators', async () => {
@@ -134,7 +148,7 @@ describe('PR-001A-HOTFIX2 the read of the total', () => {
     expect(total.sql).not.toContain('brand_key(f.brand)')
     expect(total.values).toEqual(expect.arrayContaining(['current', '2026-12-01', '2026-12-16', 'previous', '2026-11-01']))
     expect(result.kpis).toMatchObject({ revenue: 1000.5, previousRevenue: 800, listed: { revenue: 600 } })
-    expect(result.kpis!.otherSales).toMatchObject({ label: 'Otras ventas sin artículo', revenue: 400.5, unlisted: { revenue: -150, products: 1 }, withoutProduct: { revenue: 550.5 } })
+    expect(result.kpis!.otherSales).toMatchObject({ revenue: 400.5, unlisted: { label: 'Ajustes y notas de crédito fuera del directorio', revenue: -150, products: 1 }, withoutProduct: { label: 'Ventas sin artículo', revenue: 550.5, visible: true } })
   })
 
   it('a PM total is the one of its brands (the same as Marcas "Mis marcas")', async () => {
@@ -215,12 +229,39 @@ describe('PR-001A-HOTFIX2 the reconciliation of the total (read only)', () => {
     expect(text).toContain('Productos · total del directorio')
     expect(text).toContain('$1,000.00')
     expect(text).toContain('✓ el total de Productos es el de Marcas')
-    expect(text).toContain('Otras ventas sin artículo: líneas que no son un producto')
+    expect(text).toContain('Ajustes y notas de crédito fuera del directorio (2)')
+    expect(text).toContain('Ventas sin artículo: líneas que no son un producto')
     expect(text).toContain('sin marca (3 líneas)')
     expect(text).toContain('sin nombre, código ni modelo (2 líneas)')
-    expect(text).toContain('Artículos fuera del directorio (2)')
     expect(text).toContain('NOTA DE CREDITO')
     expect(text).not.toContain('DESCUENTO')
+  })
+
+  it('the real case of November 2026: 2 adjustments, nothing without article -> "Ventas sin artículo" is not shown', () => {
+    const november = {
+      revenue: 43_667_716.91,
+      listed: { revenue: 43_868_090.62 },
+      otherSales: { revenue: -200_373.71, unlisted: { revenue: -200_373.71, products: 2 }, withoutProduct: { revenue: 0 } },
+    }
+    const result = reconcileTotals({
+      kpis: november,
+      windowRevenue: 43_667_716.91,
+      periodMetrics: { withBrand: 43_667_716.91, withoutBrand: 0 },
+      lines: [{ category: 'identified', lines: 9000, revenue: 43_667_716.91, positive: 43_900_000, negative: -232_283.09 }],
+      unlistedProducts: [
+        { itemKey: 'SV001TSN17', itemCode: 'SV001TSN17', brand: 'TECNOSINERGIA', revenue: -136_834.57, lastSale: null },
+        { itemKey: 'SV001TSN26', itemCode: 'SV001TSN26', brand: 'TECNOSINERGIA', revenue: -64_539.14, lastSale: null },
+      ],
+    })
+    const text = formatReconciliation(result, { scope: 'todas las marcas', period: '2026-11' })
+
+    expect(result.difference).toBe(0)
+    expect(result.otherSales.unexplained).toBe(0)
+    expect(text).toContain('Ajustes y notas de crédito fuera del directorio (2)')
+    expect(text).toContain('Ventas sin artículo                                                      $0.00   (no se muestra: es $0)')
+    expect(text).not.toContain('sin marca (')
+    expect(text).toContain('SV001TSN17')
+    expect(text).not.toContain('✗ REVISAR')
   })
 
   it('the period is YYYY-MM or the month of the cutoff; the sum of the brand pages is a SELECT of the month', () => {

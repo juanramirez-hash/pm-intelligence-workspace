@@ -4,7 +4,7 @@
 // without name, code nor model. It changes nothing.
 //
 // The rule of Juan: the total of the period includes EVERYTHING, as Marcas "Todas" does; the total of the Productos directory must be
-// the total of the period of Marcas "Todas". What the table does not list is shown as "Otras ventas sin artículo", never lost.
+// the total of the period of Marcas "Todas". What the table does not list is shown as "Ajustes y notas de crédito fuera del directorio" (articles) and "Ventas sin artículo" (lines that are not an article, only when it is not $0), never lost.
 //
 // It does not copy the rules: the Productos total is the one of loadProductDirectory (the very read of the endpoint), the Marcas one is
 // loadWindowRevenue (the function of the portfolio of Marcas, "Mes equivalente") and the sum of brand_period_metrics of the month (what
@@ -25,7 +25,7 @@ import { normalizeBrandKey } from '../middleware/requireBrandScope.js'
 import { loadWindowRevenue } from '../services/brandsService.js'
 import { loadBusinessCalendar } from '../services/businessCalendar.js'
 import { loadDataCutoff } from '../services/myDayService.js'
-import { OTHER_SALES_LABEL, productWindows } from '../services/productRules.js'
+import { ADJUSTMENTS_LABEL, WITHOUT_PRODUCT_LABEL, productWindows } from '../services/productRules.js'
 import {
   linesWithoutProductQuery,
   loadInventoryView,
@@ -121,15 +121,20 @@ export function formatReconciliation(result, { scope, period, from, to, limit = 
     '',
     'Cómo se reparte el total de Productos:',
     row('Productos de la tabla', result.listed),
-    row(`Artículos fuera del directorio (${result.unlisted.products})`, result.unlisted.revenue, `   (positivas ${money(result.unlisted.positive)} · negativas ${money(result.unlisted.negative)})`),
-    row(`${OTHER_SALES_LABEL}: líneas que no son un producto`, result.otherSales.withoutProduct),
-    row(`    sin marca (${result.otherSales.noBrand.lines} líneas)`, result.otherSales.noBrand.revenue),
-    row(`    sin nombre, código ni modelo (${result.otherSales.noIdentity.lines} líneas)`, result.otherSales.noIdentity.revenue),
+    row(`${ADJUSTMENTS_LABEL} (${result.unlisted.products})`, result.unlisted.revenue, `   (positivas ${money(result.unlisted.positive)} · negativas ${money(result.unlisted.negative)})`),
+    // "Ventas sin artículo" only when it is not $0: otherwise nothing to tell (its parts are only listed when it exists).
+    ...(result.otherSales.withoutProduct !== 0
+      ? [
+        row(`${WITHOUT_PRODUCT_LABEL}: líneas que no son un producto`, result.otherSales.withoutProduct),
+        row(`    sin marca (${result.otherSales.noBrand.lines} líneas)`, result.otherSales.noBrand.revenue),
+        row(`    sin nombre, código ni modelo (${result.otherSales.noIdentity.lines} líneas)`, result.otherSales.noIdentity.revenue),
+      ]
+      : [row(`${WITHOUT_PRODUCT_LABEL}`, 0, '   (no se muestra: es $0)')]),
     row('    sin explicar (debe ser 0)', result.otherSales.unexplained, result.otherSales.unexplained === 0 ? '' : '  ✗ REVISAR'),
   ]
 
   if (result.topUnlisted.length > 0) {
-    lines.push('', `Artículos fuera del directorio, los ${Math.min(limit, result.topUnlisted.length)} de mayor venta absoluta (clave · marca · venta · última venta):`)
+    lines.push('', `${ADJUSTMENTS_LABEL}: los ${Math.min(limit, result.topUnlisted.length)} de mayor venta absoluta (clave · marca · venta · última venta):`)
 
     for (const item of result.topUnlisted.slice(0, limit)) {
       lines.push(`  ${String(item.itemCode ?? item.itemKey).slice(0, 44).padEnd(44)} ${String(item.brand ?? '—').slice(0, 22).padEnd(22)} ${money(item.revenue).padStart(18)}  ${item.lastSale ?? '—'}`)

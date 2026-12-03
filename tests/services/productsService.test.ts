@@ -203,17 +203,42 @@ describe('PR-001A the SQL of the directory', () => {
 
   it('"por recuperar": no manufacturers nor generic accounts, the minimum amount per customer, no sale in the 2 complete months', () => {
     expect(sql).toContain('brand_manufacturer_customers')
-    expect(sql).toContain('x.brand_key IS NULL OR x.brand_key = brand_key(l.brand)')
-    expect(sql).toContain('COUNT(*) FILTER (WHERE l.sale_date BETWEEN')
+    expect(sql).toContain('x.brand_key IS NULL OR x.brand_key = brand_key(f.brand)')
+    // The lines of a manufacturer or of a generic account do not count in the base nor in the inactive months.
+    expect(sql).toContain('SUM(l.revenue) FILTER (WHERE NOT l.excluded AND l.sale_date BETWEEN')
+    expect(sql).toContain('COUNT(*) FILTER (WHERE NOT l.excluded AND l.sale_date BETWEEN')
+    // A customer to recover: a base sale of the minimum and no sale (not excluded) in the 2 complete months.
+    expect(sql).toMatch(/COUNT\(\*\) FILTER \(WHERE p\.customer_id IS NOT NULL AND p\.base_revenue >= \$\d+ AND p\.inactive_rows = 0\) AS lost_customers/)
     expect(facts.values).toEqual(expect.arrayContaining(['2026-09-01', '2026-09-30', '2026-10-01', '2026-11-30', PRODUCT_RULES.minimumListedAmount]))
     expect(PRODUCT_RULES.minimumListedAmount).toBe(1000)
   })
 
-  it('without a "por recuperar" window the read still has its CTE (nothing breaks)', () => {
+  it('without a "por recuperar" window the read has no customers to recover and nothing breaks', () => {
     const noLoss = productFactsQuery(['UNVUNIVIEW'], { ...windows, loss: null })
+    const text = flat(noLoss.text)
 
-    expect(flat(noLoss.text)).toContain('lost AS (SELECT NULL::TEXT AS item_key')
+    expect(text).toContain('0::BIGINT AS lost_customers')
+    expect(text).toContain('NULL::NUMERIC AS base_revenue')
+    expect(text).not.toContain('brand_manufacturer_customers')
     expect(placeholdersAreConsistent(noLoss)).toEqual({ unused: [], above: [] })
+  })
+
+  it('PASO 0: the lines are read ONCE (product x customer pairs), the customers are a count of pairs, not a COUNT(DISTINCT)', () => {
+    // "FROM line l" only in the pair CTE: line is read by ONE CTE, so it is not materialized (before it was read by agg and by lost).
+    expect(sql.match(/FROM line l/g)).toHaveLength(1)
+    expect(sql).toContain('pair AS (')
+    expect(sql).toContain('GROUP BY l.product_id, l.customer_id')
+    expect(sql).toContain('FROM pair p GROUP BY p.product_id')
+    expect(sql).not.toContain('lost AS (')
+    expect(sql).not.toMatch(/COUNT\(DISTINCT/)
+    // The customers of the period: the pairs with a sale in it.
+    expect(sql).toContain('COUNT(*) FILTER (WHERE p.customer_id IS NOT NULL AND p.current_rows > 0) AS customers')
+  })
+
+  it('PASO 0: the answer has the same columns as before (the rules and the merge read them unchanged)', () => {
+    for (const column of ['item_key', 'item_code', 'model', 'brand', 'brand_key', 'revenue', 'current_rows', 'quantity', 'customers', 'previous_revenue', 'previous_rows', 'last_sale', 'demand_units', 'demand_revenue', 'in_universe', 'commercial_status', 'description', 'in_master', 'lost_customers']) {
+      expect(sql, column).toMatch(new RegExp(`(agg\\.${column}|AS ${column}|master_info\\.${column})`))
+    }
   })
 
   it('every statement has a consistent set of parameters (PostgreSQL refuses an unused one)', () => {

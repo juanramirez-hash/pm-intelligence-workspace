@@ -1,6 +1,12 @@
+# 0.57.0-PR-001A-HOTFIX2 (decisions) Productos: labels and Paso 0
+
+- Labels: what the total has besides the table is "Ajustes y notas de crédito fuera del directorio" (articles with no positive sale and no stock) and "Ventas sin artículo", this one only when it is not $0.
+- Paso 0 of the 047 (no migration): the directory statement reads the lines once, by product x customer (a count of pairs instead of `COUNT(DISTINCT)`, the customers to recover from the same pairs, no `lost` CTE, `line` not materialized twice). Same answer; `measureProducts.js` times before and after per view and proves the result is identical.
+- No migrations; the 047 is only done if "Todas" stays over 1.2 s.
+
 # 0.57.0-PR-001A-HOTFIX2 Productos: the total of the period is ALL the sales
 
-- The total of the period of the directory is ALL the sales of the view, the rule and the very function of Marcas (`loadWindowRevenue`): `kpis.revenue`, its variation and the Top 10 share are over it. It is split into the products of the table (`kpis.listed`), the articles outside the directory and "Otras ventas sin artículo" (lines with no name, code nor model, or no brand): `kpis.otherSales`. Nothing is lost.
+- The total of the period of the directory is ALL the sales of the view, the rule and the very function of Marcas (`loadWindowRevenue`): `kpis.revenue`, its variation and the Top 10 share are over it. It is split into the products of the table (`kpis.listed`), the articles outside the directory and "Ajustes y notas de crédito fuera del directorio" y "Ventas sin artículo" (esta solo si no es $0) (lines with no name, code nor model, or no brand): `kpis.otherSales`. Nothing is lost.
 - New read-only script `server/scripts/reconcileProductsTotal.js` (the Productos total, the Marcas totals, their difference and the lines that explain it). The simulation compares what is a product and reports apart the products of the browser that the directory does not list; the measure times the total and tells how big the identity is.
 - Design (not implemented) of the migration 047: `docs/PR-001_047_DISENO_IDENTIDAD_PERSISTIDA.md`.
 - No migrations.

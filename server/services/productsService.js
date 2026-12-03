@@ -127,7 +127,7 @@ export function ownerScopeKeys(brandKeys) {
 }
 
 /** How a line of sales_facts finds the canonical product of its identity tuple. */
-const LINE_JOIN = `JOIN identity_map m
+export const LINE_JOIN = `JOIN identity_map m
        ON m.raw_brand = COALESCE(f.brand, '')
       AND m.raw_product_name = COALESCE(f.product_name, '')
       AND m.raw_product_code = COALESCE(f.product_code, '')
@@ -219,6 +219,12 @@ const NOT_MANUFACTURER = (line) => `NOT EXISTS (
  * reads (the revenue and the rest of the period and of the comparable window, the last sale, the 3 months of demand, whether
  * it is in the 12-month universe) and the customers to recover. The Product Master gives the A-E status, the description, the
  * model and the BRAND; an article that sold but is not in the master has no status A-E ("—") and keeps the line's brand.
+ *
+ * PASO 0 (PR-001A, Juan): the lines are read ONCE. They are grouped by product x customer (`pair`: every sum of the window of the
+ * product for that customer, and the base and inactive sales of "por recuperar" without the manufacturers), and the product row
+ * (`agg`) is the sum of its pairs: the customers of the period are the pairs with a sale in it (a count of rows, not a
+ * COUNT(DISTINCT) that sorts inside every group) and the customers to recover are the pairs that meet the rule. `line` is read by
+ * one CTE only, so it is not materialized. The answer is the same as before the change (measureProducts compares them).
  */
 export function productFactsQuery(brandKeys, windows) {
   const comparison = windows.comparison
@@ -240,8 +246,12 @@ export function productFactsQuery(brandKeys, windows) {
       const demandFrom = push(demand?.from ?? comparison.currentFrom)
       const demandTo = push(demand?.to ?? comparison.currentTo)
       const current = `l.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE`
+      const previous = `l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE`
+      const demandWindow = `l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE`
       const dates = windows.loss ? loss(windows) : null
-      const lostCte = dates
+      // "Por recuperar": the lines of a manufacturer or a generic account (044/045) do not count, and only the lines of the
+      // base and inactive months are asked (the exclusion is a lookup in a tiny table: only where it matters).
+      const lossPieces = dates
         ? (() => {
           const baseFrom = push(dates.baseFrom)
           const baseTo = push(dates.baseTo)
@@ -249,30 +259,34 @@ export function productFactsQuery(brandKeys, windows) {
           const inactiveTo = push(dates.inactiveTo)
           const minimum = push(PRODUCT_RULES.minimumListedAmount)
 
-          return `lost AS (
-        SELECT q.item_key, COUNT(*) AS customers
-          FROM (
-            SELECT l.product_id AS item_key, l.customer_id
-              FROM line l
-             WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${inactiveTo}::DATE
-               AND ${HAS_CUSTOMER('l.customer_id')}
-               AND ${NOT_MANUFACTURER('l')}
-             GROUP BY l.product_id, l.customer_id
-            HAVING SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE) >= ${minimum}
-               AND COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${inactiveFrom}::DATE AND ${inactiveTo}::DATE) = 0) q
-         GROUP BY q.item_key)`
+          return {
+            excluded: `CASE WHEN NULLIF(BTRIM(f.customer_id), '') IS NOT NULL AND f.sale_date BETWEEN ${baseFrom}::DATE AND ${inactiveTo}::DATE
+                        THEN EXISTS (SELECT 1 FROM brand_manufacturer_customers x
+                                      WHERE x.customer_id = f.customer_id AND (x.brand_key IS NULL OR x.brand_key = brand_key(f.brand)))
+                        ELSE FALSE END`,
+            base: `SUM(l.revenue) FILTER (WHERE NOT l.excluded AND l.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE)`,
+            inactive: `COUNT(*) FILTER (WHERE NOT l.excluded AND l.sale_date BETWEEN ${inactiveFrom}::DATE AND ${inactiveTo}::DATE)`,
+            lost: `COUNT(*) FILTER (WHERE p.customer_id IS NOT NULL AND p.base_revenue >= ${minimum} AND p.inactive_rows = 0)`,
+          }
         })()
-        : 'lost AS (SELECT NULL::TEXT AS item_key, 0::BIGINT AS customers WHERE FALSE)'
+        : {
+          excluded: 'FALSE',
+          base: 'NULL::NUMERIC',
+          inactive: '0::BIGINT',
+          lost: '0::BIGINT',
+        }
 
       return `,
       line AS (
-        SELECT m.product_id, f.sale_date, f.revenue, f.quantity, f.customer_id, f.brand,
-               f.product_name, f.product_code, f.model
+        SELECT m.product_id, f.sale_date, f.revenue, f.quantity, NULLIF(BTRIM(f.customer_id), '') AS customer_id, f.brand,
+               f.product_name, f.product_code, f.model,
+               ${lossPieces.excluded} AS excluded
           FROM sales_facts f
           ${LINE_JOIN}
          WHERE ${lineFilter}),
-      agg AS (
-        SELECT l.product_id AS item_key,
+      pair AS (
+        SELECT l.product_id,
+               l.customer_id,
                MIN(NULLIF(BTRIM(l.product_name), '')) AS line_name,
                MIN(NULLIF(BTRIM(l.product_code), '')) AS line_code,
                MAX(NULLIF(BTRIM(l.model), '')) AS line_model,
@@ -280,15 +294,35 @@ export function productFactsQuery(brandKeys, windows) {
                COALESCE(SUM(l.revenue) FILTER (WHERE ${current}), 0) AS revenue,
                COUNT(*) FILTER (WHERE ${current}) AS current_rows,
                COALESCE(SUM(l.quantity) FILTER (WHERE ${current}), 0) AS quantity,
-               COUNT(DISTINCT NULLIF(BTRIM(l.customer_id), '')) FILTER (WHERE ${current}) AS customers,
-               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE), 0) AS previous_revenue,
-               COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE) AS previous_rows,
-               MAX(l.sale_date) FILTER (WHERE l.revenue > 0 AND l.sale_date <= ${currentTo}::DATE)::TEXT AS last_sale,
-               COALESCE(SUM(l.quantity) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_units,
-               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_revenue,
-               COALESCE(BOOL_OR(l.revenue > 0 AND l.sale_date BETWEEN ${universe}::DATE AND ${currentTo}::DATE), FALSE) AS in_universe
+               COALESCE(SUM(l.revenue) FILTER (WHERE ${previous}), 0) AS previous_revenue,
+               COUNT(*) FILTER (WHERE ${previous}) AS previous_rows,
+               MAX(l.sale_date) FILTER (WHERE l.revenue > 0 AND l.sale_date <= ${currentTo}::DATE) AS last_sale,
+               COALESCE(SUM(l.quantity) FILTER (WHERE ${demandWindow}), 0) AS demand_units,
+               COALESCE(SUM(l.revenue) FILTER (WHERE ${demandWindow}), 0) AS demand_revenue,
+               COALESCE(BOOL_OR(l.revenue > 0 AND l.sale_date BETWEEN ${universe}::DATE AND ${currentTo}::DATE), FALSE) AS in_universe,
+               ${lossPieces.base} AS base_revenue,
+               ${lossPieces.inactive} AS inactive_rows
           FROM line l
-         GROUP BY l.product_id),
+         GROUP BY l.product_id, l.customer_id),
+      agg AS (
+        SELECT p.product_id AS item_key,
+               MIN(p.line_name) AS line_name,
+               MIN(p.line_code) AS line_code,
+               MAX(p.line_model) AS line_model,
+               MAX(p.line_brand) AS line_brand,
+               SUM(p.revenue) AS revenue,
+               SUM(p.current_rows) AS current_rows,
+               SUM(p.quantity) AS quantity,
+               COUNT(*) FILTER (WHERE p.customer_id IS NOT NULL AND p.current_rows > 0) AS customers,
+               SUM(p.previous_revenue) AS previous_revenue,
+               SUM(p.previous_rows) AS previous_rows,
+               MAX(p.last_sale)::TEXT AS last_sale,
+               SUM(p.demand_units) AS demand_units,
+               SUM(p.demand_revenue) AS demand_revenue,
+               BOOL_OR(p.in_universe) AS in_universe,
+               ${lossPieces.lost} AS lost_customers
+          FROM pair p
+         GROUP BY p.product_id),
       master_info AS (
         SELECT x.name_key,
                MAX(x.name) AS name,
@@ -299,8 +333,7 @@ export function productFactsQuery(brandKeys, windows) {
           FROM (SELECT p.name, p.brand, p.model, p.description, p.commercial_status, ${normalizeSql('p.name')} AS name_key
                   FROM products p) x
          WHERE x.name_key IS NOT NULL
-         GROUP BY x.name_key),
-      ${lostCte}
+         GROUP BY x.name_key)
       SELECT agg.item_key,
              COALESCE(master_info.name, agg.line_name, agg.line_code, agg.line_model) AS item_code,
              COALESCE(master_info.model, agg.line_model) AS model,
@@ -310,10 +343,9 @@ export function productFactsQuery(brandKeys, windows) {
              agg.last_sale, agg.demand_units, agg.demand_revenue, agg.in_universe,
              master_info.commercial_status, master_info.description,
              (master_info.name_key IS NOT NULL) AS in_master,
-             COALESCE(lost.customers, 0) AS lost_customers
+             agg.lost_customers
         FROM agg
-        LEFT JOIN master_info ON master_info.name_key = agg.item_key
-        LEFT JOIN lost ON lost.item_key = agg.item_key`
+        LEFT JOIN master_info ON master_info.name_key = agg.item_key`
     },
   })
 }

@@ -1,6 +1,6 @@
 # PR-001 · Migración 047: diseño para que "Todas" de Productos baje de 1 s
 
-Estado: **DISEÑO, sin implementar** (pedido de Juan en PR-001A-HOTFIX2: "antes de implementarla dame el diseño y la estimación de
+Estado: **DISEÑO, sin implementar**. Decisión de Juan: se hace PRIMERO el Paso 0 (§4.3, ya implementado, sin migración) y se mide en producción; solo si el directorio de "Todas" queda por encima de **1.2 s** se pasa a la 047. El resto del documento sigue vigente para ese caso (pedido de Juan en PR-001A-HOTFIX2: "antes de implementarla dame el diseño y la estimación de
 tiempos con base en el EXPLAIN"). Dic 2026.
 
 ## 1. Lo que se midió (producción, nov 2026, sin EXPLAIN todavía)
@@ -98,7 +98,7 @@ Con A el directorio de Todas sigue sobre 1 s porque la identidad ya no es el cue
   meses completos) y los clientes distintos de los 12 meses; saca el `COUNT(DISTINCT)` y la anti-unión de la pasada por líneas.
 - Mismo refresh y mismo guardia de frescura. Más tamaño y más tiempo de cierre (**~3–5 s extra por importación**).
 
-### 4.3 Paso 0 (sin migración, a probar antes)
+### 4.3 Paso 0 (sin migración): HECHO en PR-001A-HOTFIX2, pendiente de medir
 
 Dos cambios de SQL que no tocan el esquema y que pueden bastar por sí solos o reducir lo que A y B tienen que ganar:
 
@@ -106,7 +106,7 @@ Dos cambios de SQL que no tocan el esquema y que pueden bastar por sí solos o r
    leen de la misma preagregación.
 2. Que `line` no se materialice dos veces.
 
-No se hacen sin tu visto bueno: son cambios de SQL que no puedo ejecutar aquí.
+Implementados (`productFactsQuery`): la sentencia de antes se conserva en `measureProducts.js` (`legacyProductFactsQuery`) para medir el antes y el después en la misma corrida y comprobar que la respuesta es idéntica.
 
 ## 5. Estimación de tiempos (Todas; un PM no cambia: 0.50 s y 0.08 s)
 

@@ -262,7 +262,8 @@ describe('PR-001A the simulation', () => {
 
     const text = formatProductSimulationReport(report)
 
-    expect(text).toContain('Otras ventas sin artículo (el navegador no las asigna a ningún producto): $1,234.50')
+    expect(text).toContain('Ventas sin artículo (el navegador no las asigna a ningún producto): $1,234.50')
+    expect(text).toContain('como ajustes y notas de crédito fuera del directorio')
     expect(text).toContain('Productos de hoy que el directorio no lista: 1')
     expect(text).toContain('INF Productos de hoy que el directorio no lista')
   })

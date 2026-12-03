@@ -31,9 +31,12 @@ import { windowRevenueQuery } from '../services/brandsService.js'
 import { loadBusinessCalendar } from '../services/businessCalendar.js'
 import { loadDataCutoff } from '../services/myDayService.js'
 import { inventoryItemRecordsQuery, loadLatestImports } from '../services/myDayAvailabilityService.js'
+import { monthEnd } from '../services/metricPeriods.js'
 import { PRODUCT_RULES, productWindows } from '../services/productRules.js'
+import { normalizeSql } from '../services/salesAnalyticsService.js'
 import {
   identityOf,
+  LINE_JOIN,
   identityStatement,
   loadProductDirectory,
   loadProductFicha,
@@ -101,6 +104,190 @@ export const IDENTITY_SIZE_QUERY = `
 
 const number = (value) => (value === null || value === undefined ? '—' : Math.round(Number(value)).toLocaleString('es-MX'))
 
+// -- The directory statement BEFORE the Paso 0 (the one of PR-001A-HOTFIX1), kept ONLY to time and compare it with the current one ----------
+// It reads the lines twice (the `line` CTE is read by `agg` and by `lost`, so it is materialized) and counts the customers with
+// COUNT(DISTINCT). It is not used by any endpoint: delete it once the Paso 0 is accepted.
+
+const legacyLoss = (windows) => ({
+  baseFrom: `${windows.loss.baseFrom}-01`,
+  baseTo: monthEnd(windows.loss.baseTo),
+  inactiveFrom: `${windows.loss.inactiveFrom}-01`,
+  inactiveTo: monthEnd(windows.loss.inactiveTo),
+})
+
+const HAS_CUSTOMER = (column) => `NULLIF(BTRIM(${column}), '') IS NOT NULL`
+
+const NOT_MANUFACTURER = (line) => `NOT EXISTS (
+            SELECT 1 FROM brand_manufacturer_customers x
+             WHERE x.customer_id = ${line}.customer_id AND (x.brand_key IS NULL OR x.brand_key = brand_key(${line}.brand)))`
+
+export function legacyProductFactsQuery(brandKeys, windows) {
+  const comparison = windows.comparison
+  const demand = windows.demand
+  const universeFrom = `${windows.universe.from}-01`
+  const scanFrom = [comparison.previousFrom, universeFrom, demand?.from].filter(Boolean).sort()[0]
+  const scanTo = [comparison.currentTo, demand?.to].filter(Boolean).sort().at(-1)
+
+  return identityStatement({
+    brandKeys,
+    from: scanFrom,
+    to: scanTo,
+    tail: ({ push, lineFilter }) => {
+      const currentFrom = push(comparison.currentFrom)
+      const currentTo = push(comparison.currentTo)
+      const previousFrom = push(comparison.previousFrom)
+      const previousTo = push(comparison.previousTo)
+      const universe = push(universeFrom)
+      const demandFrom = push(demand?.from ?? comparison.currentFrom)
+      const demandTo = push(demand?.to ?? comparison.currentTo)
+      const current = `l.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE`
+      const dates = windows.loss ? legacyLoss(windows) : null
+      const lostCte = dates
+        ? (() => {
+          const baseFrom = push(dates.baseFrom)
+          const baseTo = push(dates.baseTo)
+          const inactiveFrom = push(dates.inactiveFrom)
+          const inactiveTo = push(dates.inactiveTo)
+          const minimum = push(PRODUCT_RULES.minimumListedAmount)
+
+          return `lost AS (
+        SELECT q.item_key, COUNT(*) AS customers
+          FROM (
+            SELECT l.product_id AS item_key, l.customer_id
+              FROM line l
+             WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${inactiveTo}::DATE
+               AND ${HAS_CUSTOMER('l.customer_id')}
+               AND ${NOT_MANUFACTURER('l')}
+             GROUP BY l.product_id, l.customer_id
+            HAVING SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE) >= ${minimum}
+               AND COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${inactiveFrom}::DATE AND ${inactiveTo}::DATE) = 0) q
+         GROUP BY q.item_key)`
+        })()
+        : 'lost AS (SELECT NULL::TEXT AS item_key, 0::BIGINT AS customers WHERE FALSE)'
+
+      return `,
+      line AS (
+        SELECT m.product_id, f.sale_date, f.revenue, f.quantity, f.customer_id, f.brand,
+               f.product_name, f.product_code, f.model
+          FROM sales_facts f
+          ${LINE_JOIN}
+         WHERE ${lineFilter}),
+      agg AS (
+        SELECT l.product_id AS item_key,
+               MIN(NULLIF(BTRIM(l.product_name), '')) AS line_name,
+               MIN(NULLIF(BTRIM(l.product_code), '')) AS line_code,
+               MAX(NULLIF(BTRIM(l.model), '')) AS line_model,
+               MAX(l.brand) AS line_brand,
+               COALESCE(SUM(l.revenue) FILTER (WHERE ${current}), 0) AS revenue,
+               COUNT(*) FILTER (WHERE ${current}) AS current_rows,
+               COALESCE(SUM(l.quantity) FILTER (WHERE ${current}), 0) AS quantity,
+               COUNT(DISTINCT NULLIF(BTRIM(l.customer_id), '')) FILTER (WHERE ${current}) AS customers,
+               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE), 0) AS previous_revenue,
+               COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE) AS previous_rows,
+               MAX(l.sale_date) FILTER (WHERE l.revenue > 0 AND l.sale_date <= ${currentTo}::DATE)::TEXT AS last_sale,
+               COALESCE(SUM(l.quantity) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_units,
+               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_revenue,
+               COALESCE(BOOL_OR(l.revenue > 0 AND l.sale_date BETWEEN ${universe}::DATE AND ${currentTo}::DATE), FALSE) AS in_universe
+          FROM line l
+         GROUP BY l.product_id),
+      master_info AS (
+        SELECT x.name_key,
+               MAX(x.name) AS name,
+               MAX(x.brand) AS brand,
+               MAX(NULLIF(BTRIM(x.model), '')) AS model,
+               MAX(NULLIF(BTRIM(x.description), '')) AS description,
+               MAX(NULLIF(BTRIM(x.commercial_status), '')) AS commercial_status
+          FROM (SELECT p.name, p.brand, p.model, p.description, p.commercial_status, ${normalizeSql('p.name')} AS name_key
+                  FROM products p) x
+         WHERE x.name_key IS NOT NULL
+         GROUP BY x.name_key),
+      ${lostCte}
+      SELECT agg.item_key,
+             COALESCE(master_info.name, agg.line_name, agg.line_code, agg.line_model) AS item_code,
+             COALESCE(master_info.model, agg.line_model) AS model,
+             COALESCE(master_info.brand, agg.line_brand) AS brand,
+             brand_key(COALESCE(master_info.brand, agg.line_brand)) AS brand_key,
+             agg.revenue, agg.current_rows, agg.quantity, agg.customers, agg.previous_revenue, agg.previous_rows,
+             agg.last_sale, agg.demand_units, agg.demand_revenue, agg.in_universe,
+             master_info.commercial_status, master_info.description,
+             (master_info.name_key IS NOT NULL) AS in_master,
+             COALESCE(lost.customers, 0) AS lost_customers
+        FROM agg
+        LEFT JOIN master_info ON master_info.name_key = agg.item_key
+        LEFT JOIN lost ON lost.item_key = agg.item_key`
+    },
+  })
+}
+
+/** The two statements of the Paso 0, by the name they have in the output. */
+export const STEP_ZERO_BEFORE = 'Directorio · ventas por producto canónico (ANTES del Paso 0, referencia)'
+export const STEP_ZERO_AFTER = 'Directorio · ventas por producto canónico, maestro y clientes por recuperar'
+
+const NUMERIC_FIELDS = ['revenue', 'current_rows', 'quantity', 'customers', 'previous_revenue', 'previous_rows', 'demand_units', 'demand_revenue', 'lost_customers']
+const EXACT_FIELDS = ['item_code', 'model', 'brand', 'brand_key', 'last_sale', 'in_universe', 'commercial_status', 'description', 'in_master']
+
+/**
+ * The rows of the directory statement before and after the Paso 0, product by product: the answer must be the SAME (the Paso 0 only
+ * changes how it is computed). Amounts compare with a tolerance of half a cent; the rest, exactly.
+ */
+export function compareFactsRows(before, after) {
+  const byKey = (rows) => new Map(rows.map((row) => [row.item_key, row]))
+  const left = byKey(before)
+  const right = byKey(after)
+  const different = []
+
+  for (const [key, row] of left) {
+    const other = right.get(key)
+
+    if (!other) {
+      continue
+    }
+
+    for (const field of NUMERIC_FIELDS) {
+      if (Math.abs(Number(row[field] ?? 0) - Number(other[field] ?? 0)) > 0.005) {
+        different.push({ key, field, before: Number(row[field] ?? 0), after: Number(other[field] ?? 0) })
+      }
+    }
+
+    for (const field of EXACT_FIELDS) {
+      if ((row[field] ?? null) !== (other[field] ?? null)) {
+        different.push({ key, field, before: row[field] ?? null, after: other[field] ?? null })
+      }
+    }
+  }
+
+  const onlyBefore = [...left.keys()].filter((key) => !right.has(key))
+  const onlyAfter = [...right.keys()].filter((key) => !left.has(key))
+
+  return {
+    products: new Set([...left.keys(), ...right.keys()]).size,
+    onlyBefore,
+    onlyAfter,
+    different,
+    identical: onlyBefore.length === 0 && onlyAfter.length === 0 && different.length === 0,
+  }
+}
+
+/** The before and after of the Paso 0 for one view: the times of the last run, the change and whether the answer is the same. */
+export function formatStepZero(view, before, after, comparison) {
+  const last = (ms) => ms.at(-1)
+  const change = last(before.ms) > 0 ? Math.round(((last(after.ms) - last(before.ms)) / last(before.ms)) * 100) : 0
+  const lines = [
+    `  Paso 0 · ${view}`,
+    `    antes   ${before.ms.map((ms) => `${ms} ms`).join(' / ')}`,
+    `    después ${after.ms.map((ms) => `${ms} ms`).join(' / ')}   (${change > 0 ? '+' : ''}${change} % en la última corrida${last(after.ms) > SLOW_THRESHOLD_MS ? ' · todavía MÁS DE 1 s' : ''})`,
+    comparison.identical
+      ? `    resultado IDÉNTICO: ${number(comparison.products)} productos, 0 diferencias`
+      : `    resultado DISTINTO ✗: ${number(comparison.different.length)} campos distintos, ${number(comparison.onlyBefore.length)} productos solo antes, ${number(comparison.onlyAfter.length)} solo después`,
+  ]
+
+  for (const item of comparison.different.slice(0, 5)) {
+    lines.push(`      ${item.key} · ${item.field}: antes ${item.before} · después ${item.after}`)
+  }
+
+  return lines.join('\n')
+}
+
 /**
  * The statements of the directory and of the ficha, by name: the same builders the reads use. `identity` = the identity tuples
  * of the product of the ficha (productIdentityQuery); without them only the directory and the identity of the product are timed.
@@ -113,7 +300,8 @@ export function statementsToMeasure({ brandKeys, windows, itemKey = null, identi
       to: windows.comparison.currentTo,
       tail: () => 'SELECT COUNT(*) FROM identity_map',
     })],
-    ['Directorio · ventas por producto canónico, maestro y clientes por recuperar', productFactsQuery(brandKeys, windows)],
+    [STEP_ZERO_AFTER, productFactsQuery(brandKeys, windows)],
+    [STEP_ZERO_BEFORE, legacyProductFactsQuery(brandKeys, windows)],
     importId ? ['Directorio · existencia comercial y de proyectos (cargador de Mi día)', inventoryItemRecordsQuery(importId, brandKeys)] : null,
     // PR-001A-HOTFIX2: the total of the period is ALL the sales, the very function of the portfolio of Marcas.
     ['Directorio · venta total del periodo (la de Marcas)', windowRevenueQuery(brandKeys, [
@@ -303,10 +491,23 @@ async function main() {
         ? identityOf((await pool.query(identityQuery.text, identityQuery.values)).rows)
         : null
 
+      const timings = new Map()
+
       for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope })) {
         const { ms, rows: count } = await timed(pool, query, runs)
 
+        timings.set(name, { ms, rows: count })
         statementLines.push(`  ${name.padEnd(52)} ${ms.map((value) => `${value} ms`).join(' / ')} · ${number(count)} filas${ms.at(-1) > SLOW_THRESHOLD_MS ? '  → MÁS DE 1 s' : ''}`)
+      }
+
+      // The Paso 0: the same statement before and after, on the same data, and the proof that the answer did not change.
+      if (timings.has(STEP_ZERO_BEFORE) && timings.has(STEP_ZERO_AFTER)) {
+        const before = legacyProductFactsQuery(view.brandKeys, windows)
+        const after = productFactsQuery(view.brandKeys, windows)
+        const beforeRows = (await pool.query(before.text, before.values)).rows
+        const afterRows = (await pool.query(after.text, after.values)).rows
+
+        statementLines.push('', formatStepZero(view.label, timings.get(STEP_ZERO_BEFORE), timings.get(STEP_ZERO_AFTER), compareFactsRows(beforeRows, afterRows)))
       }
 
       statementLines.push('')

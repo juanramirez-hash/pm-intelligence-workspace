@@ -119,7 +119,7 @@ export const PRODUCT_RULES = Object.freeze({
     identity:
       'Producto = la conciliación de las ventas con el Product Master: Name, luego código, luego marca + modelo (la misma regla que el modelo del navegador y Sales Analytics). Lo que coincide toma la marca, el modelo y el estatus del maestro; lo que no está en el maestro se agrupa por Name + la marca de la línea y nunca junta marcas distintas (clave SALES::marca::nombre); lo ambiguo queda aparte (AMBIGUOUS::).',
     total:
-      'El total del periodo es TODA la venta de la vista, la misma que Marcas (Mes equivalente, Todas o Mis marcas), no solo la de los productos de la tabla. Se reparte en: productos de la tabla, artículos fuera del directorio (sin venta positiva en 12 meses ni existencia: casi siempre notas de crédito o descuentos) y otras ventas sin artículo (líneas sin nombre, código ni modelo, o sin marca). Nada se pierde.',
+      'El total del periodo es TODA la venta de la vista, la misma que Marcas (Mes equivalente, Todas o Mis marcas), no solo la de los productos de la tabla. Se reparte en: productos de la tabla, "Ajustes y notas de crédito fuera del directorio" (artículos sin venta positiva en 12 meses ni existencia) y "Ventas sin artículo" (líneas sin nombre, código ni modelo, o sin marca; solo se muestra si es distinta de $0). Nada se pierde.',
     state:
       'Estado: Nuevo = estatus comercial E del Product Master, siempre (aunque no tenga venta en 2 meses); Activo = venta en los últimos 2 meses (el periodo y el anterior); Dormido = 2 meses o más sin venta. El estatus A–E se muestra aparte, como viene del maestro.',
     universe:
@@ -143,8 +143,13 @@ export const PRODUCT_STATE_LABELS = Object.freeze({
   dormant: 'Dormido',
 })
 
-/** The label of the sales that are not a product of the table (PR-001A-HOTFIX2): they are part of the total, never lost. */
-export const OTHER_SALES_LABEL = 'Otras ventas sin artículo'
+/**
+ * The labels of what the total has besides the products of the table (PR-001A-HOTFIX2, Juan): the articles that are not in the directory
+ * (no positive sale in 12 months and no stock) are "adjustments and credit notes"; the lines that cannot be an article are "sales without
+ * article", shown only when it is not $0. Both are part of the total, never lost.
+ */
+export const ADJUSTMENTS_LABEL = 'Ajustes y notas de crédito fuera del directorio'
+export const WITHOUT_PRODUCT_LABEL = 'Ventas sin artículo'
 
 export const ATTENTION_LABELS = Object.freeze({
   out_of_stock: 'Agotado con demanda',
@@ -343,9 +348,11 @@ const money = (value) => {
  * without product). It is split into what the directory shows and what it does not, so the figures add up and nothing is
  * lost (PR-001A-HOTFIX2, Juan):
  *   - listed: the products of the directory (the universe of the table);
- *   - unlisted: articles that are not in the directory (no positive sale in 12 months and no stock: credit notes, discounts);
- *   - withoutProduct: lines that cannot be a product (no name, code nor model, or no brand).
- * "Otras ventas sin artículo" = unlisted + withoutProduct, with its two parts.
+ *   - unlisted: "Ajustes y notas de crédito fuera del directorio": articles that are not in the directory (no positive sale in 12
+ *     months and no stock);
+ *   - withoutProduct: "Ventas sin artículo": lines that cannot be a product (no name, code nor model, or no brand); `visible` only
+ *     when it is not $0.
+ * otherSales.revenue = unlisted + withoutProduct (everything the table does not show).
  *
  * @param {{ total: number, previousTotal: number, listed: number, previousListed: number,
  *   unlisted: number, previousUnlisted: number, unlistedProducts?: number }} input
@@ -359,11 +366,16 @@ export function buildSalesTotals({ total, previousTotal, listed, previousListed,
     previousRevenue: money(previousTotal),
     listed: { revenue: money(listed), previousRevenue: money(previousListed) },
     otherSales: {
-      label: OTHER_SALES_LABEL,
       revenue: money(unlisted + withoutProduct),
       previousRevenue: money(previousUnlisted + previousWithoutProduct),
-      unlisted: { revenue: money(unlisted), previousRevenue: money(previousUnlisted), products: unlistedProducts },
-      withoutProduct: { revenue: money(withoutProduct), previousRevenue: money(previousWithoutProduct) },
+      unlisted: { label: ADJUSTMENTS_LABEL, revenue: money(unlisted), previousRevenue: money(previousUnlisted), products: unlistedProducts },
+      withoutProduct: {
+        label: WITHOUT_PRODUCT_LABEL,
+        revenue: money(withoutProduct),
+        previousRevenue: money(previousWithoutProduct),
+        // The label is only shown when there is something: $0 in both windows is nothing to tell.
+        visible: money(withoutProduct) !== 0 || money(previousWithoutProduct) !== 0,
+      },
     },
   }
 }
@@ -518,7 +530,7 @@ export function assembleProductDirectory(products, options) {
       revenue,
       previousRevenue,
       ...shownVariation(revenue, previousRevenue, declineEvaluable),
-      // What the products of the table add up to, and the rest of the total ("Otras ventas sin artículo").
+      // What the products of the table add up to, and the rest of the total (adjustments and sales without article).
       listed: options.totals?.listed ?? { revenue: listedRevenue, previousRevenue: listedPreviousRevenue },
       otherSales: options.totals?.otherSales ?? null,
       top10: {

@@ -120,7 +120,7 @@ export interface ProductSimulationReport {
     serverRevenue: number
     clientRevenue: number
     comparedWholeMonth: boolean
-    // ALL the sales of the view (Marcas) and the lines that are not a product ("Otras ventas sin artículo"), when the server says them.
+    // ALL the sales of the view (Marcas) and the lines that are not a product ("Ventas sin artículo"), when the server says them.
     totalRevenue: number | null
     otherSalesRevenue: number | null
     // The products of the browser with a revenue in the period that the directory does not list.
@@ -437,8 +437,8 @@ export function formatProductSimulationReport(report: ProductSimulationReport): 
       : `Directorio: servidor ${report.directory.serverProducts.toLocaleString('es-MX')} productos · la ventana del periodo no es el mes completo (mes abierto): la venta del directorio no se compara; el historial de 24 meses sí`,
     ...(report.directory.comparedWholeMonth && report.directory.totalRevenue !== null
       ? [
-        `Total del periodo del servidor (todas las ventas, como Marcas): ${money(report.directory.totalRevenue)} · Otras ventas sin artículo (el navegador no las asigna a ningún producto): ${money(report.directory.otherSalesRevenue ?? 0)}`,
-        `Productos de hoy que el directorio no lista: ${report.directory.notListed.products.toLocaleString('es-MX')} con una venta neta de ${money(report.directory.notListed.revenue)} (están en el total del servidor como artículos fuera del directorio)`,
+        `Total del periodo del servidor (todas las ventas, como Marcas): ${money(report.directory.totalRevenue)} · Ventas sin artículo (el navegador no las asigna a ningún producto): ${money(report.directory.otherSalesRevenue ?? 0)}`,
+        `Productos de hoy que el directorio no lista: ${report.directory.notListed.products.toLocaleString('es-MX')} con una venta neta de ${money(report.directory.notListed.revenue)} (están en el total del servidor como ajustes y notas de crédito fuera del directorio)`,
       ]
       : []),
     `Tiempos: carga ${report.seconds.loading.toFixed(1)} s · modelo ${report.seconds.model.toFixed(1)} s · comparación ${report.seconds.comparing.toFixed(1)} s`,
