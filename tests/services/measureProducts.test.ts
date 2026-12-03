@@ -1,0 +1,99 @@
+// PR-001A: the read-only measure of Productos (server/scripts/measureProducts.js): the periods and views it measures,
+// the statements it times (the same builders as the reads), the 1-second threshold and that it writes nothing.
+
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+import { EMPTY_CALENDAR } from '../../server/services/businessCalendar.js'
+import { productWindows } from '../../server/services/productRules.js'
+import {
+  LOCATIONS_QUERY,
+  SLOW_THRESHOLD_MS,
+  formatMeasurement,
+  periodToMeasure,
+  statementsToMeasure,
+  viewsToMeasure,
+} from '../../server/scripts/measureProducts.js'
+
+const SOURCE = readFileSync(join(process.cwd(), 'server', 'scripts', 'measureProducts.js'), 'utf8')
+const windows = productWindows('2026-12', '2026-12-16', EMPTY_CALENDAR)
+
+describe('PR-001A the measure: period and views', () => {
+  it('the period of the cutoff by default; YYYY-MM; anything else fails', () => {
+    expect(periodToMeasure(null, '2026-12-03')).toBe('2026-12')
+    expect(periodToMeasure('2026-11', '2026-12-03')).toBe('2026-11')
+    expect(() => periodToMeasure('all', '2026-12-03')).toThrow('--period debe ser YYYY-MM')
+  })
+
+  it('"Todas" always and the brands of a PM when they are given (Mis marcas)', () => {
+    expect(viewsToMeasure(null)).toEqual([{ label: 'Todas', brandKeys: null }])
+    expect(viewsToMeasure('UNVUNIVIEW, ZKTECO')[1]).toEqual({ label: 'Un PM (UNVUNIVIEW, ZKTECO)', brandKeys: ['UNVUNIVIEW', 'ZKTECO'] })
+  })
+})
+
+describe('PR-001A the measure times each statement of the directory and of the ficha', () => {
+  const names = (item: string | null) => statementsToMeasure({ brandKeys: ['UNVUNIVIEW'], windows, item, brandKey: 'UNVUNIVIEW', importId: 7, costScope: { mode: 'all' } }).map((statement) => statement.name)
+
+  it('the directory: the sales by article, the customers to recover and the stock; the ficha adds its four reads', () => {
+    expect(names(null)).toEqual([
+      'Directorio · ventas por artículo (12 meses)',
+      'Directorio · clientes por recuperar por artículo',
+      'Directorio · existencia comercial y de proyectos',
+    ])
+    expect(names('IPC-A1')).toEqual(expect.arrayContaining(['Ficha · 24 meses', 'Ficha · cifras de las ventanas', 'Ficha · clientes de 12 meses', 'Ficha · clientes que dejaron de comprarlo']))
+  })
+
+  it('without an inventory load the stock statement is not measured', () => {
+    const statements = statementsToMeasure({ brandKeys: null, windows, item: null, brandKey: null, importId: null, costScope: { mode: 'all' } })
+
+    expect(statements.map((statement) => statement.name)).not.toContain('Directorio · existencia comercial y de proyectos')
+  })
+
+  it('the statements are the very builders of the reads (same text, same values)', () => {
+    const [facts] = statementsToMeasure({ brandKeys: null, windows, item: null, brandKey: null, importId: null, costScope: { mode: 'all' } })
+
+    expect(facts!.query.text).toContain('in_universe')
+    expect(facts!.query.values[0]).toBeNull()
+  })
+})
+
+describe('PR-001A the measure prints the times and flags what passes a second', () => {
+  it('prints each view and statement with its runs, and marks the last run over 1 s', () => {
+    expect(SLOW_THRESHOLD_MS).toBe(1000)
+
+    const text = formatMeasurement([
+      { view: 'Todas', what: 'directorio', ms: [1500, 900], summary: '3 productos' },
+      { view: 'Todas', what: 'ficha de IPC-A1', ms: [200, 1200] },
+    ])
+
+    expect(text).toContain('Todas · directorio · 1500 ms / 900 ms')
+    expect(text).not.toMatch(/directorio · 1500 ms \/ 900 ms\s*→/)
+    expect(text).toContain('Todas · ficha de IPC-A1 · 200 ms / 1200 ms  → MÁS DE 1 s')
+    expect(text).toContain('3 productos')
+  })
+
+  it('lists the warehouses of the latest inventory load with the stock each holds', () => {
+    expect(LOCATIONS_QUERY).toContain('FROM inventory_snapshots')
+    expect(LOCATIONS_QUERY).toContain('GROUP BY location')
+  })
+
+  it('proposes the migration 047 only from a measured slow statement, never before', () => {
+    expect(SOURCE).toContain('migración 047')
+    expect(SOURCE).toContain('no hace falta la migración 047')
+  })
+})
+
+describe('PR-001A the measure is read only and has no copy of the rules', () => {
+  it('opens the database with the shared read-only opener and never imports the pool itself', () => {
+    expect(SOURCE).toContain('openReadOnlyPool')
+    expect(SOURCE).not.toMatch(/from '\.\.\/db\/pool\.js'/)
+  })
+
+  it('writes nothing (EXPLAIN ANALYZE of SELECTs only) and the numbers come from the reads of the endpoints', () => {
+    expect(SOURCE).not.toMatch(/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(TABLE|INDEX|VIEW)|DROP\s+|ALTER\s+TABLE|TRUNCATE)\b/i)
+    expect(SOURCE).toContain('loadProductDirectory')
+    expect(SOURCE).toContain('loadProductFicha')
+    expect(SOURCE).toContain('productFactsQuery')
+  })
+})

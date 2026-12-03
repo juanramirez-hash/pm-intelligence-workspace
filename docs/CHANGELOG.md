@@ -1,3 +1,12 @@
+# 0.57.0-PR-001A Productos, server side
+
+- New `GET /api/products` (directory: indicators, Top 10, table, filters by A-E status and "requieren atención", six orders, paging), `GET /api/products/export` (the Excel, server-built like the brand tabs) and `GET /api/products/:itemKey` (ficha: header with the substitutes and their stock, four indicators, 24 months with the cost rule of SEC-003D, stock by branch with the projects warehouse apart and the pending purchase orders, main customers with their real sale, customers that stopped buying it, signals with the body of "Crear acción"). No screens yet (PR-001B).
+- Rules in `productRules.js` (pure) and reads in `productsService.js`: state Nuevo (status E) / Activo (sale in the last 2 months) / Dormido; universe = products with a sale in the last 12 months plus every article with stock; concentration alert at 50 % of the 12-month sale of the product with the real sale of each customer; "requieren atención" = agotado con demanda, por agotarse (30 days), decline (-15 % from business day 10) or customers to recover (base of $1,000 each, no manufacturers). The availability, the windows, the exclusions and the item key are the ones of Mi día, Clientes and the brand pages (nothing is written twice).
+- The warehouse "002 CDMX : PROYECTOS" is shown apart: neither the available stock nor the coverage count it.
+- The browser model of Productos (health 0-100, fixed probabilities, BCG, adoption, Product Radar) is not a rule of the server.
+- New read-only scripts `server/scripts/measureProducts.js` (times, warehouses and EXPLAIN) and `simulateProducts` (`npm run build:simulation:products`: parity against the model of the browser, by type).
+- No migrations (the index of the migration 047 is proposed only from the measure in production). `/api/data/sales` and `/api/data/customers` are untouched.
+
 # 0.57.0-PRJ-001C Year over year of the project invoicing
 
 - New `GET /api/projects/year-over-year` and a panel in /projects ("Año contra año de la facturación de proyectos"): Mes equivalente, Acumulado YTD and Cierre anual with the columns of the portfolio of Marcas (year, year -1, year -2, vs year -1, vs year -2), the same windows and business-day calendar, for the project invoices of the scope and filters of the screen (Mis marcas / Todas, brand, PM, BD, executive, branch; stage and search do not apply).

@@ -2,6 +2,7 @@
 // external: the file is copied to server/scripts/ and finds them in server/node_modules.
 //   npm run build:simulation             C-001B: demand of Compras (server/scripts/simulatePurchasingDemand.entry.ts)
 //   npm run build:simulation:customers   CU-001A: Clientes (server/scripts/simulateCustomers.entry.ts)
+//   npm run build:simulation:products    PR-001A: Productos (server/scripts/simulateProducts.entry.ts)
 // See the header of each entry for how to run it.
 
 import {
@@ -15,10 +16,13 @@ import {
 const ENTRIES = {
   purchasing: { entry: 'server/scripts/simulatePurchasingDemand.entry.ts', file: 'simulatePurchasingDemand.mjs' },
   customers: { entry: 'server/scripts/simulateCustomers.entry.ts', file: 'simulateCustomers.mjs' },
+  products: { entry: 'server/scripts/simulateProducts.entry.ts', file: 'simulateProducts.mjs' },
 }
 
 export default defineConfig(({ mode }) => {
-  const selected = mode === 'customers' ? ENTRIES.customers : ENTRIES.purchasing
+  const selected = mode === 'customers'
+    ? ENTRIES.customers
+    : mode === 'products' ? ENTRIES.products : ENTRIES.purchasing
 
   return {
     define: appDefine,

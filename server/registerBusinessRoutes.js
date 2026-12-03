@@ -13,6 +13,7 @@ import { createBrandsRouter } from './routes/brands.js'
 import { createCustomerIntelligenceRouter } from './routes/customerIntelligence.js'
 import { createMyDayRouter } from './routes/myDay.js'
 import { createProjectAnalysisRouter } from './routes/projectAnalysis.js'
+import { createProductIntelligenceRouter } from './routes/productIntelligence.js'
 import { createDataStatusRouter } from './routes/dataStatus.js'
 import { createSearchRouter } from './routes/search.js'
 import { createImportBodyParser } from './http/requestLimits.js'
@@ -87,6 +88,15 @@ export function registerBusinessRoutes(app, pool) {
     requireAuth,
     authenticatedUser,
     createProjectAnalysisRouter(pool),
+  )
+
+  // PR-001: Productos (directory and ficha), served by the server. It is NOT /api/data/products (the Product Master).
+  // Rate limited in index.js.
+  app.use(
+    '/api/products',
+    requireAuth,
+    authenticatedUser,
+    createProductIntelligenceRouter(pool),
   )
 
   app.use(

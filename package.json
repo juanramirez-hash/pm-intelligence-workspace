@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:simulation": "vite build --config vite.simulation.config.ts",
     "build:simulation:customers": "vite build --config vite.simulation.config.ts --mode customers",
+    "build:simulation:products": "vite build --config vite.simulation.config.ts --mode products",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
