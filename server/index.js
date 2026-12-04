@@ -340,6 +340,12 @@ app.use(
   createApiRateLimit(),
 )
 
+// PR-001C: Calidad de producto.
+app.use(
+  '/api/data-quality',
+  createApiRateLimit(),
+)
+
 registerBusinessRoutes(app, pool)
 
 // C-001A: the catalog of the Data Center (summary of the 11 datasets, no rows). Same access as the

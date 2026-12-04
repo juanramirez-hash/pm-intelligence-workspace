@@ -53,7 +53,8 @@ describe('C-001A registry of datasets per route', () => {
     // C-001B: Compras downloads no sales: the demand per item comes aggregated from the server.
     expect(datasetsForRoute('purchasing')).toEqual(['purchases', 'purchase-requests', 'inventory', 'products', 'targets', 'purchasing-demand'])
     expect(datasetsForRoute('purchasing')).not.toContain('sales')
-    expect(datasetsForRoute('data-quality/products')).toEqual(['sales', 'products'])
+    // PR-001C: Calidad de producto reads GET /api/data-quality/products: no sales, no products.
+    expect(datasetsForRoute('data-quality/products')).toEqual([])
   })
 
   it('Inventario and the Laboratorio de precios download no sales; Actions, Configuración and Centro de datos download nothing', () => {
@@ -118,8 +119,8 @@ describe('C-001A nothing reads the datasets nobody needs', () => {
       [...readFileSync(file, 'utf8').matchAll(/useWorkspaceContext\(\s*'([^']+)',?\s*\)/g)]
         .map((match) => ({ file, route: match[1]! })))
 
-    // CU-001B: the two Clientes screens no longer ask for a context (8 became 6); PR-001B: neither do the two Productos screens (6 became 4).
-    expect(calls.length).toBeGreaterThanOrEqual(4)
+    // CU-001B: the two Clientes screens no longer ask for a context (8 became 6); PR-001B: neither do the two Productos screens (6 became 4); PR-001C: nor Calidad de producto (4 became 3).
+    expect(calls.length).toBeGreaterThanOrEqual(3)
     expect(calls.map((call) => call.route)).not.toEqual(expect.arrayContaining(['customers']))
     expect(calls.map((call) => call.route).filter((route) => route.startsWith('products'))).toEqual([])
 

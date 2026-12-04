@@ -43,10 +43,6 @@ import {
 } from './salesSegmentationQueries'
 
 import {
-  ProductIdentityQualityQueries,
-} from './productIdentityQualityQueries'
-
-import {
   InventoryQueries,
 } from './inventoryQueries'
 
@@ -130,9 +126,6 @@ export class BusinessRepository {
 
   readonly salesSegmentation:
     SalesSegmentationQueries
-
-  readonly productIdentityQuality:
-    ProductIdentityQualityQueries
 
   readonly inventory:
     InventoryQueries
@@ -230,11 +223,6 @@ export class BusinessRepository {
         model,
       )
 
-    this.productIdentityQuality =
-      new ProductIdentityQualityQueries(
-        model,
-      )
-
     this.inventory =
       new InventoryQueries(model)
 
@@ -300,14 +288,6 @@ export class BusinessRepository {
   getProducts():
   BusinessProduct[] {
     return this.product.getAll()
-  }
-
-  getProductReconciliationSummary() {
-    return this.product.getReconciliationSummary()
-  }
-
-  getProductIdentityQualityReport() {
-    return this.productIdentityQuality.getReport()
   }
 
   getInventoryPositions() {

@@ -91,10 +91,8 @@ import {
 
 import {
   buildProductSalesReconciliationIndex,
-  createProductSalesReconciliationSummary,
   getProductMasterName,
   reconcileSalesProduct,
-  registerProductSalesReconciliationResult,
 } from '../reconciliation'
 
 import type {
@@ -128,12 +126,6 @@ import {
 import {
   buildBusinessPrices,
 } from './buildBusinessPrices'
-
-import {
-  createProductIdentityQualityAccumulator,
-  finalizeProductIdentityQualityReport,
-  registerProductIdentityQualityResult,
-} from '../quality'
 
 function normalizeIdentifier(
   value: string | null,
@@ -1004,9 +996,6 @@ export function buildBusinessDataModel(
         BusinessSalesTransactionDocument
       >(),
 
-    productReconciliation:
-      createProductSalesReconciliationSummary(),
-
     inventoryPositions:
       new Map(),
 
@@ -1109,11 +1098,6 @@ export function buildBusinessDataModel(
 
   const productMaster =
     options.productMaster ?? []
-
-  const productIdentityQuality =
-    createProductIdentityQualityAccumulator(
-      productMaster.length,
-    )
 
   const productReconciliationIndex =
     buildProductSalesReconciliationIndex(
@@ -1285,19 +1269,6 @@ export function buildBusinessDataModel(
         row,
         productReconciliationIndex,
       )
-
-    if (model.productReconciliation) {
-      registerProductSalesReconciliationResult(
-        model.productReconciliation,
-        productReconciliation,
-      )
-    }
-
-    registerProductIdentityQualityResult(
-      productIdentityQuality,
-      row,
-      productReconciliation,
-    )
 
     const matchedProduct =
       productReconciliation.product
@@ -2178,11 +2149,6 @@ export function buildBusinessDataModel(
   model.priceScenarios = pricing.scenarios
   model.pricingSummary = pricing.summary
   model.pricingQualityIssues = pricing.qualityIssues
-
-  model.productIdentityQuality =
-    finalizeProductIdentityQualityReport(
-      productIdentityQuality,
-    )
 
   return model
 }

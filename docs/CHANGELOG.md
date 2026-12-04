@@ -1,3 +1,11 @@
+# 0.57.0-PR-001C Calidad de producto: served by the server
+
+- `GET /api/data-quality/products` and `/export` (Data Center roles): the gate, the coverage, the causes and the exceptions of the reconciliation of the sales with the Product Master, computed with the ONE cascade of identity (no copy) and kept in memory per import.
+- The gate has named constants and the screen shows them (Aprobado: rows >= 90 % and value >= 95 %; Condicionado: >= 75 % and >= 85 %); the inert `classifiedExceptionRate` is removed.
+- The cards say which ones are not exclusive ("Por Name" includes the historical ones and the warnings); the table of exceptions is paged with the total and a cause filter (no hidden cap of 100); the Excel has every exception and "Gross Profit" only with cost access (never 0); the outdated "Name no materializado / IQ-002" warning is gone.
+- The route has no datasets; no route of the registry downloads the sales any more.
+- Retired: `core/business/quality`, `ProductIdentityQualityQueries`, the per-row reconciliation summary and the unreachable labels. Parity simulation: `npm run build:simulation:quality`.
+
 # 0.57.0-PR-001B Productos: screens on the server
 
 - `/products` (directory) reads `GET /api/products` and `/products/:itemKey` (ficha) reads `GET /api/products/:itemKey`: no datasets, no `/api/data/*`. Mis marcas / Todas and period, 4 indicators (the total of the period with "Ajustes y notas de crédito fuera del directorio" and "Ventas sin artículo" only when it is not $0), Top 10, paged table (status A-E, state, reason chip, availability with the projects warehouse apart, coverage, sale, variation with the business day 10 rule, customers, last sale), search, status, "Requieren atención", order and Excel (`GET /api/products/export`).

@@ -13,10 +13,6 @@ import type {
 } from '../../../features/data-center/importers/sales/salesTypes'
 
 import {
-  BusinessRepository,
-} from '../repository'
-
-import {
   buildBusinessDataModel,
 } from './buildBusinessDataModel'
 
@@ -102,17 +98,6 @@ describe('IQ-002 buildBusinessDataModel reconciliation', () => {
     expect(model.products.get('CI-IPC-A')?.revenue).toBe(100)
     expect(model.products.get('CI-IPC-A')?.identitySource).toBe('product_master')
     expect(model.productPeriods.get('2026-06::CI-IPC-A')?.revenue).toBe(100)
-    expect(model.productReconciliation).toMatchObject({
-      totalRows: 1,
-      matchedRows: 1,
-      matchedByName: 1,
-      matchedByNameWithWarnings: 1,
-      matchedByErpCode: 0,
-      matchedByBrandAndModel: 0,
-      ambiguousRows: 0,
-      unmatchedRows: 0,
-      matchRate: 1,
-    })
   })
 
   it('registra fallback por marca y modelo y productos sin catalogo', () => {
@@ -133,14 +118,6 @@ describe('IQ-002 buildBusinessDataModel reconciliation', () => {
 
     expect(model.products.get('CI-IPC-A')?.revenue).toBe(100)
     expect(model.products.get('SIN-CATALOGO')?.identitySource).toBe('sales_fallback')
-    expect(model.productReconciliation).toMatchObject({
-      totalRows: 2,
-      matchedRows: 1,
-      matchedByBrandAndModel: 1,
-      unmatchedRows: 1,
-      ambiguousRows: 0,
-      matchRate: 0.5,
-    })
   })
 
   it('separa ventas con Name ambiguo de los productos maestros candidatos', () => {
@@ -166,14 +143,6 @@ describe('IQ-002 buildBusinessDataModel reconciliation', () => {
 
     expect(ambiguous?.id).toBe('AMBIGUOUS::UNV::CI-IPC-A')
     expect(ambiguous?.revenue).toBe(100)
-    expect(model.productReconciliation).toMatchObject({
-      totalRows: 1,
-      matchedRows: 0,
-      ambiguousRows: 1,
-      ambiguousByName: 1,
-      unmatchedRows: 0,
-      matchRate: 0,
-    })
   })
 
   it('evita mezclar fallbacks con el mismo modelo entre marcas', () => {
@@ -197,22 +166,5 @@ describe('IQ-002 buildBusinessDataModel reconciliation', () => {
         .map((product) => product.revenue)
         .sort((left, right) => left - right),
     ).toEqual([100, 200])
-  })
-
-  it('expone el resumen mediante BusinessRepository', () => {
-    const repository = new BusinessRepository(
-      buildBusinessDataModel(
-        [createSale({ productName: 'CI-IPC-A' })],
-        { productMaster: [createProduct()] },
-      ),
-    )
-
-    expect(
-      repository.getProductReconciliationSummary(),
-    ).toMatchObject({
-      matchedRows: 1,
-      matchedByName: 1,
-      matchRate: 1,
-    })
   })
 })

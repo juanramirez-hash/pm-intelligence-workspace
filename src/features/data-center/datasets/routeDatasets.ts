@@ -75,13 +75,13 @@ export const ROUTE_DATASETS: readonly RouteDatasets[] = [
     datasets: ['purchases', 'purchase-requests', 'inventory', 'products', 'targets', 'purchasing-demand'],
     reason: 'Compras: órdenes y solicitudes contra inventario y catálogo, y la demanda de venta por artículo (pronóstico de inventario), que el servidor agrega (GET /api/purchasing/item-demand: ventana de periodos, solo cantidad e ingreso) en lugar de bajar las ventas. Los objetivos NO se leen en pantalla pero sí en el motor: los días laborables de la plantilla de cuotas de la marca del producto (brand_targets.working_days) definen el ritmo del mes (50 % de la demanda esperada), y de ahí salen la cobertura y la señal de posible sobrecompra (forecastBaselineEngine.resolveTarget). El paso al calendario CAL-001 es un sprint aparte.',
   },
-  {
-    path: 'data-quality/products',
-    datasets: ['sales', 'products'],
-    reason: 'Calidad de producto: conciliación de ventas contra el maestro de productos (hasta PR-001).',
-  },
   // Without datasets: no gate, no loading indicator.
   { path: 'actions', datasets: [], reason: 'Lee /api/actions.' },
+  {
+    path: 'data-quality/products',
+    datasets: [],
+    reason: 'PR-001C: Calidad de producto lee GET /api/data-quality/products (el gate, la cobertura y las excepciones de la conciliación que calcula el servidor con la cascada de identidad); no baja ventas ni productos.',
+  },
   {
     path: 'products',
     datasets: [],

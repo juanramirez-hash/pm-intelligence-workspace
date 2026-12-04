@@ -49,23 +49,6 @@ export interface ProductSalesReconciliationResult {
   normalizedModel: string | null
 }
 
-export interface ProductSalesReconciliationSummary {
-  totalRows: number
-  matchedRows: number
-  matchedByName: number
-  matchedByNameWithWarnings: number
-  matchedHistoricalUnlisted: number
-  matchedByErpCode: number
-  matchedByBrandAndModel: number
-  ambiguousRows: number
-  ambiguousByName: number
-  ambiguousByErpCode: number
-  ambiguousByBrandAndModel: number
-  unmatchedRows: number
-  missingIdentityRows: number
-  matchRate: number
-}
-
 export interface ProductSalesReconciliationIndex {
   byName: Map<string, NormalizedProductMasterRow[]>
   byCode: Map<string, NormalizedProductMasterRow[]>
@@ -452,82 +435,4 @@ export function reconcileSalesProduct(
     normalizedBrandId,
     normalizedModel,
   )
-}
-
-export function createProductSalesReconciliationSummary():
-  ProductSalesReconciliationSummary {
-  return {
-    totalRows: 0,
-    matchedRows: 0,
-    matchedByName: 0,
-    matchedByNameWithWarnings: 0,
-    matchedHistoricalUnlisted: 0,
-    matchedByErpCode: 0,
-    matchedByBrandAndModel: 0,
-    ambiguousRows: 0,
-    ambiguousByName: 0,
-    ambiguousByErpCode: 0,
-    ambiguousByBrandAndModel: 0,
-    unmatchedRows: 0,
-    missingIdentityRows: 0,
-    matchRate: 0,
-  }
-}
-
-export function registerProductSalesReconciliationResult(
-  summary: ProductSalesReconciliationSummary,
-  result: ProductSalesReconciliationResult,
-): void {
-  summary.totalRows += 1
-
-  if (result.status === 'matched') {
-    summary.matchedRows += 1
-
-    if (result.reason === 'matched_by_name') {
-      summary.matchedByName += 1
-    }
-
-    if (result.reason === 'matched_by_name_with_attribute_warning') {
-      summary.matchedByName += 1
-      summary.matchedByNameWithWarnings += 1
-    }
-
-    if (result.reason === 'historical_unlisted') {
-      summary.matchedByName += 1
-      summary.matchedHistoricalUnlisted += 1
-    }
-
-    if (result.reason === 'matched_by_erp_code') {
-      summary.matchedByErpCode += 1
-    }
-
-    if (result.reason === 'matched_by_brand_model') {
-      summary.matchedByBrandAndModel += 1
-    }
-  } else if (result.status === 'ambiguous') {
-    summary.ambiguousRows += 1
-
-    if (result.reason === 'ambiguous_name') {
-      summary.ambiguousByName += 1
-    }
-
-    if (result.reason === 'ambiguous_erp_code') {
-      summary.ambiguousByErpCode += 1
-    }
-
-    if (result.reason === 'ambiguous_brand_model') {
-      summary.ambiguousByBrandAndModel += 1
-    }
-  } else {
-    summary.unmatchedRows += 1
-
-    if (result.reason === 'missing_product_identity') {
-      summary.missingIdentityRows += 1
-    }
-  }
-
-  summary.matchRate =
-    summary.totalRows > 0
-      ? summary.matchedRows / summary.totalRows
-      : 0
 }

@@ -3,6 +3,7 @@
 //   npm run build:simulation             C-001B: demand of Compras (server/scripts/simulatePurchasingDemand.entry.ts)
 //   npm run build:simulation:customers   CU-001A: Clientes (server/scripts/simulateCustomers.entry.ts)
 //   npm run build:simulation:products    PR-001A: Productos (server/scripts/simulateProducts.entry.ts)
+//   npm run build:simulation:quality     PR-001C: Calidad de producto (server/scripts/simulateProductQuality.entry.ts)
 // See the header of each entry for how to run it.
 
 import {
@@ -17,12 +18,15 @@ const ENTRIES = {
   purchasing: { entry: 'server/scripts/simulatePurchasingDemand.entry.ts', file: 'simulatePurchasingDemand.mjs' },
   customers: { entry: 'server/scripts/simulateCustomers.entry.ts', file: 'simulateCustomers.mjs' },
   products: { entry: 'server/scripts/simulateProducts.entry.ts', file: 'simulateProducts.mjs' },
+  quality: { entry: 'server/scripts/simulateProductQuality.entry.ts', file: 'simulateProductQuality.mjs' },
 }
 
 export default defineConfig(({ mode }) => {
   const selected = mode === 'customers'
     ? ENTRIES.customers
-    : mode === 'products' ? ENTRIES.products : ENTRIES.purchasing
+    : mode === 'products'
+      ? ENTRIES.products
+      : mode === 'quality' ? ENTRIES.quality : ENTRIES.purchasing
 
   return {
     define: appDefine,

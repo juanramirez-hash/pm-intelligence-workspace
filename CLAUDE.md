@@ -126,7 +126,7 @@ Estado verificado contra el código el 29 oct 2026: `package.json` en **0.56.0**
 | Inventory Workspace | `/inventory` | Cerrado (IW-001 a IW-006.1) |
 | Purchasing Workspace | `/purchasing` | PVW-001 (foundation) completado; evolución consultiva sin definir |
 | Actions Workspace | `/actions` | Operativo (acciones por PM de marca) |
-| Data Center | `/data-center` (+ `data-quality/products`) | 11 importadores · IndexedDB v9 |
+| Data Center | `/data-center` (+ `data-quality/products`) | 11 importadores · IndexedDB v9. Calidad de producto (PR-001C, `src/features/product-identity-quality/`) la sirve `GET /api/data-quality/products` (y `/export`) con el acceso del Centro de datos (alcance total y escritura: admin y gerente), sin datasets; el gate (Aprobado: filas ≥ 90 % y valor ≥ 95 %; Condicionado: ≥ 75 % y ≥ 85 %) son constantes de `server/services/productQualityRules.js` que la pantalla muestra, y la conciliación es la cascada de `buildProductIdentityCtes` (sin copia). "Gross Profit" del Excel solo con costos |
 | Settings | `/settings` | Usuarios y roles |
 
 Importadores del Data Center (`src/features/data-center/engine/importPluginRegistry.ts`): `sales`, `targets`, `inventory`, `purchase-orders`, `purchase-requests`, `pricing`, `product-master`, `customer-master`, `project-billings`, `projects`, `exchange-rates`.

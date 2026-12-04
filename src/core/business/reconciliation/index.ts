@@ -1,11 +1,9 @@
 export {
   buildProductBrandModelIdentityKey,
   buildProductSalesReconciliationIndex,
-  createProductSalesReconciliationSummary,
   getProductMasterName,
   normalizeProductIdentityValue,
   reconcileSalesProduct,
-  registerProductSalesReconciliationResult,
 } from './productSalesReconciliation'
 
 export type {
@@ -15,7 +13,6 @@ export type {
   ProductSalesReconciliationResult,
   ProductSalesReconciliationStatus,
   ProductSalesReconciliationStrategy,
-  ProductSalesReconciliationSummary,
 } from './productSalesReconciliation'
 
 

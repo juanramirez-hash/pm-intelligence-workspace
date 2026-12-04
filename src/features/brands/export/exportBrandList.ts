@@ -12,12 +12,14 @@ import {
 } from './exportBrandDetail'
 
 // PRJ-001B: the project analysis (Análisis > Proyectos) downloads its list with this same button and flow.
-export type ListExportKind = 'clientes' | 'productos' | 'proyectos'
+// PR-001C: Calidad de producto downloads its exceptions with this same button and flow.
+export type ListExportKind = 'clientes' | 'productos' | 'proyectos' | 'excepciones'
 
 export const SHEET_NAMES: Record<ListExportKind, string> = {
   clientes: 'Clientes',
   productos: 'Productos',
   proyectos: 'Proyectos',
+  excepciones: 'Excepciones',
 }
 
 /** What every list export answers: the columns and the rows the server decided, and whether it was cut. */

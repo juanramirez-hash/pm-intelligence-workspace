@@ -69,10 +69,6 @@ export type {
 } from './salesSegmentationQueries'
 
 export {
-  ProductIdentityQualityQueries,
-} from './productIdentityQualityQueries'
-
-export {
   InventoryQueries,
 } from './inventoryQueries'
 

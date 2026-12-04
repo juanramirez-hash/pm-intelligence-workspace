@@ -31,16 +31,8 @@ import type {
 } from '../entities/productPeriod'
 
 import type {
-  ProductSalesReconciliationSummary,
-} from '../reconciliation'
-
-import type {
   BusinessSalesSegment,
 } from '../entities/salesSegment'
-
-import type {
-  ProductIdentityQualityReport,
-} from '../quality'
 
 import type {
   BusinessInventoryPosition,
@@ -144,15 +136,6 @@ export interface BusinessDataModel {
   /** Additive analytical grain used by SW-003 segmentation queries. */
   salesSegments?:
     Map<string, BusinessSalesSegment>
-
-  /** Available when the model was built through the PMC-005 pipeline. */
-  productReconciliation?:
-    ProductSalesReconciliationSummary
-
-
-  /** Product identity quality gate produced by IQ-001. */
-  productIdentityQuality?:
-    ProductIdentityQualityReport
 
   /** Inventory positions materialized by IW-002. */
   inventoryPositions?:

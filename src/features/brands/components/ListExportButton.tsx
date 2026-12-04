@@ -37,6 +37,7 @@ const NOUNS: Record<ListExportKind, [one: string, many: string]> = {
   clientes: ['cliente', 'clientes'],
   productos: ['producto', 'productos'],
   proyectos: ['proyecto', 'proyectos'],
+  excepciones: ['excepción', 'excepciones'],
 }
 
 export function ListExportButton<T extends ListExportPayload = BrandListExportResponse>({

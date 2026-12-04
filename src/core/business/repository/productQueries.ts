@@ -10,14 +10,6 @@ import type {
   BusinessProductPeriod,
 } from '../entities/productPeriod'
 
-import type {
-  ProductSalesReconciliationSummary,
-} from '../reconciliation'
-
-import {
-  createProductSalesReconciliationSummary,
-} from '../reconciliation'
-
 import {
   buildProductPeriodIndexes,
 } from './productPeriodIndexes'
@@ -358,18 +350,6 @@ export class ProductQueries {
       this.productsByIdentitySource,
       'ambiguous_match',
     )
-  }
-
-  getReconciliationSummary():
-    ProductSalesReconciliationSummary {
-    return {
-      ...(this.model.productReconciliation ??
-        createProductSalesReconciliationSummary()),
-    }
-  }
-
-  getReconciliationRate(): number {
-    return this.getReconciliationSummary().matchRate
   }
 
   findTopRevenue(

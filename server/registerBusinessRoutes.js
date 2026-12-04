@@ -14,6 +14,7 @@ import { createCustomerIntelligenceRouter } from './routes/customerIntelligence.
 import { createMyDayRouter } from './routes/myDay.js'
 import { createProjectAnalysisRouter } from './routes/projectAnalysis.js'
 import { createProductIntelligenceRouter } from './routes/productIntelligence.js'
+import { createProductQualityRouter } from './routes/productQuality.js'
 import { createDataStatusRouter } from './routes/dataStatus.js'
 import { createSearchRouter } from './routes/search.js'
 import { createImportBodyParser } from './http/requestLimits.js'
@@ -97,6 +98,16 @@ export function registerBusinessRoutes(app, pool) {
     requireAuth,
     authenticatedUser,
     createProductIntelligenceRouter(pool),
+  )
+
+  // PR-001C: Calidad de producto (the gate, the coverage and the exceptions of the reconciliation of the sales with the Product Master).
+  // The same access as the Data Center (team-wide scope and write access: admin and manager). Rate limited in index.js.
+  app.use(
+    '/api/data-quality/products',
+    requireAuth,
+    authenticatedUser,
+    requireDataImportAccess,
+    createProductQualityRouter(pool),
   )
 
   app.use(

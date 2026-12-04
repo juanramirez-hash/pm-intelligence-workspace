@@ -148,7 +148,6 @@ import { initialDatasetStatus } from '../../src/features/data-center/store/datas
 import { useDataCenterStore } from '../../src/features/data-center/store/dataCenterStore'
 import { InventoryWorkspacePage } from '../../src/features/inventory-workspace/pages/InventoryWorkspacePage'
 import { PricingLaboratoryPage } from '../../src/features/pricing-laboratory/pages/PricingLaboratoryPage'
-import { ProductIdentityQualityPage } from '../../src/features/product-identity-quality/pages/ProductIdentityQualityPage'
 import { PurchasingWorkspacePage } from '../../src/features/purchasing-workspace/pages/PurchasingWorkspacePage'
 import * as data from './fixtures/routeDatasetsData'
 
@@ -278,7 +277,7 @@ const SCREENS: Screen[] = [
   { name: 'Laboratorio de precios', route: 'pricing', pattern: '/pricing', url: '/pricing', element: () => <PricingLaboratoryPage /> },
   { name: 'Inventario', route: 'inventory', pattern: '/inventory', url: '/inventory', element: () => <InventoryWorkspacePage /> },
   { name: 'Compras', route: 'purchasing', pattern: '/purchasing', url: '/purchasing', element: () => <PurchasingWorkspacePage /> },
-  { name: 'Calidad de producto', route: 'data-quality/products', pattern: '/data-quality/products', url: '/data-quality/products', element: () => <ProductIdentityQualityPage /> },
+  // PR-001C: Calidad de producto reads the server and has no datasets: tests/architecture/productQualityScreen.test.ts.
 ]
 
 // An administrator with cost access: the screens show everything they can.

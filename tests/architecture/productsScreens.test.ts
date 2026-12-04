@@ -45,8 +45,8 @@ describe('PR-001B the routes of Productos have no datasets', () => {
     expect(ROUTE_DATASETS.map((entry) => entry.path)).not.toContain('products/:productId')
   })
 
-  it('Calidad de producto keeps its datasets until PR-001C', () => {
-    expect(datasetsForRoute('data-quality/products')).toEqual(['sales', 'products'])
+  it('Calidad de producto (PR-001C) has none either', () => {
+    expect(datasetsForRoute('data-quality/products')).toEqual([])
   })
 
   it('the router builds the two routes from the registry (no gate: a route without datasets is not wrapped), with the key as parameter', () => {
