@@ -5,6 +5,8 @@ import {
   failDataImport,
 } from './dataImportService.js'
 
+import { refreshProductIdentitySafely } from './productIdentityRefresh.js'
+
 export async function startProductChunkImport(
   pool,
   {
@@ -642,6 +644,9 @@ export async function finalizeProductChunkImport(
     await client.query(
       'SELECT refresh_sales_fallback_owner_candidates(FALSE)',
     )
+    // PR-001A-HOTFIX3 (047): the persisted identity of the products and its aggregates, in this same transaction. It never fails the
+    // import (it runs in a savepoint): if it fails, Productos reads the live cascade until the next refresh.
+    await refreshProductIdentitySafely(client, 'products')
     await client.query('COMMIT')
 
     return {

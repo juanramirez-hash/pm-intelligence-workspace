@@ -1,6 +1,6 @@
 # PR-001 · Migración 047: diseño para que "Todas" de Productos baje de 1 s
 
-Estado: **DISEÑO, sin implementar**. Decisión de Juan: se hace PRIMERO el Paso 0 (§4.3, ya implementado, sin migración) y se mide en producción; solo si el directorio de "Todas" queda por encima de **1.2 s** se pasa a la 047. El resto del documento sigue vigente para ese caso (pedido de Juan en PR-001A-HOTFIX2: "antes de implementarla dame el diseño y la estimación de
+Estado: **IMPLEMENTADA en PR-001A-HOTFIX3** (migración `047_product_identity_and_aggregates.sql`; la implementación reunió A y B en una sola migración, con agregados por tupla y día y por tupla, cliente y mes; ver ROADMAP). Lo de abajo es el diseño original. Decisión de Juan: se hace PRIMERO el Paso 0 (§4.3, ya implementado, sin migración) y se mide en producción; solo si el directorio de "Todas" queda por encima de **1.2 s** se pasa a la 047. El resto del documento sigue vigente para ese caso (pedido de Juan en PR-001A-HOTFIX2: "antes de implementarla dame el diseño y la estimación de
 tiempos con base en el EXPLAIN"). Dic 2026.
 
 ## 1. Lo que se midió (producción, nov 2026, sin EXPLAIN todavía)

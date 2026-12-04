@@ -1,3 +1,12 @@
+# 0.57.0-PR-001A-HOTFIX3 Productos: migration 047 (persisted identity and aggregates)
+
+- Migration 047 (+ rollback, REQUIRED_SCHEMA): `sales_product_identity`, `product_sales_day`, `product_customer_month` and `sales_product_identity_state` (one row, `enabled` switch). Derived tables: no business data is seeded, `data_cache_version` is not raised.
+- The identity rows come from `buildProductIdentityCtes` (new option `canonicalColumns`; default text unchanged). The owner of an unlisted name is still resolved per scope when reading.
+- `productIdentityRefresh.js`: rebuilt in the same transaction as every sales import (DELETE + INSERT) and the identity columns recomputed after a product import, inside a savepoint: a failure never fails the import and the reads fall back to the live cascade. First fill: `node scripts/refreshProductIdentity.js` (`--dry-run`, `--switch=on|off`).
+- Directory (whole-month windows) and ficha read the persisted tables only when they match the latest sales and product imports; otherwise (or on any read error) the live cascade. Business day 10, the equivalent window and the 044/045 exclusions are unchanged.
+- `measureProducts.js` compares live against persisted (times, `resultado IDÉNTICO`, goals: Todas directory < 1 s, ficha < 0.5 s) and prints the state and size of the tables; the pre-047 reference statement was removed.
+- Mi día: `stockAlerts.js` is the one reader/classifier of the stock alerts, shared by the screen and `compareAvailabilityRule.js`.
+
 # 0.57.0-PR-001A-HOTFIX2 (decisions) Productos: labels and Paso 0
 
 - Labels: what the total has besides the table is "Ajustes y notas de crédito fuera del directorio" (articles with no positive sale and no stock) and "Ventas sin artículo", this one only when it is not $0.

@@ -2,9 +2,10 @@
 // rule it had (the existence of EVERY warehouse) and the rule it has now (the COMMERCIAL existence: the warehouse "002 CDMX :
 // PROYECTOS" is shown apart and does not count). It says how many articles change of group and which ones. It changes nothing.
 //
-// It does not copy the rules: it reads the latest inventory with the very loaders of Mi día (they give both existences) and
-// runs buildStockAlerts, the function of the stock alerts, twice over the same articles and the same 3 months of sales: once
-// with the whole existence and once with the commercial one.
+// It does not copy the rules: it reads the inputs with loadStockAlertSources, the SAME function that the screen of Mi día calls
+// (services/stockAlerts.js: latest inventory, 3 months of sales and pending purchase order lines), and runs buildStockAlerts, the
+// function of the stock alerts, over them. It prints the counts as the screen shows them ("Mi día hoy") and the two rules side by
+// side (the one with the whole existence and the one with the commercial existence); the "ahora" column must equal the screen.
 //
 // Run it from server/, as the application user (it loads server/.env from its own location, forces every connection to be read
 // only and checks it with SHOW before it reads):
@@ -17,11 +18,10 @@
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
-import { buildStockAlerts, resolveSalesWindow } from '../services/myDayAvailabilityRules.js'
-import { loadItemSales } from '../services/myDayAvailabilityService.js'
+import { buildStockAlerts, MY_DAY_AVAILABILITY_RULES } from '../services/myDayAvailabilityRules.js'
+import { loadLatestImports } from '../services/myDayAvailabilityService.js'
 import { loadDataCutoff } from '../services/myDayService.js'
-import { MY_DAY_AVAILABILITY_RULES } from '../services/myDayAvailabilityRules.js'
-import { loadInventoryView } from '../services/productsService.js'
+import { classifyStockAlerts, loadStockAlertSources } from '../services/stockAlerts.js'
 import { openReadOnlyPool } from './lib/readOnlyPool.js'
 
 const argument = (name) => process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null
@@ -44,8 +44,8 @@ function groupOf(item, kinds, salesByItem) {
   return kind ?? 'none'
 }
 
-function kindsOf(items, salesByItem, window, cutoff) {
-  const { outOfStock, lowStock } = buildStockAlerts({ items, salesByItem, linesByItem: new Map(), window, cutoff })
+function kindsOf(items, salesByItem, window, cutoff, linesByItem = new Map()) {
+  const { outOfStock, lowStock } = buildStockAlerts({ items, salesByItem, linesByItem, window, cutoff })
 
   return new Map([
     ...outOfStock.map((row) => [row.itemKey, 'out-of-stock']),
@@ -60,11 +60,11 @@ function kindsOf(items, salesByItem, window, cutoff) {
  *   onHand: number, projectsOnHand: number, totalOnHand: number, pendingReceiptUnits: number }>,
  *   salesByItem: Map<string, number>, window: object, cutoff: string }} input
  */
-export function compareAvailability({ items, salesByItem, window, cutoff }) {
+export function compareAvailability({ items, salesByItem, window, cutoff, linesByItem = new Map() }) {
   // The rule Mi día had: the existence of every warehouse.
-  const before = kindsOf(items.map((item) => ({ ...item, onHand: item.totalOnHand })), salesByItem, window, cutoff)
+  const before = kindsOf(items.map((item) => ({ ...item, onHand: item.totalOnHand })), salesByItem, window, cutoff, linesByItem)
   // The rule it has now: the commercial existence.
-  const after = kindsOf(items, salesByItem, window, cutoff)
+  const after = kindsOf(items, salesByItem, window, cutoff, linesByItem)
   const counts = (kinds) => {
     const result = { 'out-of-stock-with-demand': 0, 'out-of-stock': 0, 'low-stock': 0 }
 
@@ -113,20 +113,43 @@ export function compareAvailability({ items, salesByItem, window, cutoff }) {
   }
 }
 
+/**
+ * The counts as the screen of Mi día shows them: the very function (classifyStockAlerts) over the very sources, with the
+ * purchase order lines. out-of-stock is told with and without demand like the screen does.
+ */
+export function screenCounts(sources, cutoff) {
+  const alerts = classifyStockAlerts(sources, cutoff)
+
+  return {
+    'out-of-stock-with-demand': alerts.outOfStock.filter((row) => row.netUnits > 0).length,
+    'out-of-stock': alerts.outOfStock.filter((row) => !(row.netUnits > 0)).length,
+    'low-stock': alerts.lowStock.length,
+  }
+}
+
 const number = (value) => Math.round(Number(value)).toLocaleString('es-MX')
 
-export function formatComparison(result, { scope, cutoff, limit = 30 } = {}) {
+export function formatComparison(result, { scope, cutoff, limit = 30, screen = null, inventoryImportId = null } = {}) {
   const line = (label, key) => `  ${label.padEnd(24)} antes ${String(number(result.before[key])).padStart(6)} · ahora ${String(number(result.after[key])).padStart(6)} · cambio ${result.after[key] - result.before[key] >= 0 ? '+' : ''}${number(result.after[key] - result.before[key])}`
   const lines = [
     `Disponibilidad de Mi día · regla anterior (existencia de todos los almacenes) contra regla nueva (existencia comercial, sin PROYECTOS)${scope ? ` · ${scope}` : ''}`,
     cutoff ? `Corte de datos: ${cutoff} · venta de los últimos ${MY_DAY_AVAILABILITY_RULES.salesWindowMonths} meses · solo artículos DE LINEA se clasifican` : '',
     '',
     `${number(result.articles)} artículos en la última carga de inventario, ${number(result.withProjectsStock)} con existencia en el almacén de proyectos`,
+    inventoryImportId ? `Carga de inventario: #${inventoryImportId}` : '',
     '',
     line('Agotados con demanda', 'out-of-stock-with-demand'),
     line('Agotados sin demanda', 'out-of-stock'),
     line('Por agotarse', 'low-stock'),
     '',
+    ...(screen ? [
+      'Mi día hoy (pantalla: la misma función con las mismas entradas)',
+      `  Agotados ${number(screen['out-of-stock-with-demand'] + screen['out-of-stock'])} (${number(screen['out-of-stock-with-demand'])} con demanda + ${number(screen['out-of-stock'])} sin demanda) · Por agotarse ${number(screen['low-stock'])}`,
+      Object.keys(screen).every((key) => screen[key] === result.after[key])
+        ? '  ✓ Coincide con la columna "ahora".'
+        : '  ✗ NO coincide con la columna "ahora": revisar.',
+      '',
+    ] : []),
     `Artículos que cambian de grupo: ${number(result.changes.length)}`,
     ...result.transitions.map((transition) => `  ${GROUP_LABELS[transition.from]} → ${GROUP_LABELS[transition.to]}: ${number(transition.count)}`),
   ]
@@ -161,25 +184,32 @@ async function main() {
     }
 
     const brands = argument('brands')?.split(',').map((item) => item.trim()).filter(Boolean) ?? null
-    const inventory = await loadInventoryView(pool, brands)
+    const inventoryImport = (await loadLatestImports(pool, ['inventory'])).get('inventory') ?? null
 
-    if (!inventory) {
+    if (!inventoryImport) {
       console.error('No hay una carga de inventario.')
 
       return 2
     }
 
-    const items = [...inventory.items.values()]
-    const window = resolveSalesWindow(cutoff)
-    const stocked = items
-      .filter((item) => item.catalogStatus === MY_DAY_AVAILABILITY_RULES.catalogStatus)
-      .map((item) => item.itemKey)
-    const salesByItem = await loadItemSales(pool, stocked, window)
+    // The inputs come from the function of the screen of Mi día.
+    const sources = await loadStockAlertSources(pool, { brandKeys: brands, dataCutoff: cutoff, inventoryImport })
 
-    console.log(formatComparison(compareAvailability({ items, salesByItem, window, cutoff }), {
+    if (!sources.hasCatalogStatus) {
+      console.error('La carga de inventario no trae el estatus de catálogo: Mi día no clasifica.')
+
+      return 2
+    }
+
+    const { items, salesByItem, window, linesByItem } = sources
+    const result = compareAvailability({ items, salesByItem, window, cutoff, linesByItem })
+
+    console.log(formatComparison(result, {
       scope: brands ? `alcance asignado: ${brands.join(', ')}` : 'todas las marcas',
       cutoff,
       limit: Number(argument('list') ?? 30),
+      screen: screenCounts(sources, cutoff),
+      inventoryImportId: inventoryImport.importId,
     }))
 
     return 0

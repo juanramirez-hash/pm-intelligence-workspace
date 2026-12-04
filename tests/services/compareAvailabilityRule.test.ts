@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { resolveSalesWindow } from '../../server/services/myDayAvailabilityRules.js'
-import { compareAvailability, formatComparison } from '../../server/scripts/compareAvailabilityRule.js'
+import { compareAvailability, formatComparison, screenCounts } from '../../server/scripts/compareAvailabilityRule.js'
 
 const CUTOFF = '2026-11-24'
 const WINDOW = resolveSalesWindow(CUTOFF)!
@@ -100,7 +100,68 @@ describe('PR-001A-HOTFIX1 the comparison is read only and has no copy of the rul
   it('writes nothing, and the rules are the ones of Mi día (buildStockAlerts and the inventory loaders)', () => {
     expect(SOURCE).not.toMatch(/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(TABLE|INDEX|VIEW)|DROP\s+|ALTER\s+TABLE|TRUNCATE)\b/i)
     expect(SOURCE).toContain('buildStockAlerts')
-    expect(SOURCE).toContain('loadInventoryView')
-    expect(SOURCE).toContain('loadItemSales')
+    // The inputs come from the ONE function that the screen calls (PR-001A-HOTFIX3: 224 on the screen against 221 in the script).
+    expect(SOURCE).toContain('loadStockAlertSources')
+    expect(SOURCE).toContain('classifyStockAlerts')
+    expect(SOURCE).not.toContain('loadInventoryView')
+    expect(SOURCE).not.toContain('loadItemSales')
+  })
+
+  it('the screen of Mi día reads its inputs and classifies with the same two functions', () => {
+    const route = readFileSync(join(process.cwd(), 'server', 'routes', 'myDay.js'), 'utf8')
+
+    expect(route).toContain('loadStockAlertSources(pool')
+    expect(route).toContain('classifyStockAlerts(sources')
+    expect(route).not.toContain('buildStockAlerts(')
+    expect(route).not.toContain('loadItemSales(')
+    expect(route).not.toContain('loadInventoryItemRecords')
+  })
+})
+
+describe('PR-001A-HOTFIX3 the counts of the screen and the column "ahora" are the same function', () => {
+  const window = WINDOW
+  const items = [
+    item('OUT-DEMAND', 0, 0),
+    item('OUT-NO-DEMAND', 0, 0),
+    item('LOW-A', 30, 0),
+    item('LOW-B', 20, 0),
+    item('FINE', 500, 0),
+  ]
+  const salesByItem = new Map([['OUT-DEMAND', 92], ['OUT-NO-DEMAND', 0], ['LOW-A', 92], ['LOW-B', 92], ['FINE', 92]])
+  const sources = { coverage: {}, hasCatalogStatus: true, items, salesByItem, linesByItem: new Map(), window }
+
+  it('screenCounts and the "ahora" column give the same numbers', () => {
+    const screen = screenCounts(sources as never, CUTOFF)
+    const result = compareAvailability({ items, salesByItem, window, cutoff: CUTOFF })
+
+    expect(screen).toEqual({ 'out-of-stock-with-demand': 1, 'out-of-stock': 1, 'low-stock': 2 })
+    expect(screen).toEqual(result.after)
+  })
+
+  it('the purchase order lines do not change the classification (only how the arrival is told)', () => {
+    const lines = new Map([['LOW-A', [{ expectedReceiptDate: '2026-12-01', purchaseOrderNumber: 'PO1' }]]])
+    const withLines = compareAvailability({ items, salesByItem, window, cutoff: CUTOFF, linesByItem: lines })
+    const without = compareAvailability({ items, salesByItem, window, cutoff: CUTOFF })
+
+    expect(withLines.after).toEqual(without.after)
+    expect(withLines.before).toEqual(without.before)
+  })
+
+  it('the report prints the screen counts, the inventory import and whether they match', () => {
+    const screen = screenCounts(sources as never, CUTOFF)
+    const text = formatComparison(compareAvailability({ items, salesByItem, window, cutoff: CUTOFF }), {
+      scope: 'todas las marcas',
+      cutoff: CUTOFF,
+      screen,
+      inventoryImportId: 77,
+    })
+
+    expect(text).toContain('Carga de inventario: #77')
+    expect(text).toContain('Mi día hoy')
+    expect(text).toContain('Agotados 2 (1 con demanda + 1 sin demanda) · Por agotarse 2')
+    expect(text).toContain('✓ Coincide con la columna "ahora"')
+    expect(formatComparison(compareAvailability({ items, salesByItem, window, cutoff: CUTOFF }), {
+      screen: { ...screen, 'low-stock': 3 },
+    })).toContain('✗ NO coincide')
   })
 })

@@ -61,7 +61,10 @@ export const normalizeSql = (column) => `
  *     the cascade only depends on brand, name, code and model, so it runs on thousands of tuples, not on every line);
  *   - passthroughColumns: columns of sales_source that travel unchanged to normalized_sales and canonical_sales
  *     (Productos uses them to join the lines back to their canonical product);
- *   - fallbackOwnersCte: the owners of the unlisted names.
+ *   - fallbackOwnersCte: the owners of the unlisted names;
+ *   - canonicalColumns: extra SQL expressions (each with its alias) appended to canonical_sales. They can read `reconciled` (the
+ *     reconciliation of the line) and `master` (product_master_names of the base id). PR-001A-HOTFIX3 (migration 047) uses them
+ *     to persist what the cascade decided without copying it.
  */
 export function buildProductIdentityCtes(
   brandScopeSql,
@@ -72,6 +75,11 @@ export function buildProductIdentityCtes(
       brandScopeSql
 
   const passthroughColumns = options.passthroughColumns ?? []
+  const canonicalColumns = options.canonicalColumns ?? []
+  const canonicalList = canonicalColumns
+    .map((expression) => `,
+        ${expression}`)
+    .join('')
 
   const passthroughList = (prefix) =>
     passthroughColumns
@@ -526,7 +534,7 @@ export function buildProductIdentityCtes(
         reconciled.quantity,
         reconciled.document_number,
         reconciled.location_id,
-        reconciled.sales_representative_id${passthroughList('reconciled.')}
+        reconciled.sales_representative_id${passthroughList('reconciled.')}${canonicalList}
       FROM reconciled_sales AS reconciled
       LEFT JOIN product_master_names AS master
         ON master.product_id =

@@ -1,19 +1,18 @@
-// PR-001A: read-only measure of "Productos" (GET /api/products and GET /api/products/:itemKey) on the REAL data: how
-// long the directory takes for "Todas" and for the brands of a PM, how long the ficha of the product with the most sales
-// takes, which statement is the slow one and, with --explain, the plan of every statement. It changes nothing.
+// PR-001A / PR-001A-HOTFIX3: read-only measure of "Productos" (GET /api/products and GET /api/products/:itemKey) on the REAL data: how long the
+// directory takes for "Todas" and for the brands of a PM, how long the ficha of the product with the most sales takes, which statement is the
+// slow one and, with --explain, the plan of every statement. It changes nothing.
 //
-// It does not copy the rules: it calls loadProductDirectory and loadProductFicha (server/services/productsService.js),
-// the very reads of the endpoints, so the numbers and the times are the ones of the screen. It also lists the warehouses
-// of the latest inventory load (to confirm which one is the warehouse of the projects) and how much stock each holds.
+// It does not copy the rules: it calls loadProductDirectory and loadProductFicha (server/services/productsService.js), the very reads of the
+// endpoints, so the numbers and the times are the ones of the screen.
 //
-// The question it answers: is there something over 1 second? The sales are read through the identity of the products (PR-001A-
-// HOTFIX1: the cascade of salesAnalyticsService on the DISTINCT identity tuples of the lines, then the lines join back to their
-// canonical product): the output times the identity apart, the whole directory statement and each read of the ficha. If a
-// statement passes 1 s the proposal is migration 047 (an index or a persisted map of the identity, with its rollback), and it is
-// made from THIS output, never before.
+// Since the migration 047 (persisted identity and aggregates) every read can come from two sources: the LIVE cascade over the sales lines (the
+// only one before the 047) and the PERSISTED tables. The output times BOTH on the same data, one after the other, and compares what they
+// answer: "resultado IDÉNTICO" (the products and every field of the directory, and the whole ficha) or the differences, field by field. It also
+// prints the state of the persisted tables (built from which imports, sizes) and checks the goals of Juan: directory of "Todas" under 1 s and
+// ficha under 0.5 s.
 //
-// Run it from server/, as the application user (it loads server/.env from its own location, forces every connection to
-// be read only and checks it with SHOW before it reads):
+// Run it from server/, as the application user (it loads server/.env from its own location, forces every connection to be read
+// only and checks it with SHOW before it reads):
 //
 //   node scripts/measureProducts.js                                    # period of the cutoff, "Todas"
 //   node scripts/measureProducts.js --period=2026-12 --brands=UNVUNIVIEW,ZKTECO
@@ -24,6 +23,7 @@
 //
 // --brands is the list of brand keys of ONE PM (their "Mis marcas"); without it only "Todas" is measured.
 
+import { isDeepStrictEqual } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -31,23 +31,25 @@ import { windowRevenueQuery } from '../services/brandsService.js'
 import { loadBusinessCalendar } from '../services/businessCalendar.js'
 import { loadDataCutoff } from '../services/myDayService.js'
 import { inventoryItemRecordsQuery, loadLatestImports } from '../services/myDayAvailabilityService.js'
-import { monthEnd } from '../services/metricPeriods.js'
+import { TABLE_SIZES_QUERY } from '../services/productIdentityRefresh.js'
 import { PRODUCT_RULES, productWindows } from '../services/productRules.js'
-import { normalizeSql } from '../services/salesAnalyticsService.js'
 import {
   identityOf,
-  LINE_JOIN,
   identityStatement,
+  loadIdentityState,
   loadProductDirectory,
   loadProductFicha,
   lostCustomersOfItemQuery,
   normalizeItemKey,
   productCustomersQuery,
+  productFactsAggregateQuery,
   productFactsQuery,
+  productIdentityPersistedQuery,
   productIdentityQuery,
   productSeriesQuery,
   productWindowsQuery,
   productYearTotalQuery,
+  windowsAreWholeMonths,
 } from '../services/productsService.js'
 import { openReadOnlyPool } from './lib/readOnlyPool.js'
 
@@ -55,8 +57,12 @@ const argument = (name) => process.argv.find((item) => item.startsWith(`--${name
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/
 
-/** Over this the statement is a candidate for the index of the migration 047. */
+/** Over this a statement or a read is slow. */
 export const SLOW_THRESHOLD_MS = 1000
+
+/** The goals of Juan for "Todas" after the migration 047. */
+export const DIRECTORY_GOAL_MS = 1000
+export const FICHA_GOAL_MS = 500
 
 export function periodToMeasure(value, dataCutoff) {
   const period = value ?? dataCutoff.slice(0, 7)
@@ -88,9 +94,8 @@ export const LOCATIONS_QUERY = `
    ORDER BY location`
 
 /**
- * How big the identity is (to size a persisted map of it, migration 047): the lines and the DISTINCT identity tuples (brand, name,
- * code, model) of all the history, of the 13 months that the directory scans and of the 24 months of a ficha. $1 first day of the
- * 13 months, $2 first day of the 24 months.
+ * How big the identity is: the lines and the DISTINCT identity tuples (brand, name, code, model) of all the history, of the 13 months that the
+ * directory scans and of the 24 months of a ficha. $1 first day of the 13 months, $2 first day of the 24 months.
  */
 export const IDENTITY_SIZE_QUERY = `
   SELECT COUNT(*) AS lines_all,
@@ -104,131 +109,14 @@ export const IDENTITY_SIZE_QUERY = `
 
 const number = (value) => (value === null || value === undefined ? '—' : Math.round(Number(value)).toLocaleString('es-MX'))
 
-// -- The directory statement BEFORE the Paso 0 (the one of PR-001A-HOTFIX1), kept ONLY to time and compare it with the current one ----------
-// It reads the lines twice (the `line` CTE is read by `agg` and by `lost`, so it is materialized) and counts the customers with
-// COUNT(DISTINCT). It is not used by any endpoint: delete it once the Paso 0 is accepted.
-
-const legacyLoss = (windows) => ({
-  baseFrom: `${windows.loss.baseFrom}-01`,
-  baseTo: monthEnd(windows.loss.baseTo),
-  inactiveFrom: `${windows.loss.inactiveFrom}-01`,
-  inactiveTo: monthEnd(windows.loss.inactiveTo),
-})
-
-const HAS_CUSTOMER = (column) => `NULLIF(BTRIM(${column}), '') IS NOT NULL`
-
-const NOT_MANUFACTURER = (line) => `NOT EXISTS (
-            SELECT 1 FROM brand_manufacturer_customers x
-             WHERE x.customer_id = ${line}.customer_id AND (x.brand_key IS NULL OR x.brand_key = brand_key(${line}.brand)))`
-
-export function legacyProductFactsQuery(brandKeys, windows) {
-  const comparison = windows.comparison
-  const demand = windows.demand
-  const universeFrom = `${windows.universe.from}-01`
-  const scanFrom = [comparison.previousFrom, universeFrom, demand?.from].filter(Boolean).sort()[0]
-  const scanTo = [comparison.currentTo, demand?.to].filter(Boolean).sort().at(-1)
-
-  return identityStatement({
-    brandKeys,
-    from: scanFrom,
-    to: scanTo,
-    tail: ({ push, lineFilter }) => {
-      const currentFrom = push(comparison.currentFrom)
-      const currentTo = push(comparison.currentTo)
-      const previousFrom = push(comparison.previousFrom)
-      const previousTo = push(comparison.previousTo)
-      const universe = push(universeFrom)
-      const demandFrom = push(demand?.from ?? comparison.currentFrom)
-      const demandTo = push(demand?.to ?? comparison.currentTo)
-      const current = `l.sale_date BETWEEN ${currentFrom}::DATE AND ${currentTo}::DATE`
-      const dates = windows.loss ? legacyLoss(windows) : null
-      const lostCte = dates
-        ? (() => {
-          const baseFrom = push(dates.baseFrom)
-          const baseTo = push(dates.baseTo)
-          const inactiveFrom = push(dates.inactiveFrom)
-          const inactiveTo = push(dates.inactiveTo)
-          const minimum = push(PRODUCT_RULES.minimumListedAmount)
-
-          return `lost AS (
-        SELECT q.item_key, COUNT(*) AS customers
-          FROM (
-            SELECT l.product_id AS item_key, l.customer_id
-              FROM line l
-             WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${inactiveTo}::DATE
-               AND ${HAS_CUSTOMER('l.customer_id')}
-               AND ${NOT_MANUFACTURER('l')}
-             GROUP BY l.product_id, l.customer_id
-            HAVING SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${baseFrom}::DATE AND ${baseTo}::DATE) >= ${minimum}
-               AND COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${inactiveFrom}::DATE AND ${inactiveTo}::DATE) = 0) q
-         GROUP BY q.item_key)`
-        })()
-        : 'lost AS (SELECT NULL::TEXT AS item_key, 0::BIGINT AS customers WHERE FALSE)'
-
-      return `,
-      line AS (
-        SELECT m.product_id, f.sale_date, f.revenue, f.quantity, f.customer_id, f.brand,
-               f.product_name, f.product_code, f.model
-          FROM sales_facts f
-          ${LINE_JOIN}
-         WHERE ${lineFilter}),
-      agg AS (
-        SELECT l.product_id AS item_key,
-               MIN(NULLIF(BTRIM(l.product_name), '')) AS line_name,
-               MIN(NULLIF(BTRIM(l.product_code), '')) AS line_code,
-               MAX(NULLIF(BTRIM(l.model), '')) AS line_model,
-               MAX(l.brand) AS line_brand,
-               COALESCE(SUM(l.revenue) FILTER (WHERE ${current}), 0) AS revenue,
-               COUNT(*) FILTER (WHERE ${current}) AS current_rows,
-               COALESCE(SUM(l.quantity) FILTER (WHERE ${current}), 0) AS quantity,
-               COUNT(DISTINCT NULLIF(BTRIM(l.customer_id), '')) FILTER (WHERE ${current}) AS customers,
-               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE), 0) AS previous_revenue,
-               COUNT(*) FILTER (WHERE l.sale_date BETWEEN ${previousFrom}::DATE AND ${previousTo}::DATE) AS previous_rows,
-               MAX(l.sale_date) FILTER (WHERE l.revenue > 0 AND l.sale_date <= ${currentTo}::DATE)::TEXT AS last_sale,
-               COALESCE(SUM(l.quantity) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_units,
-               COALESCE(SUM(l.revenue) FILTER (WHERE l.sale_date BETWEEN ${demandFrom}::DATE AND ${demandTo}::DATE), 0) AS demand_revenue,
-               COALESCE(BOOL_OR(l.revenue > 0 AND l.sale_date BETWEEN ${universe}::DATE AND ${currentTo}::DATE), FALSE) AS in_universe
-          FROM line l
-         GROUP BY l.product_id),
-      master_info AS (
-        SELECT x.name_key,
-               MAX(x.name) AS name,
-               MAX(x.brand) AS brand,
-               MAX(NULLIF(BTRIM(x.model), '')) AS model,
-               MAX(NULLIF(BTRIM(x.description), '')) AS description,
-               MAX(NULLIF(BTRIM(x.commercial_status), '')) AS commercial_status
-          FROM (SELECT p.name, p.brand, p.model, p.description, p.commercial_status, ${normalizeSql('p.name')} AS name_key
-                  FROM products p) x
-         WHERE x.name_key IS NOT NULL
-         GROUP BY x.name_key),
-      ${lostCte}
-      SELECT agg.item_key,
-             COALESCE(master_info.name, agg.line_name, agg.line_code, agg.line_model) AS item_code,
-             COALESCE(master_info.model, agg.line_model) AS model,
-             COALESCE(master_info.brand, agg.line_brand) AS brand,
-             brand_key(COALESCE(master_info.brand, agg.line_brand)) AS brand_key,
-             agg.revenue, agg.current_rows, agg.quantity, agg.customers, agg.previous_revenue, agg.previous_rows,
-             agg.last_sale, agg.demand_units, agg.demand_revenue, agg.in_universe,
-             master_info.commercial_status, master_info.description,
-             (master_info.name_key IS NOT NULL) AS in_master,
-             COALESCE(lost.customers, 0) AS lost_customers
-        FROM agg
-        LEFT JOIN master_info ON master_info.name_key = agg.item_key
-        LEFT JOIN lost ON lost.item_key = agg.item_key`
-    },
-  })
-}
-
-/** The two statements of the Paso 0, by the name they have in the output. */
-export const STEP_ZERO_BEFORE = 'Directorio · ventas por producto canónico (ANTES del Paso 0, referencia)'
-export const STEP_ZERO_AFTER = 'Directorio · ventas por producto canónico, maestro y clientes por recuperar'
+// -- What the persisted tables are and whether they match the live read --------------------------------------------------------------------
 
 const NUMERIC_FIELDS = ['revenue', 'current_rows', 'quantity', 'customers', 'previous_revenue', 'previous_rows', 'demand_units', 'demand_revenue', 'lost_customers']
 const EXACT_FIELDS = ['item_code', 'model', 'brand', 'brand_key', 'last_sale', 'in_universe', 'commercial_status', 'description', 'in_master']
 
 /**
- * The rows of the directory statement before and after the Paso 0, product by product: the answer must be the SAME (the Paso 0 only
- * changes how it is computed). Amounts compare with a tolerance of half a cent; the rest, exactly.
+ * The rows of the directory statement from two sources, product by product: the answer must be the SAME (the persisted tables only change how
+ * it is computed). Amounts compare with a tolerance of half a cent; the rest, exactly. `before` = the live cascade, `after` = the persisted one.
  */
 export function compareFactsRows(before, after) {
   const byKey = (rows) => new Map(rows.map((row) => [row.item_key, row]))
@@ -268,31 +156,134 @@ export function compareFactsRows(before, after) {
   }
 }
 
-/** The before and after of the Paso 0 for one view: the times of the last run, the change and whether the answer is the same. */
-export function formatStepZero(view, before, after, comparison) {
-  const last = (ms) => ms.at(-1)
-  const change = last(before.ms) > 0 ? Math.round(((last(after.ms) - last(before.ms)) / last(before.ms)) * 100) : 0
-  const lines = [
-    `  Paso 0 · ${view}`,
-    `    antes   ${before.ms.map((ms) => `${ms} ms`).join(' / ')}`,
-    `    después ${after.ms.map((ms) => `${ms} ms`).join(' / ')}   (${change > 0 ? '+' : ''}${change} % en la última corrida${last(after.ms) > SLOW_THRESHOLD_MS ? ' · todavía MÁS DE 1 s' : ''})`,
-    comparison.identical
-      ? `    resultado IDÉNTICO: ${number(comparison.products)} productos, 0 diferencias`
-      : `    resultado DISTINTO ✗: ${number(comparison.different.length)} campos distintos, ${number(comparison.onlyBefore.length)} productos solo antes, ${number(comparison.onlyAfter.length)} solo después`,
-  ]
+/**
+ * Two answers (JSON values) field by field, with the path of each difference. Numbers compare with a tolerance of half a cent.
+ * `before` = live, `after` = persisted.
+ */
+export function compareResults(before, after) {
+  const different = []
+  let compared = 0
 
-  for (const item of comparison.different.slice(0, 5)) {
-    lines.push(`      ${item.key} · ${item.field}: antes ${item.before} · después ${item.after}`)
+  const walk = (left, right, path) => {
+    if (typeof left === 'number' && typeof right === 'number') {
+      compared += 1
+
+      if (Math.abs(left - right) > 0.005) {
+        different.push({ path, before: left, after: right })
+      }
+
+      return
+    }
+
+    if (Array.isArray(left) && Array.isArray(right)) {
+      if (left.length !== right.length) {
+        different.push({ path: `${path}.length`, before: left.length, after: right.length })
+      }
+
+      for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+        walk(left[index], right[index], `${path}[${index}]`)
+      }
+
+      return
+    }
+
+    if (left && right && typeof left === 'object' && typeof right === 'object') {
+      for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+        walk(left[key], right[key], path ? `${path}.${key}` : key)
+      }
+
+      return
+    }
+
+    compared += 1
+
+    if (!isDeepStrictEqual(left ?? null, right ?? null)) {
+      different.push({ path, before: left ?? null, after: right ?? null })
+    }
+  }
+
+  walk(JSON.parse(JSON.stringify(before ?? null)), JSON.parse(JSON.stringify(after ?? null)), '')
+
+  return { compared, different, identical: different.length === 0 }
+}
+
+/** The state of the persisted tables, for the output. */
+export function formatPersistedState(state, sizes = []) {
+  const row = state?.row
+  const lines = ['Tablas persistidas de la migración 047:']
+
+  if (!row) {
+    lines.push('  sin estado: la migración no se ha aplicado o no hay fila de estado; Productos lee la cascada en vivo.')
+
+    return lines.join('\n')
+  }
+
+  lines.push(
+    `  interruptor            ${row.enabled ? 'encendido' : 'APAGADO (Productos lee la cascada en vivo)'}`,
+    `  construidas            ${row.built_at ? `${new Date(row.built_at).toISOString()} en ${number(row.build_ms)} ms` : 'nunca (falta el primer llenado: node scripts/refreshProductIdentity.js)'}`,
+    `  importación de ventas  construida con #${row.sales_import_id ?? '—'} · última #${row.latest_sales_import_id ?? '—'}`,
+    `  importación de productos  construida con #${row.products_import_id ?? '—'} · última #${row.latest_products_import_id ?? '—'}`,
+    `  filas                  ${number(row.identity_rows)} tuplas · ${number(row.day_rows)} por tupla y día · ${number(row.customer_month_rows)} por tupla, cliente y mes`,
+    state.fresh
+      ? '  → AL DÍA: Productos lee las tablas.'
+      : `  → NO están al día (${state.reason}): Productos lee la cascada en vivo.`,
+  )
+
+  if (sizes.length > 0) {
+    const unit = (bytes) => (Number(bytes) >= 1024 * 1024 ? `${(Number(bytes) / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(Number(bytes) / 1024)} kB`)
+
+    lines.push(`  tamaño en disco        ${sizes.map((item) => `${item.table_name} ${unit(item.bytes)}`).join(' · ')}`)
   }
 
   return lines.join('\n')
 }
 
 /**
- * The statements of the directory and of the ficha, by name: the same builders the reads use. `identity` = the identity tuples
- * of the product of the ficha (productIdentityQuery); without them only the directory and the identity of the product are timed.
+ * The live and the persisted read of the same thing: both times, the change, whether the goal is met and whether the answer is the same.
+ *
+ * @param {{ label: string, live: { ms: number[] }, persisted: { ms: number[] }, comparison: object, goalMs?: number | null }} input
  */
-export function statementsToMeasure({ brandKeys, windows, itemKey = null, identity = null, brandKey, importId, costScope }) {
+export function formatSourceComparison({ label, live, persisted, comparison, goalMs = null }) {
+  const last = (ms) => ms.at(-1)
+  const change = last(live.ms) > 0 ? Math.round(((last(persisted.ms) - last(live.ms)) / last(live.ms)) * 100) : 0
+  const goal = goalMs === null
+    ? ''
+    : last(persisted.ms) < goalMs
+      ? ` · meta < ${number(goalMs)} ms: CUMPLE ✓`
+      : ` · meta < ${number(goalMs)} ms: NO cumple ✗`
+  const lines = [
+    `  ${label}`,
+    `    en vivo     ${live.ms.map((ms) => `${ms} ms`).join(' / ')}`,
+    `    persistido  ${persisted.ms.map((ms) => `${ms} ms`).join(' / ')}   (${change > 0 ? '+' : ''}${change} % en la última corrida${goal})`,
+  ]
+
+  if (comparison.identical) {
+    lines.push(`    resultado IDÉNTICO: ${number(comparison.products ?? comparison.compared)} ${comparison.products === undefined ? 'valores comparados' : 'productos'}, 0 diferencias`)
+  } else {
+    const items = comparison.different ?? []
+
+    lines.push(`    resultado DISTINTO ✗: ${number(items.length)} diferencias${comparison.onlyBefore ? `, ${number(comparison.onlyBefore.length)} productos solo en vivo, ${number(comparison.onlyAfter.length)} productos solo persistidos` : ''}`)
+
+    for (const item of items.slice(0, 5)) {
+      lines.push(`      ${item.key ?? item.path} ${item.field ? `· ${item.field}` : ''}: en vivo ${item.before} · persistido ${item.after}`)
+    }
+  }
+
+  return lines.join('\n')
+}
+
+/** The statements of the directory and of the ficha, by the name they have in the output. */
+export const LIVE_FACTS = 'Directorio · ventas por producto canónico, maestro y clientes por recuperar'
+export const PERSISTED_FACTS = 'Directorio · los mismos hechos desde los agregados persistidos'
+export const LIVE_IDENTITY = 'Ficha · identidad del producto'
+export const PERSISTED_IDENTITY = 'Ficha · identidad del producto (persistida)'
+
+/**
+ * The statements of the directory and of the ficha, by name: the same builders the reads use. `identity` = the identity tuples of the product
+ * of the ficha (productIdentityQuery); without them only the directory and the identity of the product are timed. `persisted` adds the
+ * statements that read the persisted tables (only when they are fresh).
+ */
+export function statementsToMeasure({ brandKeys, windows, itemKey = null, identity = null, brandKey, importId, costScope, persisted = false }) {
   const directory = [
     ['Directorio · identidad (la cascada sobre las tuplas)', identityStatement({
       brandKeys,
@@ -300,8 +291,8 @@ export function statementsToMeasure({ brandKeys, windows, itemKey = null, identi
       to: windows.comparison.currentTo,
       tail: () => 'SELECT COUNT(*) FROM identity_map',
     })],
-    [STEP_ZERO_AFTER, productFactsQuery(brandKeys, windows)],
-    [STEP_ZERO_BEFORE, legacyProductFactsQuery(brandKeys, windows)],
+    [LIVE_FACTS, productFactsQuery(brandKeys, windows)],
+    persisted ? [PERSISTED_FACTS, productFactsAggregateQuery(brandKeys, windows)] : null,
     importId ? ['Directorio · existencia comercial y de proyectos (cargador de Mi día)', inventoryItemRecordsQuery(importId, brandKeys)] : null,
     // PR-001A-HOTFIX2: the total of the period is ALL the sales, the very function of the portfolio of Marcas.
     ['Directorio · venta total del periodo (la de Marcas)', windowRevenueQuery(brandKeys, [
@@ -310,7 +301,8 @@ export function statementsToMeasure({ brandKeys, windows, itemKey = null, identi
     ])],
   ].filter(Boolean)
   const ficha = [
-    itemKey ? ['Ficha · identidad del producto', productIdentityQuery(itemKey, brandKeys, windows)] : null,
+    itemKey ? [LIVE_IDENTITY, productIdentityQuery(itemKey, brandKeys, windows)] : null,
+    itemKey && persisted ? [PERSISTED_IDENTITY, productIdentityPersistedQuery(itemKey, brandKeys, windows)] : null,
     ...(identity
       ? [
         ['Ficha · 24 meses', productSeriesQuery(identity, brandKeys, windows, costScope)],
@@ -341,6 +333,17 @@ export function formatMeasurement(rows) {
   }
 
   return lines.join('\n')
+}
+
+/** The verdict against the goals of Juan, from the times of the persisted reads of "Todas" (null = not measured). */
+export function formatGoals({ directoryMs, fichaMs }) {
+  const verdict = (ms, goal) => (ms === null ? 'no medido (las tablas no están al día)' : `${ms} ms · ${ms < goal ? 'CUMPLE ✓' : 'NO cumple ✗'}`)
+
+  return [
+    'Metas de la 047 ("Todas", lectura persistida, última corrida):',
+    `  directorio < ${number(DIRECTORY_GOAL_MS)} ms   ${verdict(directoryMs, DIRECTORY_GOAL_MS)}`,
+    `  ficha      < ${number(FICHA_GOAL_MS)} ms   ${verdict(fichaMs, FICHA_GOAL_MS)}`,
+  ].join('\n')
 }
 
 async function timed(pool, query, runs) {
@@ -398,6 +401,32 @@ async function main() {
       return 2
     }
 
+    // 0. The persisted tables: built from which imports, how big, and whether Productos is reading them.
+    let state = { row: null, fresh: false, reason: 'no-state' }
+
+    try {
+      state = await loadIdentityState(pool)
+    } catch {
+      // The migration is not applied: the live cascade is the only source.
+    }
+
+    let sizes = []
+
+    try {
+      sizes = (await pool.query(TABLE_SIZES_QUERY)).rows
+    } catch {
+      sizes = []
+    }
+
+    lines.push(formatPersistedState(state, sizes), '')
+
+    const usePersisted = state.fresh
+    const aligned = windowsAreWholeMonths(windows.comparison, dataCutoff)
+
+    if (usePersisted && !aligned) {
+      lines.push('El periodo no son meses completos de los datos: el directorio usa la cascada en vivo (la ficha sí lee la identidad persistida).', '')
+    }
+
     // 1. The warehouses of the latest load (which one is the projects warehouse).
     if (importId) {
       const locations = (await pool.query(LOCATIONS_QUERY, [importId])).rows
@@ -411,76 +440,138 @@ async function main() {
       lines.push('No hay carga de inventario: la existencia sale "—".', '')
     }
 
-    // 1b. How big the identity is: what a persisted map of it would hold.
+    // 1b. How big the identity is.
     {
       const size = (await pool.query(IDENTITY_SIZE_QUERY, [`${windows.universe.from}-01`, `${windows.series.from}-01`])).rows[0] ?? {}
 
       lines.push(
         'Tamaño de la identidad (líneas y tuplas distintas marca/Name/código/modelo):',
         `  toda la historia   ${String(number(size.lines_all)).padStart(10)} líneas · ${String(number(size.tuples_all)).padStart(8)} tuplas`,
-        `  13 meses           ${String(number(size.lines_13m)).padStart(10)} líneas · ${String(number(size.tuples_13m)).padStart(8)} tuplas   (lo que escanea el directorio)`,
-        `  24 meses           ${String(number(size.lines_24m)).padStart(10)} líneas · ${String(number(size.tuples_24m)).padStart(8)} tuplas   (lo que escanea la ficha)`,
+        `  13 meses           ${String(number(size.lines_13m)).padStart(10)} líneas · ${String(number(size.tuples_13m)).padStart(8)} tuplas   (lo que escanea el directorio en vivo)`,
+        `  24 meses           ${String(number(size.lines_24m)).padStart(10)} líneas · ${String(number(size.tuples_24m)).padStart(8)} tuplas   (lo que escanea la ficha en vivo)`,
         `  productos del maestro: ${number(size.master_products)}`,
         '',
       )
     }
 
-    // 2. The directory (Todas and a PM) and the ficha of the best seller, through the very reads of the endpoints.
+    // 2. The directory (Todas and a PM) and the ficha of the best seller, through the very reads of the endpoints, from each source.
     let bestSeller = argument('item') ? normalizeItemKey(argument('item')) : null
     let bestBrand = null
+    const sourceLines = []
+    const goals = { directoryMs: null, fichaMs: null }
+    const sources = usePersisted ? ['live', 'persisted'] : ['live']
+    const directoryInput = (view, identitySource) => ({
+      brandKeys: view.brandKeys, period, cutoff: dataCutoff, calendar, limit: PRODUCT_RULES.pageLimit.default, offset: 0, identitySource,
+    })
 
     for (const view of views) {
-      const ms = []
-      let result = null
+      const measured = {}
 
-      for (let run = 0; run < runs; run += 1) {
-        const start = performance.now()
+      for (const source of sources) {
+        // The directory of the persisted source needs whole months; otherwise it IS the live read, and is not timed twice.
+        if (source === 'persisted' && !aligned) {
+          continue
+        }
 
-        result = await loadProductDirectory(pool, {
-          brandKeys: view.brandKeys, period, cutoff: dataCutoff, calendar, limit: PRODUCT_RULES.pageLimit.default, offset: 0,
-        })
-        ms.push(Math.round(performance.now() - start))
+        const ms = []
+        let result = null
+
+        for (let run = 0; run < runs; run += 1) {
+          const start = performance.now()
+
+          result = await loadProductDirectory(pool, directoryInput(view, source))
+          ms.push(Math.round(performance.now() - start))
+        }
+
+        measured[source] = { ms, result }
       }
 
-      const kpis = result?.kpis
+      const live = measured.live
+      const kpis = live.result?.kpis
       const summary = kpis
         ? `${number(kpis.products)} productos en el universo · ${number(kpis.withSales)} con venta · ${number(kpis.attentionProducts)} requieren atención (agotados con demanda ${number(kpis.outOfStockWithDemand)}, por agotarse ${number(kpis.lowStock)})`
         : null
 
-      rows.push({ view: view.label, what: 'directorio', ms, summary })
+      rows.push({ view: view.label, what: 'directorio (en vivo)', ms: live.ms, summary })
+
+      if (measured.persisted) {
+        rows.push({ view: view.label, what: 'directorio (persistido)', ms: measured.persisted.ms })
+        sourceLines.push(formatSourceComparison({
+          label: `Directorio · ${view.label}`,
+          live,
+          persisted: measured.persisted,
+          // kpis, Top 10 and the page: the whole answer of the endpoint (the freshness of the inventory is a clock, not a figure).
+          comparison: compareResults(
+            { kpis: live.result?.kpis, top10: live.result?.top10, page: live.result?.page },
+            { kpis: measured.persisted.result?.kpis, top10: measured.persisted.result?.top10, page: measured.persisted.result?.page },
+          ),
+          goalMs: view.brandKeys === null ? DIRECTORY_GOAL_MS : null,
+        }))
+
+        if (view.brandKeys === null) {
+          goals.directoryMs = measured.persisted.ms.at(-1)
+        }
+      }
 
       if (view.brandKeys === null && !bestSeller) {
-        bestSeller = result?.top10?.[0]?.itemKey ?? null
-        bestBrand = result?.top10?.[0]?.brandKey ?? null
+        bestSeller = live.result?.top10?.[0]?.itemKey ?? null
+        bestBrand = live.result?.top10?.[0]?.brandKey ?? null
       }
     }
 
     if (bestSeller) {
       for (const view of views) {
-        const ms = []
-        let ficha = null
+        const measured = {}
 
-        for (let run = 0; run < runs; run += 1) {
-          const start = performance.now()
+        for (const source of sources) {
+          const ms = []
+          let ficha = null
 
-          ficha = await loadProductFicha(pool, {
-            itemKey: bestSeller, brandKeys: view.brandKeys, period, cutoff: dataCutoff, calendar, costScope,
-          })
-          ms.push(Math.round(performance.now() - start))
+          for (let run = 0; run < runs; run += 1) {
+            const start = performance.now()
+
+            ficha = await loadProductFicha(pool, {
+              itemKey: bestSeller, brandKeys: view.brandKeys, period, cutoff: dataCutoff, calendar, costScope, identitySource: source,
+            })
+            ms.push(Math.round(performance.now() - start))
+          }
+
+          measured[source] = { ms, ficha }
         }
+
+        const live = measured.live
 
         rows.push({
           view: view.label,
-          what: `ficha de ${bestSeller}`,
-          ms,
-          summary: ficha ? `${ficha.signals.length} señales · ${ficha.customers.top.length} clientes principales` : 'fuera del alcance de esta vista (404)',
+          what: `ficha de ${bestSeller} (en vivo)`,
+          ms: live.ms,
+          summary: live.ficha ? `${live.ficha.signals.length} señales · ${live.ficha.customers.top.length} clientes principales` : 'fuera del alcance de esta vista (404)',
         })
+
+        if (measured.persisted) {
+          rows.push({ view: view.label, what: `ficha de ${bestSeller} (persistida)`, ms: measured.persisted.ms })
+          sourceLines.push(formatSourceComparison({
+            label: `Ficha de ${bestSeller} · ${view.label}`,
+            live,
+            persisted: measured.persisted,
+            comparison: compareResults(live.ficha, measured.persisted.ficha),
+            goalMs: view.brandKeys === null ? FICHA_GOAL_MS : null,
+          }))
+
+          if (view.brandKeys === null) {
+            goals.fichaMs = measured.persisted.ms.at(-1)
+          }
+        }
       }
     }
 
     lines.push(formatMeasurement(rows), '')
 
-    // 3. Each statement apart: which one is the slow one.
+    if (sourceLines.length > 0) {
+      lines.push('Cascada en vivo contra tablas persistidas (la misma lectura, los mismos datos):', ...sourceLines, '')
+    }
+
+    // 3. Each statement apart: which one is the slow one; and the facts of the directory from both sources, product by product.
     const statementLines = []
 
     for (const view of views) {
@@ -493,21 +584,25 @@ async function main() {
 
       const timings = new Map()
 
-      for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope })) {
+      for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope, persisted: usePersisted && aligned })) {
         const { ms, rows: count } = await timed(pool, query, runs)
 
         timings.set(name, { ms, rows: count })
-        statementLines.push(`  ${name.padEnd(52)} ${ms.map((value) => `${value} ms`).join(' / ')} · ${number(count)} filas${ms.at(-1) > SLOW_THRESHOLD_MS ? '  → MÁS DE 1 s' : ''}`)
+        statementLines.push(`  ${name.padEnd(64)} ${ms.map((value) => `${value} ms`).join(' / ')} · ${number(count)} filas${ms.at(-1) > SLOW_THRESHOLD_MS ? '  → MÁS DE 1 s' : ''}`)
       }
 
-      // The Paso 0: the same statement before and after, on the same data, and the proof that the answer did not change.
-      if (timings.has(STEP_ZERO_BEFORE) && timings.has(STEP_ZERO_AFTER)) {
-        const before = legacyProductFactsQuery(view.brandKeys, windows)
-        const after = productFactsQuery(view.brandKeys, windows)
+      if (timings.has(PERSISTED_FACTS)) {
+        const before = productFactsQuery(view.brandKeys, windows)
+        const after = productFactsAggregateQuery(view.brandKeys, windows)
         const beforeRows = (await pool.query(before.text, before.values)).rows
         const afterRows = (await pool.query(after.text, after.values)).rows
 
-        statementLines.push('', formatStepZero(view.label, timings.get(STEP_ZERO_BEFORE), timings.get(STEP_ZERO_AFTER), compareFactsRows(beforeRows, afterRows)))
+        statementLines.push('', formatSourceComparison({
+          label: `Hechos del directorio · ${view.label}`,
+          live: timings.get(LIVE_FACTS),
+          persisted: timings.get(PERSISTED_FACTS),
+          comparison: compareFactsRows(beforeRows, afterRows),
+        }))
       }
 
       statementLines.push('')
@@ -522,17 +617,18 @@ async function main() {
           ? identityOf((await pool.query(identityQuery.text, identityQuery.values)).rows)
           : null
 
-        for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope })) {
+        for (const { name, query } of statementsToMeasure({ brandKeys: view.brandKeys, windows, itemKey: bestSeller, identity, brandKey: bestBrand, importId, costScope, persisted: usePersisted && aligned })) {
           lines.push(...(await explain(pool, `EXPLAIN · ${view.label} · ${name}`, query)))
         }
       }
     }
 
-    const slow = rows.some((row) => row.ms.at(-1) > SLOW_THRESHOLD_MS)
+    if (usePersisted) {
+      lines.push(formatGoals(goals))
+    } else {
+      lines.push(`Las tablas persistidas no están al día (${state.reason}): solo se midió la cascada en vivo. Hace falta el primer llenado: node scripts/refreshProductIdentity.js.`)
+    }
 
-    lines.push(slow
-      ? 'Hay lecturas de más de 1 s: con esta salida (sentencia lenta y su EXPLAIN) se propone la migración 047.'
-      : 'Todo queda en 1 s o menos: no hace falta la migración 047.')
     console.log(lines.join('\n'))
 
     return 0

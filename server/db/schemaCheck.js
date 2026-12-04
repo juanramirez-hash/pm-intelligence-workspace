@@ -69,6 +69,177 @@ export const REQUIRED_SCHEMA = [
     table: 'project_snapshots',
     column: 'estimated_billing_date',
   },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'identity_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'brand',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'product_name',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'product_code',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'model',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'brand_key',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'fixed_product_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'sales_product_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'base_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'brand_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity',
+    column: 'owner_model_key',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+    column: 'identity_id',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+    column: 'sale_date',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+    column: 'revenue',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+    column: 'quantity',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+    column: 'line_count',
+  },
+  {
+    migration: '047',
+    table: 'product_sales_day',
+    column: 'positive_count',
+  },
+  {
+    migration: '047',
+    table: 'product_customer_month',
+  },
+  {
+    migration: '047',
+    table: 'product_customer_month',
+    column: 'identity_id',
+  },
+  {
+    migration: '047',
+    table: 'product_customer_month',
+    column: 'month_start',
+  },
+  {
+    migration: '047',
+    table: 'product_customer_month',
+    column: 'customer_id',
+  },
+  {
+    migration: '047',
+    table: 'product_customer_month',
+    column: 'revenue',
+  },
+  {
+    migration: '047',
+    table: 'product_customer_month',
+    column: 'line_count',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'enabled',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'sales_import_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'products_import_id',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'identity_rows',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'day_rows',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'customer_month_rows',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'built_at',
+  },
+  {
+    migration: '047',
+    table: 'sales_product_identity_state',
+    column: 'build_ms',
+  },
 ]
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/

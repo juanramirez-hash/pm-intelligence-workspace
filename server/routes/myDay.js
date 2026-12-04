@@ -75,9 +75,7 @@ import {
   ARRIVAL_ROW_STATUSES,
   MY_DAY_AVAILABILITY_RULES,
   buildArrivals,
-  buildStockAlerts,
   pageRows,
-  resolveInventoryCoverage,
   resolveSalesWindow,
   selectArrivalRows,
   sourceFreshness,
@@ -86,14 +84,14 @@ import {
 import {
   AVAILABILITY_SOURCES,
   attachItemModels,
-  groupLinesByItem,
-  loadInventoryCoverage,
-  loadInventoryItemRecords,
-  loadInventoryItems,
-  loadItemSales,
   loadLatestImports,
   loadPendingPurchaseOrderLines,
 } from '../services/myDayAvailabilityService.js'
+
+import {
+  classifyStockAlerts,
+  loadStockAlertSources,
+} from '../services/stockAlerts.js'
 
 const VALID_SCOPES = new Set(['all', 'assigned'])
 const VALID_VIEWS = new Set(['mine', 'all'])
@@ -270,45 +268,18 @@ async function loadStockAlerts(pool, req) {
     return { base, reason: 'no-sales-data' }
   }
 
-  // MD-002-HOTFIX1: item records when the import has them (every article,
-  // with or without quantities); otherwise the positions, flagged.
-  const { coverage, hasCatalogStatus } = resolveInventoryCoverage(
-    await loadInventoryCoverage(pool, inventoryImport.importId),
-  )
+  // The inputs of the alerts are read by the ONE function that the comparison script also calls (services/stockAlerts.js).
+  const sources = await loadStockAlertSources(pool, { brandKeys, dataCutoff, inventoryImport })
 
-  base.inventoryCoverage = coverage
+  base.inventoryCoverage = sources.coverage
 
-  if (!hasCatalogStatus) {
+  if (!sources.hasCatalogStatus) {
     return { base, reason: 'catalog-status-missing' }
   }
 
-  const items = await (
-    coverage.source === 'items'
-      ? loadInventoryItemRecords
-      : loadInventoryItems
-  )(
-    pool,
-    inventoryImport.importId,
-    brandKeys,
-  )
-  const itemKeys = items
-    .filter((item) => item.catalogStatus === MY_DAY_AVAILABILITY_RULES.catalogStatus)
-    .map((item) => item.itemKey)
-  const [salesByItem, lines] = await Promise.all([
-    loadItemSales(pool, itemKeys, salesWindow),
-    // Stock alerts show no amounts: no cost is read.
-    loadPendingPurchaseOrderLines(pool, { itemKeys }, { mode: 'none' }),
-  ])
-
   return {
     base,
-    alerts: buildStockAlerts({
-      items,
-      salesByItem,
-      linesByItem: groupLinesByItem(lines),
-      window: salesWindow,
-      cutoff: dataCutoff,
-    }),
+    alerts: classifyStockAlerts(sources, dataCutoff),
     // Where the model of the rows shown is read (key and model on the screens).
     models: { cutoff: dataCutoff, importId: inventoryImport.importId },
   }
