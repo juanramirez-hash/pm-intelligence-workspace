@@ -137,7 +137,7 @@ describe('MD-003 / NAV-001 routes and DataHydrationGate', () => {
       '/customers',
       '/customers/:customerId',
       '/products',
-      '/products/:productId',
+      '/products/:itemKey',
       '/pricing',
       '/inventory',
       '/purchasing',

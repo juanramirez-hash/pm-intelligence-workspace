@@ -7,6 +7,14 @@ import {
 } from 'react'
 
 import {
+  Link,
+} from 'react-router-dom'
+
+import {
+  productHref,
+} from '../../product-intelligence/format/productsFormat'
+
+import {
   loadMyDayStockAlertList,
 } from '../api/myDayApi'
 
@@ -52,6 +60,27 @@ import {
   blockStatus,
 } from './blockState'
 
+// PR-001B: the key opens the product ficha. Defined widths (the text columns wrap, the numbers never split), as in Marcas.
+const TD_WRAP = TD.replace('whitespace-nowrap', 'whitespace-normal')
+
+const STOCK_COLUMNS = {
+  key: 'w-[150px]',
+  model: 'w-[170px]',
+  brand: 'w-[140px]',
+  number: 'w-[110px]',
+  date: 'w-[110px]',
+  arrival: 'w-[190px]',
+} as const
+
+/** The key of the article as a link to its ficha de producto. */
+export function ProductKeyLink({ itemKey, itemCode }: { itemKey: string, itemCode: string }) {
+  return (
+    <Link to={productHref(itemKey)} data-product-link={itemKey} className="text-blue-700 hover:underline">
+      {itemCode}
+    </Link>
+  )
+}
+
 export const LOW_STOCK_NOTE = '30 días de cobertura o menos · venta promedio de 3 meses'
 export const OUT_OF_STOCK_NOTE = 'Todos los artículos DE LINEA con existencia total en 0'
 export const AT_CUTOFF_NOTE = 'Al corte · no depende del periodo'
@@ -79,7 +108,16 @@ export function NextArrivalCell({ row }: { row: Pick<MyDayStockAlertRow, 'arriva
 
 function LowStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
   return (
-    <MyDayTable minWidth="min-w-[760px]">
+    <MyDayTable minWidth="min-w-[860px]">
+      <colgroup>
+        <col className={STOCK_COLUMNS.key} />
+        <col className={STOCK_COLUMNS.model} />
+        <col className={STOCK_COLUMNS.brand} />
+        <col className={STOCK_COLUMNS.number} />
+        <col className={STOCK_COLUMNS.number} />
+        <col className={STOCK_COLUMNS.number} />
+        <col className={STOCK_COLUMNS.arrival} />
+      </colgroup>
       <thead>
         <tr>
           <th className={TH}>Clave</th>
@@ -94,9 +132,9 @@ function LowStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
       <tbody>
         {rows.map((row) => (
           <tr key={row.itemKey}>
-            <td className={`${TD} font-medium text-slate-900`}>{row.itemCode}</td>
-            <td className={TD}>{row.model ?? '—'}</td>
-            <td className={TD}>{row.brandLabel ?? '—'}</td>
+            <td className={`${TD_WRAP} break-words font-medium text-slate-900`}><ProductKeyLink itemKey={row.itemKey} itemCode={row.itemCode} /></td>
+            <td className={TD_WRAP}>{row.model ?? '—'}</td>
+            <td className={TD_WRAP}>{row.brandLabel ?? '—'}</td>
             <td className={TD_NUMBER}>{formatInteger(row.onHand)}</td>
             <td className={TD_NUMBER}>{formatDays(row.coverageDays)}</td>
             <td className={TD_NUMBER}>{formatInteger(row.pendingReceiptUnits)}</td>
@@ -110,7 +148,16 @@ function LowStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
 
 function OutOfStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
   return (
-    <MyDayTable minWidth="min-w-[760px]">
+    <MyDayTable minWidth="min-w-[860px]">
+      <colgroup>
+        <col className={STOCK_COLUMNS.key} />
+        <col className={STOCK_COLUMNS.model} />
+        <col className={STOCK_COLUMNS.brand} />
+        <col className={STOCK_COLUMNS.number} />
+        <col className={STOCK_COLUMNS.date} />
+        <col className={STOCK_COLUMNS.number} />
+        <col className={STOCK_COLUMNS.arrival} />
+      </colgroup>
       <thead>
         <tr>
           <th className={TH}>Clave</th>
@@ -125,9 +172,9 @@ function OutOfStockRows({ rows }: { rows: readonly MyDayStockAlertRow[] }) {
       <tbody>
         {rows.map((row) => (
           <tr key={row.itemKey} data-my-day-out-of-stock={row.itemKey}>
-            <td className={`${TD} font-medium text-slate-900`}>{row.itemCode}</td>
-            <td className={TD}>{row.model ?? '—'}</td>
-            <td className={TD}>{row.brandLabel ?? '—'}</td>
+            <td className={`${TD_WRAP} break-words font-medium text-slate-900`}><ProductKeyLink itemKey={row.itemKey} itemCode={row.itemCode} /></td>
+            <td className={TD_WRAP}>{row.model ?? '—'}</td>
+            <td className={TD_WRAP}>{row.brandLabel ?? '—'}</td>
             <td className={TD_NUMBER}>{formatUnits(row.avgMonthlyUnits)}</td>
             <td className={TD}>{formatDate(row.lastSaleDate)}</td>
             <td className={TD_NUMBER}>{formatInteger(row.pendingReceiptUnits)}</td>

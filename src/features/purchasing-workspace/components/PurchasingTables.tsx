@@ -1,3 +1,7 @@
+import { Link } from 'react-router-dom'
+
+import { productHrefByName } from '../../product-intelligence/format/productsFormat'
+
 import type {
   BusinessPurchaseOrder,
 } from '../../../core/business/entities/purchaseOrder'
@@ -269,7 +273,11 @@ export function PurchaseRequestTable({
               <td className="px-3 py-3 font-semibold text-slate-900">{request.purchaseRequestNumber}</td>
               <td className="px-3 py-3 text-slate-700">{request.relatedPurchaseOrderNumber ?? 'Sin PO'}</td>
               <td className="px-3 py-3 text-slate-700">{request.salesOrderNumber ?? 'Sin OV'}</td>
-              <td className="px-3 py-3 text-slate-700">{request.itemCode ?? 'Sin artículo'}</td>
+              <td className="px-3 py-3 text-slate-700">
+                {request.itemCode
+                  ? <Link to={productHrefByName(request.itemCode)} data-product-link={request.itemCode} className="text-blue-700 hover:underline">{request.itemCode}</Link>
+                  : 'Sin artículo'}
+              </td>
               <td className="px-3 py-3 text-slate-700">{request.brandId ?? 'Sin marca'}</td>
               <td className="px-3 py-3 text-slate-700">{request.assignedBuyer ?? 'Sin comprador'}</td>
               <td className="px-3 py-3 text-slate-700">{request.requestStatus ?? 'Sin estado'}</td>

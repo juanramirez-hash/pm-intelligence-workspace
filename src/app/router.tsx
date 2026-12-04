@@ -353,7 +353,7 @@ const workspaceRoutes: RouteObject[] =
               loadProductDirectory,
             ),
             dataRoute(
-              'products/:productId',
+              'products/:itemKey',
               loadProductIntelligence,
             ),
           ],

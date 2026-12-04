@@ -47,8 +47,9 @@ describe('C-001A registry of datasets per route', () => {
     // CU-001B: Clientes reads GET /api/customers: no sales, no customers, no products.
     expect(datasetsForRoute('customers')).toEqual([])
     expect(datasetsForRoute('customers/:customerId')).toEqual([])
-    expect(datasetsForRoute('products')).toEqual(['sales', 'products'])
-    expect(datasetsForRoute('products/:productId')).toEqual(['sales', 'products', 'customers', 'inventory'])
+    // PR-001B: Productos reads GET /api/products: no sales, no products, no customers, no inventory.
+    expect(datasetsForRoute('products')).toEqual([])
+    expect(datasetsForRoute('products/:itemKey')).toEqual([])
     // C-001B: Compras downloads no sales: the demand per item comes aggregated from the server.
     expect(datasetsForRoute('purchasing')).toEqual(['purchases', 'purchase-requests', 'inventory', 'products', 'targets', 'purchasing-demand'])
     expect(datasetsForRoute('purchasing')).not.toContain('sales')
@@ -117,9 +118,10 @@ describe('C-001A nothing reads the datasets nobody needs', () => {
       [...readFileSync(file, 'utf8').matchAll(/useWorkspaceContext\(\s*'([^']+)',?\s*\)/g)]
         .map((match) => ({ file, route: match[1]! })))
 
-    // CU-001B: the two Clientes screens (directory and ficha) no longer ask for a context: 8 became 6.
-    expect(calls.length).toBeGreaterThanOrEqual(6)
+    // CU-001B: the two Clientes screens no longer ask for a context (8 became 6); PR-001B: neither do the two Productos screens (6 became 4).
+    expect(calls.length).toBeGreaterThanOrEqual(4)
     expect(calls.map((call) => call.route)).not.toEqual(expect.arrayContaining(['customers']))
+    expect(calls.map((call) => call.route).filter((route) => route.startsWith('products'))).toEqual([])
 
     for (const call of calls) {
       expect(ROUTE_DATASETS.map((entry) => entry.path), `${call.file} ${call.route}`).toContain(call.route)

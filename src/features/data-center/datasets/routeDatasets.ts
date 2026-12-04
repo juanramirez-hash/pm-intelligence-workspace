@@ -61,16 +61,6 @@ export interface RouteDatasets {
 
 export const ROUTE_DATASETS: readonly RouteDatasets[] = [
   {
-    path: 'products',
-    datasets: ['sales', 'products'],
-    reason: 'Directorio: productos de ventas conciliados con el maestro (cuenta clientes por producto con las ventas).',
-  },
-  {
-    path: 'products/:productId',
-    datasets: ['sales', 'products', 'customers', 'inventory'],
-    reason: 'Ficha: desempeño por periodo, nombres de clientes (ventas y maestro) y existencia más reciente del producto (reemplazo de catálogo).',
-  },
-  {
     path: 'pricing',
     datasets: ['pricing', 'products'],
     reason: 'Laboratorio de precios: precios contra el maestro de productos.',
@@ -92,6 +82,16 @@ export const ROUTE_DATASETS: readonly RouteDatasets[] = [
   },
   // Without datasets: no gate, no loading indicator.
   { path: 'actions', datasets: [], reason: 'Lee /api/actions.' },
+  {
+    path: 'products',
+    datasets: [],
+    reason: 'PR-001B: el directorio lee GET /api/products (indicadores, Top 10, tabla y Excel del servidor); no baja ventas, productos, clientes ni inventario.',
+  },
+  {
+    path: 'products/:itemKey',
+    datasets: [],
+    reason: 'PR-001B: la ficha lee GET /api/products/:itemKey (encabezado, indicadores, 24 meses, inventario por sucursal, clientes y señales); no baja ventas, productos, clientes ni inventario.',
+  },
   {
     path: 'customers',
     datasets: [],

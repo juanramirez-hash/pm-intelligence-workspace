@@ -43,12 +43,15 @@ import {
 
 export const NO_WRITE_ACCESS_REASON = 'Tu rol no tiene permiso para crear acciones.'
 
+/** What the control reads of a signal: the Clientes and the Productos signals both have it (the server builds the body). */
+export type SignalActionTarget = Pick<CustomerSignal, 'id' | 'create' | 'existingAction' | 'canCreate' | 'createDisabledReason'>
+
 export function CreateSignalActionControl({
   signal,
   canWrite,
   create,
 }: {
-  signal: CustomerSignal
+  signal: SignalActionTarget
   canWrite: boolean
   // Injectable for the tests.
   create?: (body: CreateActionBody) => Promise<CreateActionResult>

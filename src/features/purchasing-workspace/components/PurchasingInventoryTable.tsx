@@ -1,3 +1,7 @@
+import { Link } from 'react-router-dom'
+
+import { productHrefByName } from '../../product-intelligence/format/productsFormat'
+
 import type {
   PurchasingInventoryItem,
 } from '../../../core/business/analytics/purchasingInventory'
@@ -87,7 +91,9 @@ export function PurchasingInventoryTable({
             >
               <td className="px-3 py-3">
                 <p className="font-semibold text-slate-900">
-                  {item.itemCode}
+                  <Link to={productHrefByName(item.itemCode)} data-product-link={item.itemCode} className="text-blue-700 hover:underline">
+                    {item.itemCode}
+                  </Link>
                 </p>
 
                 {item.productName &&

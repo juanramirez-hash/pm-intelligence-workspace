@@ -41,8 +41,8 @@ describe('CU-001B the route of Clientes has no datasets', () => {
     expect(datasetsForRoute('customers/:customerId')).toEqual([])
   })
 
-  it('nothing else in the registry hydrates the sales for a customer screen; the product ficha keeps its datasets until PR-001', () => {
-    expect(datasetsForRoute('products/:productId')).toEqual(['sales', 'products', 'customers', 'inventory'])
+  it('nothing else in the registry hydrates the sales for a customer screen; the product ficha reads the server too (PR-001B)', () => {
+    expect(datasetsForRoute('products/:itemKey')).toEqual([])
     expect(ROUTE_DATASETS.filter((entry) => entry.path.startsWith('customers')).every((entry) => entry.datasets.length === 0)).toBe(true)
   })
 
@@ -137,8 +137,7 @@ describe('CU-001B the old browser engine of Clientes is retired and nobody impor
     }
   })
 
-  it('what Productos still shares stays: the cost labels of the decision core and its product engine', () => {
-    expect(existsSync(join(ROOT, 'src', 'core', 'decision', 'costLabels.ts'))).toBe(true)
-    expect(existsSync(join(ROOT, 'src', 'core', 'decision', 'products', 'productDecisionEngine.ts'))).toBe(true)
+  it('the decision core is gone: its last client was the product engine, retired in PR-001B', () => {
+    expect(existsSync(join(ROOT, 'src', 'core', 'decision'))).toBe(false)
   })
 })

@@ -54,7 +54,6 @@ function oracle(overrides: Partial<ServerProductsApi> = {}, tamper?: (id: string
           .map((product) => ({
             itemKey: normalizeItemKey(product.id),
             revenue: repository.product.findPeriod(product.id, PERIOD)?.revenue ?? 0,
-            state: { code: 'active' },
           })),
       }
     },
@@ -68,10 +67,9 @@ function oracle(overrides: Partial<ServerProductsApi> = {}, tamper?: (id: string
       const periods = new Map(repository.product.findTimeline(product.id).map((period) => [period.periodId, period]))
       const current = periods.get(PERIOD)
       const ficha: ServerProductFicha = {
-        header: { itemKey, state: { code: 'active' } },
+        header: { itemKey },
         kpis: {
           period: { revenue: current?.revenue ?? 0, quantity: current?.quantity ?? 0, customers: current?.customers.size ?? 0 },
-          customers: { concentration: { alert: false, topCustomer: null } },
         },
         series: ['2026-01', '2026-02', '2026-03'].map((period) => {
           const month = periods.get(period)
@@ -86,7 +84,6 @@ function oracle(overrides: Partial<ServerProductsApi> = {}, tamper?: (id: string
             customers: month?.customers.size ?? null,
           }
         }),
-        customers: { lost: { count: 0 } },
       }
 
       return tamper ? tamper(itemKey, ficha) : ficha
@@ -183,32 +180,18 @@ describe('PR-001A the simulation', () => {
     expect(report.failingKinds).toEqual([])
   })
 
-  it('the state, the concentration and the customers to recover have NEW rules: REPORTED, never hidden, never failing', async () => {
+  it('PR-001B: the browser decision engine is retired, so only the facts are compared (no state, concentration nor lost-customers kinds)', async () => {
     wire()
 
-    expect(KNOWN_KINDS).toEqual(['identity', 'not-listed', 'state', 'concentration', 'lost-customers'])
+    expect(KNOWN_KINDS).toEqual(['identity', 'not-listed'])
 
-    // The oracle says Dormido, a concentration alert and 9 customers to recover for everybody.
-    const report = await simulateProducts(oracle({}, (_id, ficha) => ({
-      ...ficha,
-      header: { ...ficha.header, state: { code: 'dormant' } },
-      kpis: { ...ficha.kpis, customers: { concentration: { alert: true, topCustomer: { sharePercent: 0.9 } } } },
-      customers: { lost: { count: 9 } },
-    })))
+    const report = await simulateProducts(oracle())
 
-    expect(report.kinds.state.compared).toBeGreaterThan(0)
-    expect(report.kinds.state.different).toBeGreaterThan(0)
-    expect(report.kinds.concentration.different).toBeGreaterThan(0)
-    expect(report.kinds['lost-customers'].different).toBeGreaterThan(0)
-    expect(report.stateTransitions.every((transition) => transition.to === 'dormant')).toBe(true)
-    expect(report.failingKinds).toEqual([])
-
-    const text = formatProductSimulationReport(report)
-
-    expect(text).toContain('INF Estado nuevo contra el ciclo de vida de hoy (regla nueva)')
-    expect(text).toContain('INF Alerta de concentración, venta real contra repartida (regla nueva)')
-    expect(text).toContain('INF Clientes por recuperar, regla del servidor contra la de hoy (regla nueva)')
-    expect(text).toContain('Estado: donde las dos reglas no coinciden')
+    expect(Object.keys(report.kinds)).not.toEqual(expect.arrayContaining(['state']))
+    expect(Object.keys(report.kinds)).not.toContain('concentration')
+    expect(Object.keys(report.kinds)).not.toContain('lost-customers')
+    expect(report).not.toHaveProperty('stateTransitions')
+    expect(formatProductSimulationReport(report)).not.toContain('regla nueva')
   })
 
   it('a product that the server cannot find by the item key is informative, not a failure', async () => {

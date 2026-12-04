@@ -149,8 +149,6 @@ import { useDataCenterStore } from '../../src/features/data-center/store/dataCen
 import { InventoryWorkspacePage } from '../../src/features/inventory-workspace/pages/InventoryWorkspacePage'
 import { PricingLaboratoryPage } from '../../src/features/pricing-laboratory/pages/PricingLaboratoryPage'
 import { ProductIdentityQualityPage } from '../../src/features/product-identity-quality/pages/ProductIdentityQualityPage'
-import { ProductDirectoryPage } from '../../src/features/product-intelligence/pages/ProductDirectoryPage'
-import { ProductIntelligencePage } from '../../src/features/product-intelligence/pages/ProductIntelligencePage'
 import { PurchasingWorkspacePage } from '../../src/features/purchasing-workspace/pages/PurchasingWorkspacePage'
 import * as data from './fixtures/routeDatasetsData'
 
@@ -276,10 +274,7 @@ interface Screen {
 }
 
 const SCREENS: Screen[] = [
-  { name: 'Productos · directorio', route: 'products', pattern: '/products', url: '/products', element: () => <ProductDirectoryPage /> },
-  { name: 'Productos · ficha P-1', route: 'products/:productId', pattern: '/products/:productId', url: '/products/P-1', element: () => <ProductIntelligencePage /> },
-  { name: 'Productos · ficha P-OLD', route: 'products/:productId', pattern: '/products/:productId', url: '/products/P-OLD', element: () => <ProductIntelligencePage /> },
-  { name: 'Productos · ficha S-ONLY', route: 'products/:productId', pattern: '/products/:productId', url: '/products/S-ONLY', element: () => <ProductIntelligencePage /> },
+  // PR-001B: Productos (directory and ficha) reads the server and has no datasets: tests/architecture/productsScreens.test.ts.
   { name: 'Laboratorio de precios', route: 'pricing', pattern: '/pricing', url: '/pricing', element: () => <PricingLaboratoryPage /> },
   { name: 'Inventario', route: 'inventory', pattern: '/inventory', url: '/inventory', element: () => <InventoryWorkspacePage /> },
   { name: 'Compras', route: 'purchasing', pattern: '/purchasing', url: '/purchasing', element: () => <PurchasingWorkspacePage /> },
@@ -535,7 +530,7 @@ describe('C-001A-HOTFIX1 Compras: demand, coverage and potential overbuy with an
 })
 
 describe('C-001A-HOTFIX1 the only screens that read the current period of the context have sales', () => {
-  it('context.currentPeriodId (the latest sales period) is read by the product ficha only (CU-001B: the customer ficha reads the server)', () => {
+  it('context.currentPeriodId (the latest sales period) is read by no screen: the product and customer fichas read the server (CU-001B, PR-001B)', () => {
     const features = join(process.cwd(), 'src', 'features')
     const readers: string[] = []
 
@@ -555,8 +550,8 @@ describe('C-001A-HOTFIX1 the only screens that read the current period of the co
 
     walk(features)
 
-    expect(readers.sort()).toEqual(['useProductIntelligenceWorkspace.ts'])
+    expect(readers.sort()).toEqual([])
     expect(datasetsForRoute('customers/:customerId')).toEqual([])
-    expect(datasetsForRoute('products/:productId')).toContain('sales')
+    expect(datasetsForRoute('products/:itemKey')).toEqual([])
   })
 })

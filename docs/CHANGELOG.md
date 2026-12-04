@@ -1,3 +1,11 @@
+# 0.57.0-PR-001B Productos: screens on the server
+
+- `/products` (directory) reads `GET /api/products` and `/products/:itemKey` (ficha) reads `GET /api/products/:itemKey`: no datasets, no `/api/data/*`. Mis marcas / Todas and period, 4 indicators (the total of the period with "Ajustes y notas de crédito fuera del directorio" and "Ventas sin artículo" only when it is not $0), Top 10, paged table (status A-E, state, reason chip, availability with the projects warehouse apart, coverage, sale, variation with the business day 10 rule, customers, last sale), search, status, "Requieren atención", order and Excel (`GET /api/products/export`).
+- Ficha in the order of the sketch: header (status, state, catalog, PM, substitute and Superseded By with their stock and link), 4 indicators, 24-month trend, monthly history (6 + "Ver 24 meses", SEC-003D), stock by branch with PROYECTOS apart and purchase orders to receive, main customers with their real sale (link to their ficha), customers that left it and signals with "Crear acción". 404 in plain words; SALES:: / AMBIGUOUS:: keys work in the URL.
+- The product ficha is linked from Mi día (low stock and out of stock, with defined column widths), the brand products tab, the customer ficha, Inventario, Compras and the global search.
+- Retired: the browser decision engine and everything only it used (`src/core/decision`, adapter, hook, old pages, catalog replacement panel). The parity simulation compares facts only.
+- `GET /api/data/customers` is kept: the Data Center customer import and the parity simulation of Clientes still read it.
+
 # 0.57.0-PR-001A-HOTFIX3 Productos: migration 047 (persisted identity and aggregates)
 
 - Migration 047 (+ rollback, REQUIRED_SCHEMA): `sales_product_identity`, `product_sales_day`, `product_customer_month` and `sales_product_identity_state` (one row, `enabled` switch). Derived tables: no business data is seeded, `data_cache_version` is not raised.

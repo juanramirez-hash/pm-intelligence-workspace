@@ -2,8 +2,8 @@
 // builds from ALL the sales and the Product Master) with what the server computes (the services of GET /api/products),
 // for the 200 products with the most revenue, 100 at random and, with --brands, the scope of a PM. Differences are
 // reported BY TYPE: the facts (revenue, profit, pieces and customers of the period and of the 24 months) must agree;
-// the state, the concentration in a customer and the customers to recover have NEW rules and are reported, never hidden,
-// but do not fail the run. It writes nothing: it only SELECTs, every connection is forced to be read only (and checked
+// the identity and the articles outside the directory are reported, not failed (PR-001B: the browser decision engine was
+// retired, so the state, the concentration and the customers to recover are no longer compared). It writes nothing: it only SELECTs, every connection is forced to be read only (and checked
 // with SHOW before it queries) and the .env of the server is loaded from the real location of this file before the pool
 // is created.
 //

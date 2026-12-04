@@ -130,9 +130,10 @@ export interface CreateActionBody {
   origin: 'rule'
   originRuleCode: string
   // CU-001B: Clientes also sends actions (the customer is the origin entity, the action goes to the PM of the brand).
-  originEntityType: 'brand' | 'customer'
+  // PR-001B: so does the product ficha (the product is the origin entity; the stock signals are measured in units).
+  originEntityType: 'brand' | 'customer' | 'product'
   originEntityId: string
-  metricKind: 'revenue'
+  metricKind: 'revenue' | 'units'
   evidence: Record<string, unknown>
 }
 

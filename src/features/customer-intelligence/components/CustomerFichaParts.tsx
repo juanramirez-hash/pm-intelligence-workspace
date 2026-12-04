@@ -5,6 +5,10 @@
 // (SEC-003D); the variation is "—" before business day 10 of an open month.
 
 import {
+  Link,
+} from 'react-router-dom'
+
+import {
   CalendarClock,
   Layers,
   PackageSearch,
@@ -48,6 +52,10 @@ import {
 import {
   shortMonthLabel,
 } from '../../brands/format/brandsFormat'
+
+import {
+  productHref,
+} from '../../product-intelligence/format/productsFormat'
 
 import type {
   CustomerBrandMixRow,
@@ -282,7 +290,9 @@ export function CustomerTopProductsTable({ rows }: { rows: readonly CustomerTopP
       <tbody>
         {rows.map((row) => (
           <tr key={row.itemKey}>
-            <td className={`${TD} font-medium text-slate-900`}>{row.itemCode ?? row.itemKey}</td>
+            <td className={`${TD} font-medium text-slate-900`}>
+              <Link to={productHref(row.itemKey)} data-product-link={row.itemKey} className="text-blue-700 hover:underline">{row.itemCode ?? row.itemKey}</Link>
+            </td>
             <td className={TD_WRAP}>{row.model ?? EMPTY_VALUE}</td>
             <td className={TD_NUMBER}>{formatMoney(row.revenue)}</td>
             <td className={TD_NUMBER}>{formatUnits(row.quantity)}</td>
@@ -308,7 +318,9 @@ export function CustomerLeftProductsTable({ rows }: { rows: readonly CustomerLef
       <tbody>
         {rows.map((row) => (
           <tr key={`${row.brandKey}|${row.itemKey}`}>
-            <td className={`${TD} font-medium text-slate-900`}>{row.itemCode ?? row.itemKey}</td>
+            <td className={`${TD} font-medium text-slate-900`}>
+              <Link to={productHref(row.itemKey)} data-product-link={row.itemKey} className="text-blue-700 hover:underline">{row.itemCode ?? row.itemKey}</Link>
+            </td>
             <td className={TD_WRAP}>{row.model ?? EMPTY_VALUE}</td>
             <td className={TD_WRAP}>{row.brandLabel}</td>
             <td className={TD_NUMBER}>{formatMoney(row.baseRevenue)}</td>

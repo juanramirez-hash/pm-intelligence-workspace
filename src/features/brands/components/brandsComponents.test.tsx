@@ -483,8 +483,9 @@ describe('MB-001 customers and products', () => {
     for (const filter of ['vendidos', 'por-recuperar', 'agotados'] as const) {
       const html = render(<ProductsTable filter={filter} hidden={false} rows={rows} />)
       const head = text(html.slice(0, html.indexOf('</thead>')))
-      const first = text(html.split('CB02BBEL03')[1]?.split('</tr>')[0] ?? '')
-      const second = text(html.split('SINMODELO')[1]?.split('</tr>')[0] ?? '')
+      // PR-001B: the key is a link to the product ficha, so the row starts after the text of the link.
+      const first = text(html.split('>CB02BBEL03</a>')[1]?.split('</tr>')[0] ?? '')
+      const second = text(html.split('>SINMODELO</a>')[1]?.split('</tr>')[0] ?? '')
 
       expect(head, filter).toMatch(/Clave\s+Modelo/)
       expect(head, filter).not.toContain('Producto')

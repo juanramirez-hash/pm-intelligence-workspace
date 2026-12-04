@@ -91,6 +91,10 @@ import {
   shareText,
 } from '../../customer-intelligence/format/customersFormat'
 
+import {
+  productHref,
+} from '../../product-intelligence/format/productsFormat'
+
 const PAGE_SIZE = 50
 
 interface FilterOption<T extends string> {
@@ -449,7 +453,7 @@ export function ProductsTable({
         <tbody>
           {rows.map((row) => (
             <tr key={row.itemKey}>
-              <td className={`${TD} font-medium text-slate-900`}>{row.itemCode ?? row.itemKey}</td>
+              <td className={`${TD} font-medium text-slate-900`}><Link to={productHref(row.itemKey)} data-product-link={row.itemKey} className="text-blue-700 hover:underline">{row.itemCode ?? row.itemKey}</Link></td>
               <td className={TD}>{row.model ?? EMPTY_VALUE}</td>
               <td className={TD_NUMBER}>{formatInteger(row.quantity)}</td>
               <td className={TD_NUMBER}>{formatMoney(row.revenue)}</td>
@@ -479,7 +483,7 @@ export function ProductsTable({
         <tbody>
           {rows.map((row) => (
             <tr key={row.itemKey}>
-              <td className={`${TD} font-medium text-slate-900`}>{row.itemCode ?? row.itemKey}</td>
+              <td className={`${TD} font-medium text-slate-900`}><Link to={productHref(row.itemKey)} data-product-link={row.itemKey} className="text-blue-700 hover:underline">{row.itemCode ?? row.itemKey}</Link></td>
               <td className={TD}>{row.model ?? EMPTY_VALUE}</td>
               <td className={TD_NUMBER}>{formatMoney(row.baseRevenue)}</td>
               <td className={TD_NUMBER}>{formatInteger(row.baseQuantity)}</td>
@@ -505,7 +509,7 @@ export function ProductsTable({
       <tbody>
         {rows.map((row) => (
           <tr key={row.itemKey}>
-            <td className={`${TD} font-medium text-slate-900`}>{row.itemCode ?? row.itemKey}</td>
+            <td className={`${TD} font-medium text-slate-900`}><Link to={productHref(row.itemKey)} data-product-link={row.itemKey} className="text-blue-700 hover:underline">{row.itemCode ?? row.itemKey}</Link></td>
             <td className={TD}>{row.model ?? EMPTY_VALUE}</td>
             {stockCells(row)}
             <td className={TD_NUMBER}>{stockText(row.avgMonthlyUnits)}</td>

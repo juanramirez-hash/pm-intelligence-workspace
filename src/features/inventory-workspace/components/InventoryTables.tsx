@@ -1,3 +1,7 @@
+import { Link } from 'react-router-dom'
+
+import { productHrefByName } from '../../product-intelligence/format/productsFormat'
+
 import {
   ArrowRight,
   CircleAlert,
@@ -192,7 +196,9 @@ export function InventoryRiskList({
                 <CircleAlert size={18} />
               </div>
               <div>
-                <p className="font-semibold text-slate-900">{risk.productName}</p>
+                <p className="font-semibold text-slate-900">
+                  <Link to={productHrefByName(risk.productName)} data-product-link={risk.productName} className="text-blue-700 hover:underline">{risk.productName}</Link>
+                </p>
                 <p className="mt-1 text-sm text-slate-600">{risk.title}</p>
                 <p className="mt-2 text-xs leading-5 text-slate-500">
                   {risk.rationale}
@@ -244,7 +250,7 @@ export function InventoryOpportunityList({
               </div>
               <div>
                 <p className="font-semibold text-slate-900">
-                  {opportunity.productName}
+                  <Link to={productHrefByName(opportunity.productName)} data-product-link={opportunity.productName} className="text-blue-700 hover:underline">{opportunity.productName}</Link>
                 </p>
                 <p className="mt-1 text-sm text-slate-600">
                   {opportunity.title}
@@ -297,7 +303,9 @@ export function InventoryPositionTable({
           {positions.map((position) => (
             <tr key={position.id} className="hover:bg-slate-50">
               <td className="px-3 py-4">
-                <p className="font-semibold text-slate-900">{position.productName}</p>
+                <p className="font-semibold text-slate-900">
+                  <Link to={productHrefByName(position.productName)} data-product-link={position.productName} className="text-blue-700 hover:underline">{position.productName}</Link>
+                </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {position.model ?? position.productCode ?? 'Sin modelo'}
                 </p>
