@@ -63,13 +63,15 @@ describe('MD-002 rules', () => {
       lowStockCoverageDays: 30,
       arrivalWindowDays: 14,
       purchaseOrders: {
-        pendingStatuses: ['Pending Receipt', 'Pending Bill'],
-        arrivedStatuses: ['Fully Billed'],
+        // IC-001A: the one rule of the app; Pending Bill and Fully Billed do not count.
+        receivableStatuses: ['PENDING RECEIPT', 'PARTIALLY RECEIVED', 'PENDING BILLING/PARTIALLY RECEIVED'],
+        approvalStatuses: ['PENDING SUPERVISOR APPROVAL'],
         lineType: 'product',
       },
       freshness: { staleAfterDays: 7 },
     })
-    expect(Object.isFrozen(MY_DAY_AVAILABILITY_RULES.purchaseOrders.pendingStatuses)).toBe(true)
+    expect(Object.isFrozen(MY_DAY_AVAILABILITY_RULES.purchaseOrders.receivableStatuses)).toBe(true)
+    expect(MY_DAY_AVAILABILITY_RULES.purchaseOrders).not.toHaveProperty('pendingStatuses')
     expect(MY_DAY_AVAILABILITY_RULES.notes.pendingReceiptUnits).toContain('Cantidad Actual en Orden')
   })
 

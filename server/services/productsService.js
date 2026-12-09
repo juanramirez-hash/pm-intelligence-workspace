@@ -37,6 +37,10 @@ import {
 } from './myDayAvailabilityRules.js'
 
 import {
+  normalizedPurchaseOrderStatusSql,
+} from './purchaseOrderStatusRules.js'
+
+import {
   itemKeySql,
   loadInventoryCoverage,
   loadInventoryItemRecords,
@@ -1045,10 +1049,10 @@ export function purchaseOrderLinesQuery(itemKey, rules = MY_DAY_AVAILABILITY_RUL
              quantity
         FROM purchase_orders
        WHERE line_type = $1
-         AND status = ANY($2::TEXT[])
+         AND ${normalizedPurchaseOrderStatusSql('status')} = ANY($2::TEXT[])
          AND ${itemKeySql('item_code')} = $3
        ORDER BY expected_receipt_date NULLS LAST, purchase_order_number`,
-    values: [rules.purchaseOrders.lineType, rules.purchaseOrders.pendingStatuses, itemKey],
+    values: [rules.purchaseOrders.lineType, rules.purchaseOrders.receivableStatuses, itemKey],
   }
 }
 

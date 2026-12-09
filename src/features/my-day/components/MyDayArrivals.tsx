@@ -121,7 +121,16 @@ export function MyDayArrivals({
       // Hidden only when the server explains why there is no data.
       toolbar={data?.reason
         ? null
-        : <ArrivalTabs tab={tab} onTabChange={onTabChange} summary={data?.summary} />}
+        : (
+            <div className="flex flex-wrap items-center gap-3">
+              <ArrivalTabs tab={tab} onTabChange={onTabChange} summary={data?.summary} />
+              {data?.pendingApproval ? (
+                <span className="text-sm text-slate-600" data-my-day-pending-approval>
+                  Por aprobar (aparte): {formatInteger(data.pendingApproval.purchaseOrders)} PO's
+                </span>
+              ) : null}
+            </div>
+          )}
       status={blockStatus(state, (value) => value.rows.length === 0)}
       errorMessage={blockErrorMessage(state.error)}
       emptyMessage={reasonMessage(data?.reason) ?? EMPTY_MESSAGES[tab]}

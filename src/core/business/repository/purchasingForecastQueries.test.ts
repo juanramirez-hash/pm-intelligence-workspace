@@ -160,7 +160,7 @@ BusinessPurchaseOrderLine {
     expectedReceiptDate:
       '2026-03-18',
 
-    status: 'Open',
+    status: 'Pending Receipt',
     mainMemo: null,
 
     supplierId: 'SUP-1',

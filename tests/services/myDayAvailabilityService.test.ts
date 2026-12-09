@@ -17,6 +17,11 @@ import {
   loadPendingPurchaseOrderLines,
 } from '../../server/services/myDayAvailabilityService.js'
 
+import {
+  PURCHASE_ORDER_APPROVAL_STATUSES,
+  PURCHASE_ORDER_RECEIVABLE_STATUSES,
+} from '../../server/services/purchaseOrderStatusRules.js'
+
 function fakePool(rows: Array<Record<string, unknown>> = []) {
   const query = vi.fn(async () => ({ rows }))
 
@@ -170,16 +175,26 @@ describe('MD-002 availability service', () => {
     const lines = await loadPendingPurchaseOrderLines(pool, { itemKeys: ['A'] }, { mode: 'none' })
 
     expect(sql()).toContain('line_type = $1')
-    expect(sql()).toContain('status = ANY($2::TEXT[])')
+    // IC-001A: the status is compared normalized, against the whitelist of the one rule.
+    expect(sql()).toContain("UPPER(REGEXP_REPLACE(BTRIM(COALESCE(status, '')), '\\s+', ' ', 'g')) = ANY($2::TEXT[])")
     expect(sql()).toContain("UPPER(BTRIM(REGEXP_REPLACE(item_code, '\\s+', ' ', 'g'))) = ANY($3::TEXT[])")
     expect(sql()).toContain('CASE WHEN FALSE THEN amount_foreign_currency END AS amount')
     expect(sql()).not.toContain('Pending Supervisor Approval')
-    expect(params()).toEqual(['product', ['Pending Receipt', 'Pending Bill'], ['A']])
+    expect(params()).toEqual(['product', [...PURCHASE_ORDER_RECEIVABLE_STATUSES], ['A']])
     expect(lines).toEqual([{
       itemKey: 'A', purchaseOrderNumber: 'PO1', supplierName: 'Prov', status: 'Pending Bill',
       shipmentStatus: null, expectedReceiptDate: '2026-12-01', currency: 'USD',
       brand: 'UNV', brandKey: 'UNV', costVisible: false, amount: null,
     }])
+  })
+
+  it('reads the ones waiting for the supervisor (por aprobar) apart, with the approval statuses', async () => {
+    const { pool, params } = fakePool()
+
+    await loadPendingPurchaseOrderLines(pool, { brandKeys: null, approval: true }, { mode: 'none' })
+
+    expect(params()[1]).toEqual([...PURCHASE_ORDER_APPROVAL_STATUSES])
+    expect(params()[1]).toEqual(['PENDING SUPERVISOR APPROVAL'])
   })
 
   it('applies the cost scope of the purchases service by purchase order brand', async () => {
@@ -196,7 +211,7 @@ describe('MD-002 availability service', () => {
       'CASE WHEN brand_key(brand) = ANY($4::TEXT[]) THEN amount_foreign_currency END',
     )
     expect(assigned.params()).toEqual([
-      'product', ['Pending Receipt', 'Pending Bill'], ['UNV'], ['UNV', 'HIKVISION'],
+      'product', [...PURCHASE_ORDER_RECEIVABLE_STATUSES], ['UNV'], ['UNV', 'HIKVISION'],
     ])
 
     const all = fakePool()

@@ -338,6 +338,11 @@ export interface MyDayArrivalsResponse {
     amountsByCurrency: MyDayAmountsByCurrency
     costHidden: boolean
   } | null
+  // IC-001A: the purchase orders waiting for the supervisor (Pending Supervisor Approval), counted APART from the arrivals.
+  pendingApproval?: {
+    purchaseOrders: number
+    lines: number
+  } | null
   total: number
   hasMore: boolean
   rows: MyDayArrivalRow[]

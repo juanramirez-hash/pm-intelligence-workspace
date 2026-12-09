@@ -8,7 +8,7 @@ import type {
 } from '../../entities/purchaseRequest'
 
 import {
-  isClosedPurchaseOrderStatus,
+  isReceivablePurchaseOrderStatus,
 } from './purchaseOrderStatus'
 
 import {
@@ -437,10 +437,11 @@ function diffDays(
   )
 }
 
+// IC-001A: an order is "closed" for these counts when it is not still to be received (whitelist of purchaseOrderStatus.ts).
 function isClosedOrder(
   order: BusinessPurchaseOrder,
 ): boolean {
-  return isClosedPurchaseOrderStatus(
+  return !isReceivablePurchaseOrderStatus(
     order.status,
   )
 }

@@ -67,7 +67,7 @@ function purchaseOrderLine(
     periodId: '2026-07',
     expectedReceiptDate: '2026-08-05',
 
-    status: 'Open',
+    status: 'Pending Receipt',
     mainMemo: null,
 
     supplierId: 'SUP-1',
@@ -278,7 +278,7 @@ describe(
                   'PO-OVERDUE',
                 purchaseOrderNumber:
                   'PO-OVERDUE',
-                status: 'Open',
+                status: 'Pending Receipt',
                 expectedReceiptDate:
                   '2026-07-29',
                 quantity: 5,
@@ -289,7 +289,7 @@ describe(
                   'PO-DUE',
                 purchaseOrderNumber:
                   'PO-DUE',
-                status: 'Open',
+                status: 'Pending Receipt',
                 expectedReceiptDate:
                   '2026-08-04',
                 quantity: 3,

@@ -15,7 +15,7 @@ import type {
 } from '../../entities/purchaseRequest'
 
 import {
-  isClosedPurchaseOrderStatus,
+  isReceivablePurchaseOrderStatus,
 } from '../purchasing/purchaseOrderStatus'
 
 export interface PurchasingInventoryAnalyticsInput {
@@ -230,7 +230,7 @@ function isOverdueLine(
   referenceDate: string,
 ): boolean {
   if (
-    isClosedPurchaseOrderStatus(
+    !isReceivablePurchaseOrderStatus(
       line.status,
     )
   ) {
@@ -257,7 +257,7 @@ function isDueNext7DaysLine(
   referenceDate: string,
 ): boolean {
   if (
-    isClosedPurchaseOrderStatus(
+    !isReceivablePurchaseOrderStatus(
       line.status,
     )
   ) {
@@ -455,7 +455,7 @@ function registerPurchaseOrderLine(
   }
 
   if (
-    isClosedPurchaseOrderStatus(
+    !isReceivablePurchaseOrderStatus(
       line.status,
     )
   ) {

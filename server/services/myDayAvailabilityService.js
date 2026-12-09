@@ -11,6 +11,10 @@ import {
   projectsWarehouseKeys,
 } from './myDayAvailabilityRules.js'
 
+import {
+  normalizedPurchaseOrderStatusSql,
+} from './purchaseOrderStatusRules.js'
+
 /** UPPER, BTRIM and collapsed spaces of a NetSuite item code column. */
 export function itemKeySql(column) {
   return `UPPER(BTRIM(REGEXP_REPLACE(${column}, '\\s+', ' ', 'g')))`
@@ -338,7 +342,7 @@ export async function loadItemSales(pool, itemKeys, window) {
  */
 export async function loadPendingPurchaseOrderLines(
   pool,
-  { itemKeys = null, brandKeys = null },
+  { itemKeys = null, brandKeys = null, approval = false },
   costScope,
   rules = MY_DAY_AVAILABILITY_RULES,
 ) {
@@ -346,9 +350,10 @@ export async function loadPendingPurchaseOrderLines(
     return []
   }
 
+  // IC-001A: "por recibir" by default; approval: true reads the ones waiting for the supervisor ("por aprobar", apart).
   const params = [
     rules.purchaseOrders.lineType,
-    rules.purchaseOrders.pendingStatuses,
+    approval ? rules.purchaseOrders.approvalStatuses : rules.purchaseOrders.receivableStatuses,
   ]
   const filters = []
 
@@ -378,7 +383,7 @@ export async function loadPendingPurchaseOrderLines(
             CASE WHEN ${costVisible} THEN amount_foreign_currency END AS amount
        FROM purchase_orders
       WHERE line_type = $1
-        AND status = ANY($2::TEXT[])
+        AND ${normalizedPurchaseOrderStatusSql('status')} = ANY($2::TEXT[])
         AND item_code IS NOT NULL
         ${filters.map((filter) => `AND ${filter}`).join('\n        ')}
       ORDER BY expected_receipt_date NULLS LAST, purchase_order_number`,

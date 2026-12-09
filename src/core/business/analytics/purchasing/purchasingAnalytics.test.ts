@@ -28,7 +28,7 @@ function purchaseOrder(
     periodId: '2026-07',
     expectedReceiptDate: '2026-07-20',
 
-    status: 'Open',
+    status: 'Pending Receipt',
     mainMemo: null,
 
     supplierId: 'SUP-1',
@@ -77,7 +77,7 @@ function purchaseOrderLine(
     periodId: '2026-07',
     expectedReceiptDate: '2026-07-20',
 
-    status: 'Open',
+    status: 'Pending Receipt',
     mainMemo: null,
 
     supplierId: 'SUP-1',

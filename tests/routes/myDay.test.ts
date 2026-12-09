@@ -648,6 +648,31 @@ describe('MD-002 GET /api/my-day/arrivals', () => {
     })
   })
 
+  it('IC-001A: counts the purchase orders waiting for the supervisor APART (pendingApproval), never as arrivals', async () => {
+    const approvalLine = (purchaseOrderNumber: string) => ({
+      itemKey: 'OUT', purchaseOrderNumber, supplierName: 'Proveedor', status: 'Pending Supervisor Approval',
+      shipmentStatus: null, expectedReceiptDate: '2026-12-20', currency: 'USD',
+      brand: 'UNV', brandKey: 'UNV', costVisible: true, amount: 10,
+    })
+
+    availability.loadPendingPurchaseOrderLines.mockImplementation(async (_pool: unknown, filter: { approval?: boolean }) =>
+      filter.approval
+        ? [approvalLine('PO-A'), approvalLine('PO-A'), approvalLine('PO-B')]
+        : [],
+    )
+
+    const res = await invoke('/arrivals', { authUser: { scope: 'assigned', brandIds: ['UNV'] }, query: {} })
+
+    expect(availability.loadPendingPurchaseOrderLines).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ approval: true }), expect.anything(),
+    )
+    expect(body(res)).toMatchObject({
+      pendingApproval: { purchaseOrders: 2, lines: 3 },
+      summary: { purchaseOrders: 0, upcoming: 0, overdue: 0 },
+      rows: [],
+    })
+  })
+
   it('reports missing purchase order data', async () => {
     availability.loadLatestImports.mockResolvedValue(new Map([
       ['inventory', { importId: 41, uploadedAt: '2026-11-21T15:00:00.000Z' }],

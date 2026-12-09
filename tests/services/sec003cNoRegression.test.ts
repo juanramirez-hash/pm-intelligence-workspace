@@ -5,6 +5,9 @@
 // The baseline was generated with the pre-SEC-003C code:
 //   SEC003C_WRITE_BASELINE=1 npx vitest run tests/services/sec003cNoRegression.test.ts
 // Do not regenerate it to make this test pass.
+// IC-001A (deliberate, by hand): the rule of "purchase order open" became a whitelist (Fully Billed no longer counts), so ONLY
+// purchasingAnalytics.totals.openPurchaseOrders (3 -> 2) and overdueOrderRate (1/3 -> 1/2, same overdue order over fewer open ones)
+// changed in the baseline. Every other value is the pre-SEC-003C one.
 
 import {
   existsSync,

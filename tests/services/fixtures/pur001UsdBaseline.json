@@ -73,7 +73,7 @@
       "orderedAmountForeignCurrency": 444,
       "linesWithoutAmount": 0,
       "requestedQuantity": 0,
-      "overduePurchaseOrders": 1,
+      "overduePurchaseOrders": 0,
       "purchaseRequestsWithoutPurchaseOrder": 0
     },
     {
@@ -86,7 +86,7 @@
       "orderedAmountForeignCurrency": 330,
       "linesWithoutAmount": 1,
       "requestedQuantity": 0,
-      "overduePurchaseOrders": 1,
+      "overduePurchaseOrders": 2,
       "purchaseRequestsWithoutPurchaseOrder": 0
     }
   ],
@@ -267,8 +267,8 @@
     {
       "bucket": "current",
       "purchaseOrders": 2,
-      "orderedAmountForeignCurrency": 1250.5,
-      "linesWithoutAmount": 1
+      "orderedAmountForeignCurrency": 1694.5,
+      "linesWithoutAmount": 0
     },
     {
       "bucket": "1_7_days",
@@ -278,9 +278,9 @@
     },
     {
       "bucket": "8_15_days",
-      "purchaseOrders": 0,
-      "orderedAmountForeignCurrency": 0,
-      "linesWithoutAmount": 0
+      "purchaseOrders": 1,
+      "orderedAmountForeignCurrency": null,
+      "linesWithoutAmount": 1
     },
     {
       "bucket": "16_30_days",
@@ -290,8 +290,8 @@
     },
     {
       "bucket": "31_plus_days",
-      "purchaseOrders": 2,
-      "orderedAmountForeignCurrency": 519,
+      "purchaseOrders": 1,
+      "orderedAmountForeignCurrency": 75,
       "linesWithoutAmount": 0
     },
     {

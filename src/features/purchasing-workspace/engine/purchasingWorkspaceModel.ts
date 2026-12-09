@@ -9,7 +9,7 @@ import type {
 
 import {
   buildPurchasingAnalytics,
-  isClosedPurchaseOrderStatus,
+  isReceivablePurchaseOrderStatus,
   PURCHASING_NO_CURRENCY,
   PURCHASING_NO_CURRENCY_LABEL,
 } from '../../../core/business/analytics/purchasing'
@@ -134,7 +134,7 @@ function getOrderAgingBucket(
   }
 
   if (
-    isClosedPurchaseOrderStatus(
+    !isReceivablePurchaseOrderStatus(
       order.status,
     )
   ) {

@@ -524,6 +524,7 @@ describe('MD-003 side blocks', () => {
         purchaseOrders: 2, upcoming: 1, overdue: 1, linesWithoutDate: 0,
         amountsByCurrency: {}, costHidden: true,
       },
+      pendingApproval: { purchaseOrders: 10, lines: 69 },
       total: 2,
       hasMore: false,
       rows: [
@@ -534,7 +535,7 @@ describe('MD-003 side blocks', () => {
           amountsByCurrency: { USD: { amount: null, lines: 2, linesWithoutAmount: 0, linesHidden: 2 } }, costHidden: true,
         },
         {
-          purchaseOrderNumber: 'PO-2', supplierName: 'Proveedor B', statuses: ['Pending Bill'],
+          purchaseOrderNumber: 'PO-2', supplierName: 'Proveedor B', statuses: ['Partially Received'],
           shipmentStatuses: [], expectedReceiptDate: '2026-11-30', latestExpectedReceiptDate: '2026-12-02',
           overdue: false, brands: [{ brandKey: 'UNVUNIVIEW', brandLabel: 'UNV (UNIVIEW)' }], items: 1, lines: 1,
           amountsByCurrency: { MXN: { amount: 1500, lines: 1, linesWithoutAmount: 0, linesHidden: 0 } }, costHidden: false,
@@ -555,6 +556,8 @@ describe('MD-003 side blocks', () => {
     // MD-003-HOTFIX1: separate tabs with the counts of both statuses.
     expect(content).toContain('Por llegar (1)')
     expect(content).toContain('Atrasadas (1)')
+    // IC-001A: the ones waiting for the supervisor, counted apart.
+    expect(content).toContain("Por aprobar (aparte): 10 PO's")
     expect(html).toMatch(/aria-selected="true"[^>]*data-my-day-arrival-tab="upcoming"/)
     expect(content).toContain('de la más próxima a la más lejana')
   })

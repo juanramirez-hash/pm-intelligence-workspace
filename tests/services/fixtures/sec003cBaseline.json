@@ -335,7 +335,7 @@
       "purchaseOrders": 3,
       "purchaseOrderLines": 5,
       "purchaseRequests": 0,
-      "openPurchaseOrders": 3,
+      "openPurchaseOrders": 2,
       "overduePurchaseOrders": 1,
       "purchaseOrdersDueNext7Days": 0,
       "purchaseRequestsWithoutPurchaseOrder": 0,
@@ -347,7 +347,7 @@
       "brands": 2,
       "items": 4,
       "linkedRequestRate": 0,
-      "overdueOrderRate": 0.3333333333333333
+      "overdueOrderRate": 0.5
     },
     "linkage": {
       "purchaseRequests": 0,

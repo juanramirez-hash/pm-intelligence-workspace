@@ -32,7 +32,7 @@ function purchaseOrder(
     periodId: '2026-07',
     expectedReceiptDate: '2026-07-20',
 
-    status: 'Open',
+    status: 'Pending Receipt',
     mainMemo: null,
 
     supplierId: 'SUP-1',
@@ -81,7 +81,7 @@ function purchaseOrderLine(
     periodId: '2026-07',
     expectedReceiptDate: '2026-07-20',
 
-    status: 'Open',
+    status: 'Pending Receipt',
     mainMemo: null,
 
     supplierId: 'SUP-1',
@@ -334,7 +334,7 @@ describe('PVW-002 PurchasingAnalyticsQueries', () => {
     expect(
       queries.getStatus().some(
         (summary) =>
-          summary.status === 'OPEN',
+          summary.status === 'PENDING RECEIPT',
       ),
     ).toBe(true)
 

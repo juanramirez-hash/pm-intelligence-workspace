@@ -10,7 +10,11 @@ export {
 } from './purchasingAnalytics'
 
 export {
-  isClosedPurchaseOrderStatus,
+  PURCHASE_ORDER_APPROVAL_STATUSES,
+  PURCHASE_ORDER_RECEIVABLE_STATUSES,
+  isApprovalPendingPurchaseOrderStatus,
+  isReceivablePurchaseOrderStatus,
+  normalizePurchaseOrderStatus,
 } from './purchaseOrderStatus'
 
 export type {

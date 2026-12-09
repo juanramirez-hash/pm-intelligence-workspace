@@ -79,6 +79,7 @@ import {
   resolveSalesWindow,
   selectArrivalRows,
   sourceFreshness,
+  summarizePendingApproval,
 } from '../services/myDayAvailabilityRules.js'
 
 import {
@@ -622,6 +623,7 @@ export function createMyDayRouter(pool) {
         reason,
         window: null,
         summary: null,
+        pendingApproval: null,
         ...EMPTY_PAGE,
       })
 
@@ -637,11 +639,12 @@ export function createMyDayRouter(pool) {
         return empty('no-purchase-data')
       }
 
-      const lines = await loadPendingPurchaseOrderLines(
-        pool,
-        { brandKeys },
-        resolveCostScope(req.authUser),
-      )
+      const costScope = resolveCostScope(req.authUser)
+      const [lines, approvalLines] = await Promise.all([
+        loadPendingPurchaseOrderLines(pool, { brandKeys }, costScope),
+        // IC-001A: the ones waiting for the supervisor, counted apart (not arrivals, never overdue).
+        loadPendingPurchaseOrderLines(pool, { brandKeys, approval: true }, costScope),
+      ])
       const arrivals = buildArrivals({ lines, cutoff: dataCutoff })
 
       return res.json({
@@ -649,6 +652,7 @@ export function createMyDayRouter(pool) {
         window: arrivals.window,
         // Counts of both statuses, whatever status was requested.
         summary: arrivals.summary,
+        pendingApproval: summarizePendingApproval(approvalLines),
         ...pageRows(selectArrivalRows(arrivals.rows, status), limit, offset),
       })
     } catch (error) {

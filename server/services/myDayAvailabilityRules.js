@@ -3,6 +3,11 @@
 // myDayAvailabilityService.js. Every threshold and status list is here and is
 // returned in the response as `rules`.
 
+import {
+  PURCHASE_ORDER_APPROVAL_STATUSES,
+  PURCHASE_ORDER_RECEIVABLE_STATUSES,
+} from './purchaseOrderStatusRules.js'
+
 const freezeDeep = (value) => {
   for (const child of Object.values(value)) {
     if (child && typeof child === 'object') {
@@ -24,9 +29,10 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
   salesWindowMonths: 3,
   lowStockCoverageDays: 30,
   arrivalWindowDays: 14,
+  // IC-001A: the statuses come from the ONE rule of the app (purchaseOrderStatusRules.js). Pending Bill and Fully Billed do not count.
   purchaseOrders: {
-    pendingStatuses: ['Pending Receipt', 'Pending Bill'],
-    arrivedStatuses: ['Fully Billed'],
+    receivableStatuses: PURCHASE_ORDER_RECEIVABLE_STATUSES,
+    approvalStatuses: PURCHASE_ORDER_APPROVAL_STATUSES,
     lineType: 'product',
   },
   freshness: {
@@ -46,7 +52,7 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
     lastSaleDate:
       '"Fecha de ultima venta" del último inventario; vacía si NetSuite no la trae.',
     arrivals:
-      'PO pendientes (Pending Receipt o Pending Bill, con cualquier estatus de embarque), solo líneas de producto. Montos por moneda, sin conversión.',
+      'PO por recibir (Pending Receipt, Partially Received o Pending Billing/Partially Received, con cualquier estatus de embarque), solo líneas de producto. Pending Bill y Fully Billed no cuentan. Las PO en Pending Supervisor Approval se cuentan aparte (por aprobar) y no son llegadas. Montos por moneda, sin conversión.',
     arrivalStatus:
       'scheduled: PO pendiente con fecha estimada >= corte; overdue: solo PO con fecha estimada < corte; no-date: PO pendiente sin fecha estimada; no-po-data: en orden > 0 sin PO pendiente cargada; no-po: en orden = 0 (aunque haya PO pendiente, que se cuenta en dataQuality.purchaseOrdersWithoutOnOrder).',
     inventoryCoverage:
@@ -575,6 +581,20 @@ export function buildArrivals({ lines, cutoff, rules = MY_DAY_AVAILABILITY_RULES
       costHidden,
     },
   }
+}
+
+/**
+ * IC-001A: the purchase orders waiting for the supervisor ("por aprobar"), counted APART from the arrivals: they are not
+ * "por llegar" and never overdue. Counts only (distinct PO and product lines); no dates, no amounts.
+ */
+export function summarizePendingApproval(lines) {
+  const orders = new Set()
+
+  for (const line of lines) {
+    orders.add(String(line.purchaseOrderNumber))
+  }
+
+  return { purchaseOrders: orders.size, lines: lines.length }
 }
 
 // MD-003-HOTFIX1: optional status filter of /api/my-day/arrivals.
