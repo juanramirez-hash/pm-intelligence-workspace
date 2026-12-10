@@ -52,6 +52,16 @@ function findMatchingColumn(
   return undefined
 }
 
+// IC-001A: "Estatus" is required so the value report (which has none) cannot replace the master. The user sees the column, not the field.
+const CATALOG_STATUS_MISSING_MESSAGE =
+  "Falta la columna 'Estatus'. Si es el reporte 'TS - Valor del inventario PM Detalle', cárgalo en la tarjeta 'Valor de inventario (NetSuite)'."
+
+function missingColumnMessage(field: string): string {
+  return field === 'catalogStatus'
+    ? CATALOG_STATUS_MISSING_MESSAGE
+    : `Falta una columna obligatoria para el campo "${field}".`
+}
+
 export function validateProductMasterHeaders(
   headers: string[],
 ): ProductMasterValidationResult {
@@ -94,7 +104,7 @@ export function validateProductMasterHeaders(
     valid: missingRequiredFields.length === 0,
     errors: missingRequiredFields.map((field) => ({
       column: field,
-      message: `Falta una columna obligatoria para el campo "${field}".`,
+      message: missingColumnMessage(field),
     })),
     warnings: missingRecommendedFields.map(
       (field) => `No se encontro la columna recomendada "${field}".`,

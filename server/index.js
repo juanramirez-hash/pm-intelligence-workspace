@@ -335,6 +335,12 @@ app.use(
   createApiRateLimit(),
 )
 
+// IC-001A step 4: Valor de inventario (the route is registered in registerBusinessRoutes.js).
+app.use(
+  '/api/inventory-value',
+  createApiRateLimit(),
+)
+
 // PR-001: Productos (directory, Excel and ficha).
 app.use(
   '/api/products',

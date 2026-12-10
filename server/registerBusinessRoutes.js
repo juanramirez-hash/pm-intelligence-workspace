@@ -12,6 +12,7 @@ import { createForecastRouter } from './routes/forecast.js'
 import { createBrandsRouter } from './routes/brands.js'
 import { createCustomerIntelligenceRouter } from './routes/customerIntelligence.js'
 import { createMyDayRouter } from './routes/myDay.js'
+import { createInventoryValueOverviewRouter } from './routes/inventoryValueOverview.js'
 import { createProjectAnalysisRouter } from './routes/projectAnalysis.js'
 import { createProductIntelligenceRouter } from './routes/productIntelligence.js'
 import { createProductQualityRouter } from './routes/productQuality.js'
@@ -123,6 +124,14 @@ export function registerBusinessRoutes(app, pool) {
     requireAuth,
     authenticatedUser,
     createMyDayRouter(pool),
+  )
+
+  // IC-001A step 4: value of the inventory (brand scope and cost scope of the user). Rate limited in index.js.
+  app.use(
+    '/api/inventory-value',
+    requireAuth,
+    authenticatedUser,
+    createInventoryValueOverviewRouter(pool),
   )
 
   app.use(

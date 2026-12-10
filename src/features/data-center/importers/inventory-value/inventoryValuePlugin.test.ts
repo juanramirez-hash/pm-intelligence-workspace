@@ -71,3 +71,15 @@ describe('inventory-value importer', () => {
     expect(todayIsoDate(new Date(2026, 11, 4, 23, 30))).toBe('2026-12-04')
   })
 })
+
+describe('Product Master guard message', () => {
+  it('tells the user the column, not the field, and where the value report goes', async () => {
+    const { validateProductMasterHeaders } = await import('../products/productMasterValidator')
+    const result = validateProductMasterHeaders(['Name', 'Modelo', 'Marca', 'Total Value'])
+    const message = result.errors.find((error) => error.column === 'catalogStatus')?.message
+
+    expect(message).toBe(
+      "Falta la columna 'Estatus'. Si es el reporte 'TS - Valor del inventario PM Detalle', cárgalo en la tarjeta 'Valor de inventario (NetSuite)'.",
+    )
+  })
+})
