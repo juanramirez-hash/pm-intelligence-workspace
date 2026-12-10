@@ -182,18 +182,33 @@ export async function appendInventoryValueChunk(pool, { importId, chunkIndex, ro
 
     const record = await lockProcessingImport(client, importId)
 
-    const existing = await client.query(
-      `SELECT 1 FROM inventory_value_import_chunks WHERE import_id = $1 AND chunk_index = $2 FOR UPDATE`,
-      [importId, chunkIndex],
+    // The 048 gives pm_intelligence only SELECT, INSERT and DELETE on inventory_value_*: no FOR UPDATE, UPDATE or DO UPDATE here.
+    // The chunk row is claimed first with ON CONFLICT DO NOTHING; a concurrent twin waits on the unique key until this one ends.
+    const validRows = rows.map((row) => validateInventoryValueRow(row, record.snapshot_date))
+
+    const claimed = await client.query(
+      `
+        INSERT INTO inventory_value_import_chunks (import_id, chunk_index, row_count, checksum_sha256)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (import_id, chunk_index) DO NOTHING
+      `,
+      [importId, chunkIndex, validRows.length, checksumSha256],
     )
 
-    if (existing.rowCount > 0) {
+    if (claimed.rowCount === 0) {
+      const existing = await client.query(
+        `SELECT checksum_sha256 FROM inventory_value_import_chunks WHERE import_id = $1 AND chunk_index = $2`,
+        [importId, chunkIndex],
+      )
+
       await client.query('ROLLBACK')
+
+      if ((existing.rows[0]?.checksum_sha256 ?? null) !== checksumSha256) {
+        fail(`Inventory value chunk ${chunkIndex} was already received with a different checksum`)
+      }
 
       return { duplicate: true, insertedRows: 0 }
     }
-
-    const validRows = rows.map((row) => validateInventoryValueRow(row, record.snapshot_date))
 
     if (validRows.length > 0) {
       await client.query(
@@ -216,11 +231,6 @@ export async function appendInventoryValueChunk(pool, { importId, chunkIndex, ro
         [importId, JSON.stringify(validRows), record.snapshot_date],
       )
     }
-
-    await client.query(
-      `INSERT INTO inventory_value_import_chunks (import_id, chunk_index, row_count, checksum_sha256) VALUES ($1, $2, $3, $4)`,
-      [importId, chunkIndex, validRows.length, checksumSha256],
-    )
 
     await client.query('COMMIT')
 
