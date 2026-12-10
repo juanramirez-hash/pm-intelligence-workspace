@@ -57,6 +57,8 @@ const destinationLabels:
       'Product Master',
     inventory:
       'Inventario',
+    'inventory-value':
+      'Valor de inventario (tarjeta propia)',
     purchases:
       'Órdenes de compra',
     'purchase-requests':

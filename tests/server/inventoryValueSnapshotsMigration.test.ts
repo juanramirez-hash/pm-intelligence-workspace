@@ -122,10 +122,12 @@ describe('IC-001A rollback of migration 048', () => {
 })
 
 describe('IC-001A REQUIRED_SCHEMA and migration 048', () => {
-  // The backend does not start when a table of REQUIRED_SCHEMA is missing. The code that reads these tables arrives in step 3 (the
-  // importer), and that step adds the 048 entries with it, in the same deployment. Until then the backend starts with or without the
-  // migration. When step 3 adds them, this test is replaced by the one that requires them.
-  it('does not require 048 yet: no code reads the tables in this deployment', () => {
-    expect(REQUIRED_SCHEMA.filter((entry: { migration: string }) => entry.migration === '048')).toEqual([])
+  // The importer (step 3) reads and writes these tables in the same deployment, so the backend must not start without the 048.
+  it('requires the three tables and the columns the importer uses', () => {
+    const entries = REQUIRED_SCHEMA.filter((entry: { migration: string }) => entry.migration === '048')
+    const tables = entries.filter((entry: { column?: string }) => !entry.column).map((entry: { table: string }) => entry.table)
+
+    expect(tables.sort()).toEqual(['inventory_value_import_chunks', 'inventory_value_snapshots', 'inventory_value_staging'])
+    expect(entries.some((entry: { table: string; column?: string }) => entry.table === 'inventory_value_snapshots' && entry.column === 'total_value_mxn')).toBe(true)
   })
 })

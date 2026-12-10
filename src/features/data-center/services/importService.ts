@@ -357,6 +357,12 @@ export function runDataCenterImport(
         headers,
       ) as PricingImportResult
 
+    case 'inventory-value':
+      // IC-001A: server-only load with its own card (it asks for the cut date and does not use IndexedDB).
+      throw new Error(
+        'El valor de inventario se carga con su tarjeta propia "Valor de inventario (NetSuite)" del Centro de datos, no con el cargador general.',
+      )
+
     default:
       throw new Error(
         `El reporte "${reportType}" no tiene un plugin registrado para procesarlo.`,

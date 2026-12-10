@@ -6,6 +6,9 @@ export const REQUIRED_PRODUCT_MASTER_FIELDS = [
   'name',
   'model',
   'brand',
+  // IC-001A: the value report ("TS - Valor del inventario PM Detalle") has name, model and brand but no Estatus; without this a
+  // replace-all of the master with that file would erase Estatus, Inactivo para Compras and Bloquear SC.
+  'catalogStatus',
 ] as const satisfies readonly ProductMasterField[]
 
 export const RECOMMENDED_PRODUCT_MASTER_FIELDS = [
@@ -41,7 +44,6 @@ export const OPTIONAL_PRODUCT_MASTER_FIELDS = [
   'formulaText',
   'onHand',
   'onOrder',
-  'catalogStatus',
   'inactiveForPurchases',
   'showOnPortal',
   'supersededBy',

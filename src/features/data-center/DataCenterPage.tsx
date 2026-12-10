@@ -70,6 +70,10 @@ import {
 } from './components/NetsuiteSourcesPanel'
 
 import {
+  InventoryValueImportCard,
+} from './components/InventoryValueImportCard'
+
+import {
   ProjectBillingReconciliationPanel,
 } from './components/ProjectBillingReconciliationPanel'
 
@@ -314,6 +318,8 @@ export function DataCenterPage() {
       />
 
       <NetsuiteSourcesPanel />
+
+      <InventoryValueImportCard />
 
       <DataCatalog />
 

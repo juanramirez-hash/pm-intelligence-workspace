@@ -240,6 +240,133 @@ export const REQUIRED_SCHEMA = [
     table: 'sales_product_identity_state',
     column: 'build_ms',
   },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'import_id',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'snapshot_date',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'item_key',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'internal_id',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'name',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'brand',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'model',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'commercial_class',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'on_hand',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'total_value_mxn',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'average_cost_usd',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'purchase_currency',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'last_purchase_date',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_snapshots',
+    column: 'last_sale_date',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+    column: 'import_id',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+    column: 'source_row_number',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+    column: 'snapshot_date',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+    column: 'item_key',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+    column: 'internal_id',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_staging',
+    column: 'total_value_mxn',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_import_chunks',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_import_chunks',
+    column: 'import_id',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_import_chunks',
+    column: 'chunk_index',
+  },
+  {
+    migration: '048',
+    table: 'inventory_value_import_chunks',
+    column: 'row_count',
+  },
 ]
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/

@@ -6,6 +6,7 @@ import { productMasterImportPlugin } from '../importers/products/productMasterPl
 import { customerMasterImportPlugin } from '../importers/customers/customerMasterPlugin'
 import { pricingImportPlugin } from '../importers/pricing/pricingPlugin'
 import { inventoryImportPlugin } from '../importers/inventory/inventoryPlugin'
+import { inventoryValueImportPlugin } from '../importers/inventory-value/inventoryValuePlugin'
 import { purchaseOrderImportPlugin } from '../importers/purchases/purchaseOrderPlugin'
 import { purchaseRequestImportPlugin } from '../importers/purchase-requests/purchaseRequestPlugin'
 import { projectImportPlugin } from '../importers/projects/projectPlugin'
@@ -16,6 +17,7 @@ export const importPluginRegistry = [
   salesImportPlugin,
   targetImportPlugin,
   inventoryImportPlugin,
+  inventoryValueImportPlugin,
   purchaseOrderImportPlugin,
   purchaseRequestImportPlugin,
   pricingImportPlugin,

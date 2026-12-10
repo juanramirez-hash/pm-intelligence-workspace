@@ -23,6 +23,7 @@ import { createTargetsRouter } from './routes/targets.js'
 import { createProductsRouter } from './routes/products.js'
 import { createPurchasesRouter } from './routes/purchases.js'
 import { createPurchaseRequestsRouter } from './routes/purchaseRequests.js'
+import { createInventoryValueRouter } from './routes/inventoryValue.js'
 import { createProjectsRouter } from './routes/projects.js'
 import { createProjectBillingsRouter } from './routes/projectBillings.js'
 import { createExchangeRatesRouter } from './routes/exchangeRates.js'
@@ -407,6 +408,15 @@ app.use(
   requireAuth,
   authenticatedUser,
   createPurchaseRequestsRouter(pool),
+)
+
+// IC-001A: import of the inventory value photo (NetSuite value report): team-wide scope and write access, like the other imports.
+app.use(
+  '/api/data/inventory-value',
+  requireAuth,
+  authenticatedUser,
+  requireDataImportAccess,
+  createInventoryValueRouter(pool),
 )
 
 // PRJ-001A: the whole project file (customers, BD, executives, amounts of every brand) is for the Data Center only:

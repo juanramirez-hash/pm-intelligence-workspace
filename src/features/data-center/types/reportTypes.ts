@@ -1,6 +1,7 @@
 export type ReportType =
   | 'sales'
   | 'inventory'
+  | 'inventory-value'
   | 'purchases'
   | 'purchase-requests'
   | 'forecast'
@@ -16,6 +17,7 @@ export type ReportType =
 export const REPORT_TYPES: ReportType[] = [
   'sales',
   'inventory',
+  'inventory-value',
   'purchases',
   'purchase-requests',
   'forecast',
