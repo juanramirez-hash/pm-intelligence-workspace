@@ -16,7 +16,7 @@ import {
   resolveMoiMonth,
   summarizeValueByBrand,
 } from './inventoryValueRules.js'
-import { AVAILABILITY_SOURCES, loadLatestImports } from './myDayAvailabilityService.js'
+import { AVAILABILITY_SOURCES, itemKeySql, loadLatestImports } from './myDayAvailabilityService.js'
 import { localDateKey } from './myDayAvailabilityRules.js'
 import { classifyStockAlerts, loadStockAlertSources } from './stockAlerts.js'
 import { loadDataCutoff } from './myDayService.js'
@@ -193,5 +193,77 @@ export async function loadInventoryValueOverview(pool, { brandKeys, authUser, no
     stock,
     stockReason: stock ? null : (!inventoryImport ? 'no-inventory-data' : !salesCutoff ? 'no-sales-data' : 'catalog-status-missing'),
     dataQuality: { brandsWithoutSales, projectsValue: projectsOnHand ? 'ok' : 'no-inventory-data' },
+  }
+}
+
+/**
+ * Read-only diagnosis (parity script, --items): the articles the one rule of agotado counts as out of stock, with what is
+ * needed to compare them with NetSuite: class and where it came from, status, flags, en mano of the sale locations and of
+ * PROYECTOS, whether the article has a row in the latest by-branch inventory, whether it is in the Product Master and in the
+ * photo, and the master names that look like its key (a code with a suffix, e.g. CB09BBEL03-20, that does not match).
+ * It uses the very reads of the endpoint (loadStockAlertSources + classifyStockAlerts); nothing is copied.
+ */
+export function outOfStockDetailQuery(itemKeys, photoImportId) {
+  return {
+    text: `SELECT keys.item_key,
+                  EXISTS (SELECT 1 FROM products p WHERE ${itemKeySql('p.name')} = keys.item_key) AS in_master,
+                  EXISTS (SELECT 1 FROM inventory_value_snapshots v
+                           WHERE v.import_id = $2::BIGINT AND v.item_key = keys.item_key) AS in_photo,
+                  ARRAY(SELECT p.name FROM products p
+                         WHERE ${itemKeySql('p.name')} <> keys.item_key
+                           AND (${itemKeySql('p.name')} LIKE keys.item_key || '%' OR keys.item_key LIKE ${itemKeySql('p.name')} || '%')
+                         ORDER BY p.name LIMIT 3) AS similar_master
+             FROM UNNEST($1::TEXT[]) AS keys(item_key)`,
+    params: [itemKeys, photoImportId],
+  }
+}
+
+export async function loadOutOfStockDetail(pool, { brandKeys }) {
+  const [photo, salesCutoff, imports] = await Promise.all([loadLatestPhoto(pool), loadDataCutoff(pool), loadLatestImports(pool)])
+  const inventoryImport = imports.get(AVAILABILITY_SOURCES.inventory)
+
+  if (!inventoryImport || !salesCutoff) {
+    return { reason: !inventoryImport ? 'no-inventory-data' : 'no-sales-data', rows: [], dataQuality: null }
+  }
+
+  const sources = await loadStockAlertSources(pool, { brandKeys, dataCutoff: salesCutoff, inventoryImport })
+
+  if (!sources.items) {
+    return { reason: 'catalog-status-missing', rows: [], dataQuality: null }
+  }
+
+  const alerts = classifyStockAlerts(sources, salesCutoff)
+  const projectsByItem = new Map(sources.items.map((item) => [item.itemKey, item.projectsOnHand ?? 0]))
+  const statusByItem = new Map(sources.items.map((item) => [item.itemKey, item.stockRule]))
+  const query = outOfStockDetailQuery(alerts.outOfStock.map((row) => row.itemKey), photo?.importId ?? null)
+  const extra = new Map((await pool.query(query.text, query.params)).rows.map((row) => [row.item_key, row]))
+
+  return {
+    reason: null,
+    coverage: sources.coverage,
+    dataQuality: alerts.dataQuality,
+    rows: alerts.outOfStock.map((row) => {
+      const found = extra.get(row.itemKey)
+      const rule = statusByItem.get(row.itemKey)
+
+      return {
+        itemKey: row.itemKey,
+        brandKey: row.brandKey,
+        brandLabel: row.brandLabel,
+        commercialClass: row.commercialClass,
+        classSource: row.classSource,
+        catalogStatus: row.catalogStatus,
+        inactiveForPurchases: rule?.inactiveForPurchases ?? null,
+        blockPurchaseRequests: rule?.blockPurchaseRequests ?? null,
+        onHand: row.onHand,
+        projectsOnHand: projectsByItem.get(row.itemKey) ?? 0,
+        positions: row.positions,
+        // positions 0 = the article is in the file but has no row in any branch (NetSuite exports it with empty cells).
+        inBranchInventory: row.positions === null ? true : row.positions > 0,
+        inMaster: found?.in_master === true,
+        inPhoto: found?.in_photo === true,
+        similarMaster: found?.similar_master ?? [],
+      }
+    }),
   }
 }

@@ -8,13 +8,14 @@
 //
 //   node scripts/reconcileInventoryValue.js                          # every brand
 //   node scripts/reconcileInventoryValue.js --brands=AJAX,SONOFF     # some brands
+//   node scripts/reconcileInventoryValue.js --items=BELDEN,UNV       # the list of AGOTADOS of those brands, article by article
 //   node scripts/reconcileInventoryValue.js --check-config           # only the configuration
 
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
 import { normalizeBrandKey } from '../middleware/requireBrandScope.js'
-import { loadInventoryValueOverview } from '../services/inventoryValueService.js'
+import { loadInventoryValueOverview, loadOutOfStockDetail } from '../services/inventoryValueService.js'
 import { openReadOnlyPool } from './lib/readOnlyPool.js'
 
 const argument = (name) => process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null
@@ -76,6 +77,60 @@ export function formatInventoryValueParity(overview, salesByCurrency = []) {
   ].join('\n')
 }
 
+const yesNo = (value) => (value === true ? 'sí' : value === false ? 'no' : '—')
+
+/**
+ * The AGOTADOS of some brands, article by article (--items), to square them with NetSuite. Per brand: the counts that test the
+ * two hypotheses (articles with no row in any branch; articles that are not in the master, with the master names that look like
+ * their key) and the list.
+ */
+export function formatOutOfStockDetail(detail) {
+  if (detail.reason) {
+    return `Agotados por artículo: sin cálculo (${detail.reason}).`
+  }
+
+  const byBrand = new Map()
+
+  for (const row of detail.rows) {
+    byBrand.set(row.brandLabel ?? '(sin marca)', [...(byBrand.get(row.brandLabel ?? '(sin marca)') ?? []), row])
+  }
+
+  const header = ['item_key', 'clase (origen)', 'estatus', 'inactivo', 'bloqueado', 'en mano venta', 'en mano PROY', 'en inv. sucursal', 'posiciones', 'en maestro', 'en foto', 'parecidos en maestro']
+  const blocks = [...byBrand.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([brand, rows]) => {
+    const table = [
+      header,
+      ...rows.map((row) => [
+        row.itemKey,
+        `${row.commercialClass ?? '—'} (${row.classSource ?? '—'})`,
+        row.catalogStatus ?? '—',
+        yesNo(row.inactiveForPurchases),
+        yesNo(row.blockPurchaseRequests),
+        row.onHand,
+        row.projectsOnHand,
+        yesNo(row.inBranchInventory),
+        row.positions ?? '—',
+        yesNo(row.inMaster),
+        yesNo(row.inPhoto),
+        row.similarMaster.join(' | ') || '—',
+      ]),
+    ]
+    const widths = header.map((_, column) => Math.max(...table.map((line) => String(line[column]).length)))
+    const noBranchRow = rows.filter((row) => !row.inBranchInventory).length
+    const notInMaster = rows.filter((row) => !row.inMaster).length
+    const withSimilar = rows.filter((row) => !row.inMaster && row.similarMaster.length > 0).length
+
+    return [
+      `${brand}: ${rows.length} agotados · sin renglón en ninguna sucursal: ${noBranchRow} · fuera del maestro: ${notInMaster} (con nombre parecido: ${withSimilar}) · sin foto: ${rows.filter((row) => !row.inPhoto).length}`,
+      ...table.map((line) => '  ' + line.map((cell, column) => String(cell).padEnd(widths[column])).join('  ')),
+    ].join('\n')
+  })
+
+  return [
+    'Agotados por artículo (regla única: en mano de venta ≤ 0, sin PROYECTOS, De Línea A-D, sin inactivos ni bloqueados)',
+    ...blocks,
+  ].join('\n\n')
+}
+
 async function main() {
   const opened = await openReadOnlyPool({ scriptDir: dirname(fileURLToPath(import.meta.url)) })
 
@@ -96,6 +151,15 @@ async function main() {
       : []
 
     console.log(formatInventoryValueParity(overview, salesByCurrency))
+
+    const itemBrands = argument('items')?.split(',').map((item) => item.trim()).filter(Boolean) ?? null
+
+    if (itemBrands) {
+      const itemKeys = [...new Set(itemBrands.map((brand) => normalizeBrandKey(brand)).filter((key) => key !== null))]
+
+      console.log('')
+      console.log(formatOutOfStockDetail(await loadOutOfStockDetail(pool, { brandKeys: itemKeys })))
+    }
 
     return 0
   } finally {
