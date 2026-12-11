@@ -6,6 +6,7 @@ import {
   Database,
   Settings2,
   ShieldCheck,
+  Target,
   UserX,
   Users,
 } from 'lucide-react'
@@ -42,6 +43,10 @@ import {
 } from './AssistantPmsPanel'
 
 import {
+  AgingTargetsSettings,
+} from './AgingTargetsSettings'
+
+import {
   CalendarSettings,
 } from './CalendarSettings'
 
@@ -68,6 +73,7 @@ type SettingsSection =
   | 'users'
   | 'roles'
   | 'calendar'
+  | 'aging-targets'
   | 'excluded'
   | 'system'
 
@@ -106,6 +112,14 @@ const sections: Array<{
     description:
       'Días no laborables y días hábiles por mes.',
     icon: CalendarDays,
+  },
+  {
+    // IC-001B: AGING target (MXN) per brand and quarter.
+    id: 'aging-targets',
+    label: 'Objetivos de AGING',
+    description:
+      'Objetivo de AGING por marca y trimestre.',
+    icon: Target,
   },
   {
     // MB-003: manufacturers of a brand and generic accounts are not customers to recover.
@@ -1944,6 +1958,10 @@ export function SettingsPage() {
 
       {activeSection === 'calendar' && (
         <CalendarSettings />
+      )}
+
+      {activeSection === 'aging-targets' && (
+        <AgingTargetsSettings />
       )}
 
       {activeSection === 'excluded' && (

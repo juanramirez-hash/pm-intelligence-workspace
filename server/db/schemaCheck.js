@@ -367,6 +367,25 @@ export const REQUIRED_SCHEMA = [
     table: 'inventory_value_import_chunks',
     column: 'row_count',
   },
+  {
+    migration: '049',
+    table: 'inventory_aging_targets',
+  },
+  {
+    migration: '049',
+    table: 'inventory_aging_targets',
+    column: 'quarter',
+  },
+  {
+    migration: '049',
+    table: 'inventory_aging_targets',
+    column: 'brand_key',
+  },
+  {
+    migration: '049',
+    table: 'inventory_aging_targets',
+    column: 'target_mxn',
+  },
 ]
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/

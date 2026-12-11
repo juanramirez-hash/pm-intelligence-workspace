@@ -36,6 +36,7 @@ import { createDataSummaryRouter } from './routes/dataSummary.js'
 import { createPurchasingRouter } from './routes/purchasing.js'
 import { requireDataImportAccess } from './middleware/requireWriteAccess.js'
 import { createSettingsBusinessCalendarRouter } from './routes/businessCalendar.js'
+import { createSettingsAgingTargetsRouter } from './routes/settingsAgingTargets.js'
 import { createSettingsExcludedAccountsRouter } from './routes/excludedAccounts.js'
 import {
   loadAuthenticatedUser,
@@ -498,6 +499,15 @@ app.use(
   authenticatedUser,
   requireAdmin,
   createSettingsBusinessCalendarRouter(pool),
+)
+
+// IC-001B: AGING targets per brand and quarter (administrators only).
+app.use(
+  '/api/settings/aging-targets',
+  requireAuth,
+  authenticatedUser,
+  requireAdmin,
+  createSettingsAgingTargetsRouter(pool),
 )
 
 // MB-003: accounts that are not customers to recover (administrators only).
