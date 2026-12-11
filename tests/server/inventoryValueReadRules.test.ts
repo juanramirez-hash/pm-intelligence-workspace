@@ -272,8 +272,8 @@ describe('parity script --items', () => {
 
         if (/FROM UNNEST\(\$1::TEXT\[\]\) AS keys\(item_key\)/.test(sql) && /master\.commercial_status/.test(sql)) {
           return { rows: [
-            { item_key: 'AAA', photo_class: 'A', commercial_status: null, inactive_for_purchases: false, block_purchase_requests: false },
-            { item_key: 'CB09BBEL03-20', photo_class: null, commercial_status: 'C', inactive_for_purchases: false, block_purchase_requests: false },
+            { item_key: 'AAA', photo_class: 'A', commercial_status: null, inactive_for_purchases: false, block_purchase_requests: false, in_master: true },
+            { item_key: 'CB09BBEL03-20', photo_class: null, commercial_status: 'C', inactive_for_purchases: false, block_purchase_requests: false, in_master: false },
           ] }
         }
 
@@ -297,12 +297,98 @@ describe('parity script --items', () => {
     }
     const detail = await loadOutOfStockDetail(pool, { brandKeys: ['BELDEN'] })
 
-    expect(detail.rows.map((row: { itemKey: string }) => row.itemKey).sort()).toEqual(['AAA', 'CB09BBEL03-20'])
+    // IC-001A-HOTFIX2: the article with no master record is not an agotado; it is listed apart.
+    expect(detail.rows.map((row: { itemKey: string }) => row.itemKey)).toEqual(['AAA'])
+    expect(detail.outOfMasterRows).toHaveLength(1)
+    expect(detail.outOfMasterRows[0]).toMatchObject({ itemKey: 'CB09BBEL03-20', brandLabel: 'BELDEN', onHand: 0, inBranchInventory: false, inPhoto: false, similarMaster: ['CB09BBEL03'] })
+    expect(detail.dataQuality.outOfMasterByBrand).toEqual({ BELDEN: { brandKey: 'BELDEN', items: 1, withoutStock: 1 } })
 
-    const suffix = detail.rows.find((row: { itemKey: string }) => row.itemKey === 'CB09BBEL03-20')
     const plain = detail.rows.find((row: { itemKey: string }) => row.itemKey === 'AAA')
-
-    expect(suffix).toMatchObject({ commercialClass: 'C', classSource: 'maestro', onHand: 0, projectsOnHand: 0, inBranchInventory: false, inMaster: false, inPhoto: false, similarMaster: ['CB09BBEL03'] })
     expect(plain).toMatchObject({ commercialClass: 'A', classSource: 'foto', projectsOnHand: 4, inBranchInventory: true, inMaster: true, inPhoto: true })
+  })
+})
+
+describe('IC-001A-HOTFIX2 fuera del maestro in the script and the endpoint', () => {
+  it('the script prints "fuera del maestro" in the line of the excluded agotados and by brand', async () => {
+    // @ts-expect-error plain JS module of the server
+    const { outOfMasterLines } = await import('../../server/scripts/reconcileInventoryValue.js')
+    const lines = outOfMasterLines({
+      total: { outOfMasterItems: 31, outOfMasterWithoutStock: 31 },
+      brands: [{ brandLabel: 'BELDEN', outOfMasterItems: 18, outOfMasterWithoutStock: 18 }, { brandLabel: 'AJAX', outOfMasterItems: 0, outOfMasterWithoutStock: 0 }],
+    }).join('\n')
+
+    expect(lines).toContain('Fuera del maestro')
+    expect(lines).toContain('31 artículos')
+    expect(lines).toMatch(/BELDEN\s+18 artículos/)
+    expect(lines).not.toContain('AJAX')
+
+    const parity = formatInventoryValueParity({
+      snapshot: { snapshotDate: '2026-12-10', fileName: 'f', importId: 1, agingThreshold: '2026-05-04' },
+      freshness: { daysSince: 0, stale: false },
+      moiMonth: { month: '2026-11', reason: 'open-month-uses-previous', salesCutoff: '2026-12-09' },
+      brands: [{ brandLabel: 'BELDEN', valueByClass: {}, outOfMasterItems: 18, outOfMasterWithoutStock: 18 }],
+      total: { valueByClass: {}, outOfMasterItems: 18, outOfMasterWithoutStock: 18 },
+      dataQuality: { brandsWithoutSales: [] },
+      stock: { dataQuality: { stockRuleExcludedOutOfStock: { outOfMaster: 18, withoutClass: 0, outOfClassRange: 2, inactiveForPurchases: 1, blockedForRequests: 0 }, classFromMaster: 4 } },
+    }, [])
+
+    expect(parity).toContain('fuera del maestro 18')
+  })
+
+  it('the overview carries outOfMasterItems by brand and in total, and keeps them out of every list', async () => {
+    const pool = {
+      async query(sql: string, params: unknown[] = []) {
+        if (/FROM data_imports/.test(sql) && params[0] === 'inventoryValue') {
+          return { rows: [{ id: 9, file_name: 'f', completed_at: new Date(), snapshot_date: '2026-12-10' }] }
+        }
+
+        if (sql.includes('FROM inventory_value_snapshots') && sql.includes('AS brand_key')) {
+          return { rows: [{ item_key: 'AAA', brand_key: 'BELDEN', brand: 'BELDEN', commercial_class: 'A', on_hand: '0', total_value_mxn: '100', last_purchase_date: null }] }
+        }
+
+        if (sql.includes('MAX(sale_date)')) {
+          return { rows: [{ cutoff: '2026-12-09' }] }
+        }
+
+        if (sql.includes('DISTINCT ON (dataset_type)')) {
+          return { rows: [{ dataset_type: 'inventory', id: 5, uploaded_at: new Date() }] }
+        }
+
+        if (sql.includes('COUNT(*) FROM inventory_items')) {
+          return { rows: [{ item_records: 3, item_records_with_positions: 3, item_records_with_status: 3, position_articles: 3, positions_have_status: true }] }
+        }
+
+        if (/FROM inventory_items/.test(sql)) {
+          const row = (key: string) => ({ item_key: key, item_code: key, brand: 'BELDEN', brand_key: 'BELDEN', catalog_status: 'DE LINEA', last_sale_date: null, on_hand: '0', projects_on_hand: '0', available_on_hand: '0', total_on_hand: '0', on_order: '0', positions: '1' })
+
+          return { rows: [row('AAA'), row('OUT1'), row('OUT2')] }
+        }
+
+        if (/master.commercial_status/.test(sql)) {
+          return { rows: [
+            { item_key: 'AAA', photo_class: 'A', commercial_status: null, inactive_for_purchases: false, block_purchase_requests: false, in_master: true },
+            { item_key: 'OUT1', photo_class: 'A', commercial_status: null, inactive_for_purchases: null, block_purchase_requests: null, in_master: false },
+            { item_key: 'OUT2', photo_class: 'B', commercial_status: null, inactive_for_purchases: null, block_purchase_requests: null, in_master: false },
+          ] }
+        }
+
+        if (/FROM brand_period_metrics/.test(sql)) {
+          return { rows: [{ brand_key: 'BELDEN', cost_of_sales: '50' }] }
+        }
+
+        if (/FROM sales_facts/.test(sql) || /FROM purchase_orders/.test(sql)) {
+          return { rows: [] }
+        }
+
+        throw new Error(`unexpected query: ${sql.slice(0, 80)}`)
+      },
+    }
+    const result = await loadInventoryValueOverview(pool, { brandKeys: ['BELDEN'], authUser: { scope: 'all', brandIds: [], costAccess: true }, now: new Date('2026-12-10T18:00:00Z') })
+    const belden = result.brands[0]
+
+    expect(belden).toMatchObject({ outOfStockItems: 1, outOfMasterItems: 2, outOfMasterWithoutStock: 2 })
+    expect(result.total).toMatchObject({ outOfStockItems: 1, outOfMasterItems: 2, outOfMasterWithoutStock: 2 })
+    expect(result.stock.outOfStock.rows.map((row: { itemKey: string }) => row.itemKey)).toEqual(['AAA'])
+    expect(result.stock.dataQuality.stockRuleExcludedOutOfStock.outOfMaster).toBe(2)
   })
 })

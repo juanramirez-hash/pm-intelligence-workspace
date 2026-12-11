@@ -112,7 +112,7 @@ export const INVENTORY_VALUE_RULES = Object.freeze({
   stock: Object.freeze({
     catalogStatus: STOCK_RULE_CATALOG_STATUS,
     classes: STOCK_RULE_CLASSES,
-    note: 'Agotados y por agotarse: De Línea clase A-D, sin inactivos para compras ni bloqueados para solicitudes de compra, con existencia comercial (sin el almacén de PROYECTOS). Clase de la foto; si falta, la del maestro (marcada).',
+    note: 'Agotados y por agotarse: De Línea clase A-D, con registro en el Product Master y sin inactivos para compras ni bloqueados para solicitudes de compra, con existencia comercial (sin el almacén de PROYECTOS). Un artículo sin registro en el maestro no se juzga (no se puede confirmar inactivo ni bloqueado) y se cuenta aparte como "fuera del maestro". Clase de la foto; si falta, la del maestro (marcada).',
   }),
   projectsValue: 'Piezas en el almacén de PROYECTOS × (Total Value ÷ On Hand del reporte de valor). Sin On Hand no hay valor.',
   costScope: 'El valor y el MOI son costos: sin acceso a los costos de la marca salen null con costHidden.',

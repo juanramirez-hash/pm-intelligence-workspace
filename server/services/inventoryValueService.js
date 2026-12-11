@@ -157,16 +157,22 @@ export async function loadInventoryValueOverview(pool, { brandKeys, authUser, no
     const outByBrand = countByBrand(alerts.outOfStock)
     const riskByBrand = countByBrand(alerts.lowStock)
     const noAvailableByBrand = countByBrand(alerts.noAvailable)
+    // IC-001A-HOTFIX2: De Línea articles with no Product Master record are in no list; they are counted apart, by brand.
+    const outOfMasterByBrand = alerts.dataQuality.outOfMasterByBrand
 
     for (const entry of brands) {
       entry.outOfStockItems = outByBrand.get(entry.brandKey) ?? 0
       entry.atRiskItems = riskByBrand.get(entry.brandKey) ?? 0
       entry.noAvailableItems = noAvailableByBrand.get(entry.brandKey) ?? 0
+      entry.outOfMasterItems = outOfMasterByBrand[entry.brandKey ?? '']?.items ?? 0
+      entry.outOfMasterWithoutStock = outOfMasterByBrand[entry.brandKey ?? '']?.withoutStock ?? 0
     }
 
     total.outOfStockItems = alerts.outOfStock.length
     total.atRiskItems = alerts.lowStock.length
     total.noAvailableItems = alerts.noAvailable.length
+    total.outOfMasterItems = Object.values(outOfMasterByBrand).reduce((sum, entry) => sum + entry.items, 0)
+    total.outOfMasterWithoutStock = Object.values(outOfMasterByBrand).reduce((sum, entry) => sum + entry.withoutStock, 0)
 
     stock = {
       salesWindow: sources.window,
@@ -235,13 +241,32 @@ export async function loadOutOfStockDetail(pool, { brandKeys }) {
   const alerts = classifyStockAlerts(sources, salesCutoff)
   const projectsByItem = new Map(sources.items.map((item) => [item.itemKey, item.projectsOnHand ?? 0]))
   const statusByItem = new Map(sources.items.map((item) => [item.itemKey, item.stockRule]))
-  const query = outOfStockDetailQuery(alerts.outOfStock.map((row) => row.itemKey), photo?.importId ?? null)
+  // De Línea articles with no record in the master: in no list of the rule; listed apart to be checked against NetSuite.
+  const outOfMasterItems = sources.items.filter(
+    (item) => item.catalogStatus === INVENTORY_VALUE_RULES.stock.catalogStatus && item.stockRule && item.stockRule.inMaster === false,
+  )
+  const query = outOfStockDetailQuery([...alerts.outOfStock.map((row) => row.itemKey), ...outOfMasterItems.map((item) => item.itemKey)], photo?.importId ?? null)
   const extra = new Map((await pool.query(query.text, query.params)).rows.map((row) => [row.item_key, row]))
 
   return {
     reason: null,
     coverage: sources.coverage,
     dataQuality: alerts.dataQuality,
+    outOfMasterRows: outOfMasterItems.map((item) => ({
+      itemKey: item.itemKey,
+      brandKey: item.brandKey,
+      brandLabel: item.brand ?? item.brandKey,
+      catalogStatus: item.catalogStatus,
+      commercialClass: item.stockRule.commercialClass,
+      classSource: item.stockRule.classSource,
+      onHand: item.onHand,
+      availableOnHand: item.availableOnHand ?? null,
+      projectsOnHand: item.projectsOnHand ?? 0,
+      positions: item.positions ?? null,
+      inBranchInventory: item.positions === undefined || item.positions === null ? true : item.positions > 0,
+      inPhoto: extra.get(item.itemKey)?.in_photo === true,
+      similarMaster: extra.get(item.itemKey)?.similar_master ?? [],
+    })),
     rows: alerts.outOfStock.map((row) => {
       const found = extra.get(row.itemKey)
       const rule = statusByItem.get(row.itemKey)

@@ -66,8 +66,9 @@ export function formatInventoryValueParity(overview, salesByCurrency = []) {
     '',
     `Marcas sin ventas en el mes del MOI: ${overview.dataQuality.brandsWithoutSales.join(', ') || 'ninguna'}`,
     'Agotado = en mano comercial ≤ 0 (sin PROYECTOS), De Línea A-D, sin inactivos para compras ni bloqueados SC. Sin disp. = en mano > 0 y disponible ≤ 0 (aparte).',
+    ...(overview.stock ? outOfMasterLines(overview) : []),
     overview.stock
-      ? `Agotados que la regla DEJA FUERA (eran agotados con la regla anterior): ${JSON.stringify(overview.stock.dataQuality.stockRuleExcludedOutOfStock)}; clase tomada del maestro: ${overview.stock.dataQuality.classFromMaster}`
+      ? `Agotados que la regla DEJA FUERA (eran agotados con la regla anterior): fuera del maestro ${overview.stock.dataQuality.stockRuleExcludedOutOfStock.outOfMaster}, sin clase ${overview.stock.dataQuality.stockRuleExcludedOutOfStock.withoutClass}, clase E ${overview.stock.dataQuality.stockRuleExcludedOutOfStock.outOfClassRange}, inactivos ${overview.stock.dataQuality.stockRuleExcludedOutOfStock.inactiveForPurchases}, bloqueados SC ${overview.stock.dataQuality.stockRuleExcludedOutOfStock.blockedForRequests}; clase tomada del maestro: ${overview.stock.dataQuality.classFromMaster}`
       : `Agotados/riesgo: sin cálculo (${overview.stockReason})`,
     '',
     `Ventas del mes ${moiMonth.month ?? '—'} por etiqueta de moneda (deben ser pesos):`,
@@ -75,6 +76,16 @@ export function formatInventoryValueParity(overview, salesByCurrency = []) {
       ? ['  sin ventas']
       : salesByCurrency.map((row) => `  ${String(row.currency).padEnd(14)} ${String(row.lines).padStart(7)} líneas  venta ${money(Number(row.revenue))}  utilidad ${money(Number(row.gross_profit))}`)),
   ].join('\n')
+}
+
+/** "Fuera del maestro" by brand: De Línea articles with no record in the Product Master (in no list; counted apart). */
+export function outOfMasterLines(overview) {
+  const rows = overview.brands.filter((entry) => (entry.outOfMasterItems ?? 0) > 0)
+
+  return [
+    `Fuera del maestro (De Línea sin registro en el maestro; no entran a agotados, sin disponible ni en riesgo): ${overview.total.outOfMasterItems ?? 0} artículos, ${overview.total.outOfMasterWithoutStock ?? 0} sin existencia`,
+    ...rows.map((entry) => `  ${String(entry.brandLabel ?? '(sin marca)').padEnd(24)} ${String(entry.outOfMasterItems).padStart(5)} artículos · ${String(entry.outOfMasterWithoutStock).padStart(5)} sin existencia`),
+  ]
 }
 
 const yesNo = (value) => (value === true ? 'sí' : value === false ? 'no' : '—')
@@ -125,9 +136,44 @@ export function formatOutOfStockDetail(detail) {
     ].join('\n')
   })
 
+  // IC-001A-HOTFIX2: the De Línea articles with no record in the Product Master are in no list; here they are, to check them.
+  const outside = detail.outOfMasterRows ?? []
+  const outsideByBrand = new Map()
+
+  for (const row of outside) {
+    outsideByBrand.set(row.brandLabel ?? '(sin marca)', [...(outsideByBrand.get(row.brandLabel ?? '(sin marca)') ?? []), row])
+  }
+
+  const outsideHeader = ['item_key', 'clase (origen)', 'en mano venta', 'disponible', 'en mano PROY', 'en inv. sucursal', 'posiciones', 'en foto', 'parecidos en maestro']
+  const outsideBlocks = [...outsideByBrand.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([brand, rows]) => {
+    const table = [
+      outsideHeader,
+      ...rows.map((row) => [
+        row.itemKey,
+        `${row.commercialClass ?? '—'} (${row.classSource ?? '—'})`,
+        row.onHand,
+        row.availableOnHand ?? '—',
+        row.projectsOnHand,
+        yesNo(row.inBranchInventory),
+        row.positions ?? '—',
+        yesNo(row.inPhoto),
+        row.similarMaster.join(' | ') || '—',
+      ]),
+    ]
+    const widths = outsideHeader.map((_, column) => Math.max(...table.map((line) => String(line[column]).length)))
+
+    return [
+      `${brand}: ${rows.length} artículos De Línea fuera del maestro (${rows.filter((row) => row.onHand <= 0).length} sin existencia en venta)`,
+      ...table.map((line) => '  ' + line.map((cell, column) => String(cell).padEnd(widths[column])).join('  ')),
+    ].join('\n')
+  })
+
   return [
-    'Agotados por artículo (regla única: en mano de venta ≤ 0, sin PROYECTOS, De Línea A-D, sin inactivos ni bloqueados)',
+    'Agotados por artículo (regla única: en mano de venta ≤ 0, sin PROYECTOS, De Línea A-D, en el maestro, sin inactivos ni bloqueados)',
     ...blocks,
+    ...(outsideBlocks.length > 0
+      ? ['Fuera del maestro (no cuentan en agotados, sin disponible ni en riesgo: no se puede confirmar inactivo ni bloqueado)', ...outsideBlocks]
+      : []),
   ].join('\n\n')
 }
 

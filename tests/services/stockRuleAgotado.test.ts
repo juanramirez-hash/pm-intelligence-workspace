@@ -14,7 +14,7 @@ import { attachStockRule } from '../../server/services/myDayAvailabilityService.
 
 const window = resolveSalesWindow('2026-12-08')
 const rule = (commercialClass: string | null, extra: object = {}) => ({
-  commercialClass, classSource: commercialClass ? 'foto' : null, inactiveForPurchases: false, blockPurchaseRequests: false, ...extra,
+  commercialClass, classSource: commercialClass ? 'foto' : null, inMaster: true, inactiveForPurchases: false, blockPurchaseRequests: false, ...extra,
 })
 const item = (itemKey: string, onHand: number, stockRule: unknown, extra: object = {}) => ({
   itemKey, itemCode: itemKey, brand: 'X', brandKey: 'X', catalogStatus: 'DE LINEA', onHand, availableOnHand: onHand, pendingReceiptUnits: 0, stockRule, ...extra,
@@ -43,7 +43,7 @@ describe('the one rule of agotado', () => {
 
     expect(outOfStock.map((row: { itemKey: string }) => row.itemKey).sort()).toEqual(['OK-A', 'OK-NEG'])
     // Only what WAS out of stock under the old rule counts as "left out" (STOCKED-E has stock; OFFLINE is not De Línea).
-    expect(dataQuality.stockRuleExcludedOutOfStock).toEqual({ withoutClass: 2, outOfClassRange: 1, inactiveForPurchases: 1, blockedForRequests: 1 })
+    expect(dataQuality.stockRuleExcludedOutOfStock).toEqual({ outOfMaster: 0, withoutClass: 2, outOfClassRange: 1, inactiveForPurchases: 1, blockedForRequests: 1 })
   })
 
   it('"sin disponible" is en mano > 0 and disponible <= 0: apart, never agotado', () => {
@@ -90,6 +90,63 @@ describe('the one rule of agotado', () => {
     const { outOfStock } = run([{ itemKey: 'LEGACY', itemCode: 'LEGACY', brand: 'X', brandKey: 'X', catalogStatus: 'DE LINEA', onHand: 0, pendingReceiptUnits: 0 }])
 
     expect(outOfStock).toHaveLength(1)
+  })
+})
+
+describe('IC-001A-HOTFIX2: an article with no record in the Product Master is not judged', () => {
+  const outside = (itemKey: string, onHand: number, extra: object = {}) => item(itemKey, onHand, rule('B', { inMaster: false }), { brandKey: 'BELDEN', brand: 'BELDEN', ...extra })
+
+  it('enters no list (agotado, sin disponible, en riesgo): its inactive and blocked flags cannot be confirmed', () => {
+    const days = window.days
+    const { outOfStock, noAvailable, lowStock } = run(
+      [outside('OUT', 0), outside('COMMITTED', 10, { availableOnHand: 0 }), outside('RISK', 5), item('IN-MASTER', 0, rule('A'))],
+      [['RISK', days], ['COMMITTED', 0]],
+    )
+
+    expect(outOfStock.map((row: { itemKey: string }) => row.itemKey)).toEqual(['IN-MASTER'])
+    expect(noAvailable).toEqual([])
+    expect(lowStock).toEqual([])
+  })
+
+  it('counts them apart by brand, and the ones with no existence in the line of the excluded agotados', () => {
+    const { dataQuality } = run([
+      outside('A1', 0), outside('A2', 0), outside('A3', 7),
+      outside('Z1', 0, { brandKey: 'UNV', brand: 'UNV' }),
+      // De Línea, out of the master, with no class: counted as out of master (the first cause), not as no class
+      item('NC', 0, rule(null, { inMaster: false }), { brandKey: 'UNV', brand: 'UNV' }),
+      item('IN', 0, rule('A')),
+    ])
+
+    expect(dataQuality.outOfMasterByBrand).toEqual({
+      BELDEN: { brandKey: 'BELDEN', items: 3, withoutStock: 2 },
+      UNV: { brandKey: 'UNV', items: 2, withoutStock: 2 },
+    })
+    expect(dataQuality.stockRuleExcludedOutOfStock).toEqual({ outOfMaster: 4, withoutClass: 0, outOfClassRange: 0, inactiveForPurchases: 0, blockedForRequests: 0 })
+  })
+
+  it('does not count articles that are not De Línea', () => {
+    expect(run([outside('X', 0, { catalogStatus: 'DESCONTINUADO' })]).dataQuality.outOfMasterByBrand).toEqual({})
+  })
+
+  it('resolveStockRule and the verdict carry it', () => {
+    expect(resolveStockRule({ photoClass: 'A', masterClass: null, inMaster: false })).toMatchObject({ inMaster: false })
+    expect(resolveStockRule({ photoClass: 'A', masterClass: null })).toMatchObject({ inMaster: true })
+    expect(stockRuleVerdict({ stockRule: rule('A', { inMaster: false }) })).toMatchObject({ eligible: false, reason: 'outOfMaster' })
+  })
+
+  it('the loader reads whether the article has a master record (and nothing about cost)', async () => {
+    const pool = {
+      async query() {
+        return { rows: [
+          { item_key: 'IN', photo_class: 'A', commercial_status: null, inactive_for_purchases: false, block_purchase_requests: false, in_master: true },
+          { item_key: 'OUT', photo_class: 'A', commercial_status: null, inactive_for_purchases: null, block_purchase_requests: null, in_master: false },
+        ] }
+      },
+    }
+    const items = await attachStockRule(pool, [{ itemKey: 'IN', catalogStatus: 'DE LINEA' }, { itemKey: 'OUT', catalogStatus: 'DE LINEA' }])
+
+    expect(items[0].stockRule).toMatchObject({ inMaster: true })
+    expect(items[1].stockRule).toMatchObject({ inMaster: false })
   })
 })
 

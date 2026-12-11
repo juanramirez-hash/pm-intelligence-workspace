@@ -129,7 +129,7 @@ export const PRODUCT_RULES = Object.freeze({
     coverage:
       'Cobertura (días) = disponible comercial ÷ venta diaria de los últimos 3 meses al corte (la regla de Mi día). Sin venta o sin existencia es "—".',
     attention:
-      'Requieren atención (el primer motivo que aplique): agotado con demanda (de línea clase A–D, sin inactivos para compras ni bloqueados para solicitudes de compra, existencia en mano comercial 0 y venta en los últimos 3 meses), por agotarse (de línea, cobertura de 30 días o menos), caída (−15 % o peor contra la ventana comparable y una caída de al menos $1,000, desde el día hábil 10 de un mes abierto) o clientes por recuperar (compraban el producto en el mes base y no en los 2 meses completos siguientes, con una venta base de al menos $1,000 por cliente; sin fabricantes ni cuentas genéricas).',
+      'Requieren atención (el primer motivo que aplique): agotado con demanda (de línea clase A–D, con registro en el maestro, sin inactivos para compras ni bloqueados para solicitudes de compra, existencia en mano comercial 0 y venta en los últimos 3 meses), por agotarse (de línea, cobertura de 30 días o menos), caída (−15 % o peor contra la ventana comparable y una caída de al menos $1,000, desde el día hábil 10 de un mes abierto) o clientes por recuperar (compraban el producto en el mes base y no en los 2 meses completos siguientes, con una venta base de al menos $1,000 por cliente; sin fabricantes ni cuentas genéricas).',
     concentration:
       'Concentración Top 10 = venta de los 10 productos con más venta del periodo entre la venta de todos los productos del periodo. La alerta de concentración en un cliente es otra cosa: un cliente con 50 % o más de la venta de 12 meses del producto.',
     year:

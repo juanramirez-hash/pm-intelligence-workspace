@@ -25,7 +25,8 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
   // completed inventory import (not from the Product Master).
   catalogStatus: 'DE LINEA',
   // IC-001A (decision of Juan): ONE rule of "agotado" for the whole app. Out of stock = EN MANO commercial existence <= 0 (the
-  // warehouse of the projects does not count), only DE LINEA articles of class A-D, not inactive for purchases and not blocked
+  // warehouse of the projects does not count), only DE LINEA articles of class A-D WITH a Product Master record (without one its
+  // inactive and blocked flags cannot be confirmed: IC-001A-HOTFIX2), not inactive for purchases and not blocked
   // for purchase requests. "Sin disponible para vender" (on hand > 0 and available <= 0: everything committed) is counted apart
   // and is NOT out of stock. The class is the one of the latest value photo, the Product Master's only as backup.
   stockClasses: [...STOCK_RULE_CLASSES],
@@ -88,9 +89,11 @@ export const isProjectsWarehouse = (location, rules = MY_DAY_AVAILABILITY_RULES)
  * IC-001A: the `stockRule` of an article from what the readers found (the photo's class, the master's class and flags).
  * commercialClass null = no class anywhere (the article is left out and counted).
  */
-export function resolveStockRule({ photoClass, masterClass, inactiveForPurchases = false, blockPurchaseRequests = false }) {
+export function resolveStockRule({ photoClass, masterClass, inactiveForPurchases = false, blockPurchaseRequests = false, inMaster = true }) {
   return {
     ...resolveItemClass(photoClass, masterClass),
+    // IC-001A-HOTFIX2: an article with no record in the Product Master cannot be confirmed as active and unblocked.
+    inMaster: inMaster === true,
     inactiveForPurchases: inactiveForPurchases === true,
     blockPurchaseRequests: blockPurchaseRequests === true,
   }
@@ -106,6 +109,11 @@ export function stockRuleVerdict(item, rules = MY_DAY_AVAILABILITY_RULES) {
 
   if (rule === undefined) {
     return { eligible: true, reason: null, commercialClass: null, classSource: null }
+  }
+
+  // First: without a master record nothing about its purchase status can be confirmed (NetSuite had them inactive and blocked).
+  if (rule && rule.inMaster === false) {
+    return { eligible: false, reason: 'outOfMaster' }
   }
 
   if (!rule || !rule.commercialClass) {
@@ -408,7 +416,10 @@ export function buildStockAlerts({
     onOrderWithoutPurchaseOrder: 0,
     purchaseOrdersWithoutOnOrder: 0,
     // De Línea articles with no existence that the rule leaves out of "agotado", by cause (what changed against the old rule).
-    stockRuleExcludedOutOfStock: { withoutClass: 0, outOfClassRange: 0, inactiveForPurchases: 0, blockedForRequests: 0 },
+    stockRuleExcludedOutOfStock: { outOfMaster: 0, withoutClass: 0, outOfClassRange: 0, inactiveForPurchases: 0, blockedForRequests: 0 },
+    // De Línea articles with no record in the Product Master, by brand: all of them, and the ones that have no existence (they
+    // would be "agotados"). They enter no list: their inactive and blocked flags cannot be confirmed.
+    outOfMasterByBrand: {},
     // Eligible alerts whose class comes from the Product Master (the photo has none for the article).
     classFromMaster: 0,
   }
@@ -431,6 +442,13 @@ export function buildStockAlerts({
     if (!verdict.eligible) {
       if (item.onHand <= 0) {
         dataQuality.stockRuleExcludedOutOfStock[verdict.reason] += 1
+      }
+
+      if (verdict.reason === 'outOfMaster') {
+        const brandEntry = dataQuality.outOfMasterByBrand[item.brandKey ?? ''] ??= { brandKey: item.brandKey ?? null, items: 0, withoutStock: 0 }
+
+        brandEntry.items += 1
+        brandEntry.withoutStock += item.onHand <= 0 ? 1 : 0
       }
 
       continue

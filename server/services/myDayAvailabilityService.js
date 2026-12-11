@@ -151,7 +151,8 @@ export function stockRuleAttributesQuery(itemKeys) {
       SELECT keys.item_key,
              (SELECT v.commercial_class FROM inventory_value_snapshots v
                WHERE v.import_id = (SELECT id FROM photo) AND v.item_key = keys.item_key) AS photo_class,
-             master.commercial_status, master.inactive_for_purchases, master.block_purchase_requests
+             master.commercial_status, master.inactive_for_purchases, master.block_purchase_requests,
+             (master.item_key IS NOT NULL) AS in_master
         FROM UNNEST($1::TEXT[]) AS keys(item_key)
         LEFT JOIN (
           SELECT ${itemKeySql('name')} AS item_key,
@@ -182,6 +183,7 @@ export async function attachStockRule(pool, items) {
         masterClass: row.commercial_status,
         inactiveForPurchases: row.inactive_for_purchases === true,
         blockPurchaseRequests: row.block_purchase_requests === true,
+        inMaster: row.in_master === true,
       }),
     ]),
   )
