@@ -760,6 +760,9 @@ export async function loadInventoryView(pool, brandKeys) {
       totalOnHand: item.totalOnHand ?? item.onHand,
       pendingReceiptUnits: item.pendingReceiptUnits,
       positions: item.positions ?? null,
+      // IC-001A: what the one rule of agotado needs (the loaders of Mi día attach it).
+      availableOnHand: item.availableOnHand ?? null,
+      stockRule: item.stockRule,
     }])),
   }
 }
@@ -1492,6 +1495,8 @@ export async function loadProductFicha(pool, input) {
         coverageDays: stock?.coverageDays ?? null,
         avgMonthlyUnits: stock?.avgMonthlyUnits ?? null,
         kind: stock?.kind ?? null,
+        // IC-001A: with stock but nothing available to sell (all committed); it is not out of stock.
+        noAvailable: stock?.noAvailable ?? false,
         nextArrival,
       },
       customers: {

@@ -9,6 +9,7 @@ import {
 import {
   MY_DAY_AVAILABILITY_RULES,
   projectsWarehouseKeys,
+  resolveStockRule,
 } from './myDayAvailabilityRules.js'
 
 import {
@@ -32,7 +33,8 @@ export const locationKeySql = (column) =>
  */
 export const projectsStockSql = (importParam, namesParam, itemKeysParam = null) => `
   SELECT ${itemKeySql('product_name')} AS item_key,
-         SUM(on_hand) FILTER (WHERE COALESCE(${locationKeySql('location')} = ANY(${namesParam}::TEXT[]), FALSE)) AS projects_on_hand
+         SUM(on_hand) FILTER (WHERE COALESCE(${locationKeySql('location')} = ANY(${namesParam}::TEXT[]), FALSE)) AS projects_on_hand,
+         SUM(available) FILTER (WHERE COALESCE(${locationKeySql('location')} = ANY(${namesParam}::TEXT[]), FALSE)) AS projects_available
     FROM inventory_snapshots
    WHERE import_id = ${importParam}${itemKeysParam ? `
      AND ${itemKeySql('product_name')} = ANY(${itemKeysParam}::TEXT[])` : ''}
@@ -134,6 +136,64 @@ export async function loadInventoryCoverage(pool, importId) {
 }
 
 /**
+ * IC-001A: what the rule of "agotado" asks of an article besides its stock: its class (the latest value photo's; the Product
+ * Master's only as backup, and it says so), "inactivo para compras" and "bloquear solicitudes de compra" (the master).
+ * Classes and flags only, no cost. $1 = the item keys.
+ */
+export function stockRuleAttributesQuery(itemKeys) {
+  return {
+    text: `WITH photo AS (
+        SELECT id FROM data_imports
+         WHERE dataset_type = 'inventoryValue' AND status = 'completed' AND period_end IS NOT NULL
+         ORDER BY period_end DESC, id DESC
+         LIMIT 1
+      )
+      SELECT keys.item_key,
+             (SELECT v.commercial_class FROM inventory_value_snapshots v
+               WHERE v.import_id = (SELECT id FROM photo) AND v.item_key = keys.item_key) AS photo_class,
+             master.commercial_status, master.inactive_for_purchases, master.block_purchase_requests
+        FROM UNNEST($1::TEXT[]) AS keys(item_key)
+        LEFT JOIN (
+          SELECT ${itemKeySql('name')} AS item_key,
+                 MAX(UPPER(BTRIM(commercial_status))) AS commercial_status,
+                 BOOL_OR(COALESCE(inactive_for_purchases, FALSE)) AS inactive_for_purchases,
+                 BOOL_OR(COALESCE(block_purchase_requests, FALSE)) AS block_purchase_requests
+            FROM products
+           GROUP BY 1
+        ) AS master ON master.item_key = keys.item_key`,
+    params: [itemKeys],
+  }
+}
+
+/** The items with their `stockRule` (only the DE LINEA ones are read; the others are never judged). */
+export async function attachStockRule(pool, items) {
+  const deLinea = items.filter((item) => item.catalogStatus === MY_DAY_AVAILABILITY_RULES.catalogStatus)
+
+  if (deLinea.length === 0) {
+    return items
+  }
+
+  const query = stockRuleAttributesQuery(deLinea.map((item) => item.itemKey))
+  const attributes = new Map(
+    (await pool.query(query.text, query.params)).rows.map((row) => [
+      row.item_key,
+      resolveStockRule({
+        photoClass: row.photo_class,
+        masterClass: row.commercial_status,
+        inactiveForPurchases: row.inactive_for_purchases === true,
+        blockPurchaseRequests: row.block_purchase_requests === true,
+      }),
+    ]),
+  )
+
+  return items.map((item) => (
+    item.catalogStatus === MY_DAY_AVAILABILITY_RULES.catalogStatus
+      ? { ...item, stockRule: attributes.get(item.itemKey) ?? null }
+      : item
+  ))
+}
+
+/**
  * One row per article of the import from inventory_items (MD-002-HOTFIX1),
  * articles without any quantity included. Same shape and brand filter as
  * loadInventoryItems. No costs: the table has none.
@@ -151,6 +211,7 @@ export function inventoryItemRecordsQuery(importId, brandKeys, rules = MY_DAY_AV
     text: `SELECT items.item_key, items.item_code, items.brand, items.catalog_status, items.last_sale_date,
                   items.total_on_hand - COALESCE(projects.projects_on_hand, 0) AS on_hand,
                   COALESCE(projects.projects_on_hand, 0) AS projects_on_hand,
+                  items.total_available - COALESCE(projects.projects_available, 0) AS available_on_hand,
                   items.total_on_hand, items.on_order, items.positions,
                   brand_key(items.brand) AS brand_key
        FROM (
@@ -160,6 +221,7 @@ export function inventoryItemRecordsQuery(importId, brandKeys, rules = MY_DAY_AV
                 MAX(UPPER(BTRIM(catalog_status))) AS catalog_status,
                 MAX(last_sale_date)::TEXT AS last_sale_date,
                 SUM(on_hand) AS total_on_hand,
+                SUM(available) AS total_available,
                 SUM(on_order) AS on_order,
                 SUM(positions) AS positions
            FROM inventory_items
@@ -178,7 +240,7 @@ export async function loadInventoryItemRecords(pool, importId, brandKeys) {
   const query = inventoryItemRecordsQuery(importId, brandKeys)
   const result = await pool.query(query.text, query.params)
 
-  return result.rows.map((row) => ({
+  return attachStockRule(pool, result.rows.map((row) => ({
     itemKey: row.item_key,
     itemCode: row.item_code,
     brand: row.brand ?? null,
@@ -187,11 +249,13 @@ export async function loadInventoryItemRecords(pool, importId, brandKeys) {
     lastSaleDate: toDateKey(row.last_sale_date),
     // The COMMERCIAL existence (the warehouse of the projects apart), the one of the projects and the whole.
     onHand: toNumber(row.on_hand) ?? 0,
+    // NetSuite "disponible" (on hand minus committed) of the commercial warehouses; null when the load has none.
+    availableOnHand: toNumber(row.available_on_hand),
     projectsOnHand: toNumber(row.projects_on_hand) ?? 0,
     totalOnHand: toNumber(row.total_on_hand) ?? 0,
     pendingReceiptUnits: toNumber(row.on_order) ?? 0,
     positions: toNumber(row.positions) ?? 0,
-  }))
+  })))
 }
 
 /**
@@ -218,6 +282,7 @@ export function inventoryItemsQuery(importId, brandKeys, rules = MY_DAY_AVAILABI
                 MAX(last_sale_date)::TEXT AS last_sale_date,
                 SUM(on_hand) FILTER (WHERE NOT COALESCE(${locationKeySql('location')} = ANY($2::TEXT[]), FALSE)) AS on_hand,
                 SUM(on_hand) FILTER (WHERE COALESCE(${locationKeySql('location')} = ANY($2::TEXT[]), FALSE)) AS projects_on_hand,
+                SUM(available) FILTER (WHERE NOT COALESCE(${locationKeySql('location')} = ANY($2::TEXT[]), FALSE)) AS available_on_hand,
                 SUM(on_hand) AS total_on_hand,
                 SUM(COALESCE(on_order, 0)) AS on_order
            FROM inventory_snapshots
@@ -234,7 +299,7 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
   const query = inventoryItemsQuery(importId, brandKeys)
   const result = await pool.query(query.text, query.params)
 
-  return result.rows.map((row) => ({
+  return attachStockRule(pool, result.rows.map((row) => ({
     itemKey: row.item_key,
     itemCode: row.item_code,
     brand: row.brand ?? null,
@@ -243,10 +308,11 @@ export async function loadInventoryItems(pool, importId, brandKeys) {
     lastSaleDate: toDateKey(row.last_sale_date),
     // The COMMERCIAL existence (the warehouse of the projects apart), the one of the projects and the whole.
     onHand: toNumber(row.on_hand) ?? 0,
+    availableOnHand: toNumber(row.available_on_hand),
     projectsOnHand: toNumber(row.projects_on_hand) ?? 0,
     totalOnHand: toNumber(row.total_on_hand) ?? 0,
     pendingReceiptUnits: toNumber(row.on_order) ?? 0,
-  }))
+  })))
 }
 
 /**

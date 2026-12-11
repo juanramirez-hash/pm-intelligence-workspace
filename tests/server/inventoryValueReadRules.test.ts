@@ -11,7 +11,7 @@ import {
 // @ts-expect-error plain JS module of the server
 import { MY_DAY_AVAILABILITY_RULES } from '../../server/services/myDayAvailabilityRules.js'
 // @ts-expect-error plain JS module of the server
-import { loadInventoryValueOverview, selectStockRuleItems } from '../../server/services/inventoryValueService.js'
+import { loadInventoryValueOverview } from '../../server/services/inventoryValueService.js'
 // @ts-expect-error plain JS module of the server
 import { formatInventoryValueParity } from '../../server/scripts/reconcileInventoryValue.js'
 
@@ -91,21 +91,6 @@ describe('class of an item and the stock rules', () => {
     expect(parseCommercialClass('F')).toBeNull()
   })
 
-  it('keeps De Línea A-D, drops E, no class, inactive for purchases and blocked, and counts each', () => {
-    const item = (itemKey: string, catalogStatus = 'DE LINEA') => ({ itemKey, catalogStatus, onHand: 0 })
-    const items = [item('OK'), item('MASTER'), item('E1'), item('NOCLASS'), item('INACT'), item('BLOCK'), item('OFFLINE', 'DESCONTINUADO')]
-    const photo = new Map<string, string | null>([['OK', 'A'], ['E1', 'E'], ['INACT', 'B'], ['BLOCK', 'D'], ['OFFLINE', 'A']])
-    const master = new Map([
-      ['MASTER', { commercialStatus: 'C', inactiveForPurchases: false, blockPurchaseRequests: false }],
-      ['INACT', { commercialStatus: null, inactiveForPurchases: true, blockPurchaseRequests: false }],
-      ['BLOCK', { commercialStatus: null, inactiveForPurchases: false, blockPurchaseRequests: true }],
-    ])
-    const { selected, classByItem, dataQuality } = selectStockRuleItems(items, photo, master, 'DE LINEA')
-
-    expect(selected.map((entry: { itemKey: string }) => entry.itemKey)).toEqual(['OK', 'MASTER'])
-    expect(classByItem.get('MASTER')).toEqual({ commercialClass: 'C', classSource: 'maestro' })
-    expect(dataQuality).toEqual({ deLineaItems: 6, withoutClass: 1, classFromMaster: 1, outOfClassRange: 1, inactiveForPurchases: 1, blockedForRequests: 1 })
-  })
 })
 
 describe('cost scope', () => {

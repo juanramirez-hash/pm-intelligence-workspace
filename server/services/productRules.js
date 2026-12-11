@@ -125,11 +125,11 @@ export const PRODUCT_RULES = Object.freeze({
     universe:
       'Productos con venta (una línea de factura con importe positivo) en los últimos 12 meses, el periodo incluido, en las marcas de la vista, más todo artículo con existencia en la última carga de inventario, aunque no haya vendido.',
     available:
-      'Disponible = existencia (En mano) de todas las sucursales de la última carga de inventario MENOS el almacén de PROYECTOS, que se muestra aparte. Es la cantidad con la que se juzga agotado y por agotarse. Sin registro del artículo en el inventario es "—", nunca 0.',
+      'Disponible = existencia EN MANO de todas las sucursales de la última carga de inventario MENOS el almacén de PROYECTOS, que se muestra aparte. Es la cantidad con la que se juzga agotado y por agotarse. "Sin disponible para vender" es otra cosa: con existencia en mano y disponible (en mano menos comprometido) de 0 o menos. Sin registro del artículo en el inventario es "—", nunca 0.',
     coverage:
       'Cobertura (días) = disponible comercial ÷ venta diaria de los últimos 3 meses al corte (la regla de Mi día). Sin venta o sin existencia es "—".',
     attention:
-      'Requieren atención (el primer motivo que aplique): agotado con demanda (de línea, existencia 0 y venta en los últimos 3 meses), por agotarse (de línea, cobertura de 30 días o menos), caída (−15 % o peor contra la ventana comparable y una caída de al menos $1,000, desde el día hábil 10 de un mes abierto) o clientes por recuperar (compraban el producto en el mes base y no en los 2 meses completos siguientes, con una venta base de al menos $1,000 por cliente; sin fabricantes ni cuentas genéricas).',
+      'Requieren atención (el primer motivo que aplique): agotado con demanda (de línea clase A–D, sin inactivos para compras ni bloqueados para solicitudes de compra, existencia en mano comercial 0 y venta en los últimos 3 meses), por agotarse (de línea, cobertura de 30 días o menos), caída (−15 % o peor contra la ventana comparable y una caída de al menos $1,000, desde el día hábil 10 de un mes abierto) o clientes por recuperar (compraban el producto en el mes base y no en los 2 meses completos siguientes, con una venta base de al menos $1,000 por cliente; sin fabricantes ni cuentas genéricas).',
     concentration:
       'Concentración Top 10 = venta de los 10 productos con más venta del periodo entre la venta de todos los productos del periodo. La alerta de concentración en un cliente es otra cosa: un cliente con 50 % o más de la venta de 12 meses del producto.',
     year:
@@ -234,7 +234,7 @@ const round = (value, decimals) => {
  */
 export function availabilityByItem(facts, window, cutoff) {
   const stocked = facts.filter((fact) => fact.inventory)
-  const { outOfStock, lowStock } = buildStockAlerts({
+  const { outOfStock, lowStock, noAvailable } = buildStockAlerts({
     items: stocked.map((fact) => ({
       itemKey: fact.itemKey,
       itemCode: fact.itemCode,
@@ -245,6 +245,8 @@ export function availabilityByItem(facts, window, cutoff) {
       pendingReceiptUnits: fact.inventory.pendingReceiptUnits,
       lastSaleDate: fact.lastSaleDate,
       positions: fact.inventory.positions ?? null,
+      availableOnHand: fact.inventory.availableOnHand ?? null,
+      stockRule: fact.inventory.stockRule,
     })),
     salesByItem: new Map(stocked.map((fact) => [fact.itemKey, fact.demandUnits ?? 0])),
     linesByItem: new Map(),
@@ -253,6 +255,7 @@ export function availabilityByItem(facts, window, cutoff) {
   })
   const outOfStockKeys = new Set(outOfStock.map((row) => row.itemKey))
   const lowStockKeys = new Set(lowStock.map((row) => row.itemKey))
+  const noAvailableKeys = new Set(noAvailable.map((row) => row.itemKey))
   const result = new Map()
 
   for (const fact of stocked) {
@@ -264,6 +267,8 @@ export function availabilityByItem(facts, window, cutoff) {
 
     result.set(fact.itemKey, {
       kind,
+      // IC-001A: on hand > 0 and available <= 0 (all committed). Apart from "agotado"; it does not change the kind.
+      noAvailable: noAvailableKeys.has(fact.itemKey),
       hasDemand: sales.hasSales,
       coverageDays: sales.hasSales && onHand > 0 ? round(onHand / sales.avgDailyUnits, 1) : null,
       avgDailyUnits: round(sales.avgDailyUnits, 4),

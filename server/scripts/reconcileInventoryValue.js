@@ -37,7 +37,7 @@ export function formatInventoryValueParity(overview, salesByCurrency = []) {
     return 'No hay fotos de valor de inventario cargadas.'
   }
 
-  const header = ['Marca', 'A', 'B', 'C', 'D', 'E', 'Sin clase', 'Total', 'AGING', 'PROYECTOS', 'Costo mes', 'MOI', 'Agotados', 'En riesgo']
+  const header = ['Marca', 'A', 'B', 'C', 'D', 'E', 'Sin clase', 'Total', 'AGING', 'PROYECTOS', 'Costo mes', 'MOI', 'Agotados', 'Sin disp.', 'En riesgo']
   const line = (entry, label) => [
     label,
     ...['A', 'B', 'C', 'D', 'E', 'none'].map((name) => money(entry.valueByClass?.[name])),
@@ -47,6 +47,7 @@ export function formatInventoryValueParity(overview, salesByCurrency = []) {
     money(entry.costOfSalesMxn),
     entry.moi === null || entry.moi === undefined ? '—' : `${months(entry.moi)}${entry.moiAlert ? ' ⚠' : ''}`,
     entry.outOfStockItems ?? '—',
+    entry.noAvailableItems ?? '—',
     entry.atRiskItems ?? '—',
   ]
   const rows = [header, ...overview.brands.map((entry) => line(entry, entry.brandLabel ?? '(sin marca)')), line(overview.total, 'TOTAL')]
@@ -63,8 +64,9 @@ export function formatInventoryValueParity(overview, salesByCurrency = []) {
     ...table,
     '',
     `Marcas sin ventas en el mes del MOI: ${overview.dataQuality.brandsWithoutSales.join(', ') || 'ninguna'}`,
+    'Agotado = en mano comercial ≤ 0 (sin PROYECTOS), De Línea A-D, sin inactivos para compras ni bloqueados SC. Sin disp. = en mano > 0 y disponible ≤ 0 (aparte).',
     overview.stock
-      ? `Agotados/riesgo (De Línea A-D, sin inactivos ni bloqueados, sin PROYECTOS): ${JSON.stringify(overview.stock.dataQuality)}`
+      ? `Agotados que la regla DEJA FUERA (eran agotados con la regla anterior): ${JSON.stringify(overview.stock.dataQuality.stockRuleExcludedOutOfStock)}; clase tomada del maestro: ${overview.stock.dataQuality.classFromMaster}`
       : `Agotados/riesgo: sin cálculo (${overview.stockReason})`,
     '',
     `Ventas del mes ${moiMonth.month ?? '—'} por etiqueta de moneda (deben ser pesos):`,

@@ -96,7 +96,7 @@ import {
 
 const VALID_SCOPES = new Set(['all', 'assigned'])
 const VALID_VIEWS = new Set(['mine', 'all'])
-const STOCK_ALERT_KINDS = new Set(['out-of-stock', 'low-stock'])
+const STOCK_ALERT_KINDS = new Set(['out-of-stock', 'low-stock', 'no-available'])
 
 /**
  * MD-003-HOTFIX1: arrivals status filter. Not sent = every row (the MD-002
@@ -528,6 +528,7 @@ export function createMyDayRouter(pool) {
           reason,
           outOfStock: EMPTY_PAGE,
           lowStock: EMPTY_PAGE,
+          noAvailable: EMPTY_PAGE,
           dataQuality: null,
         })
       }
@@ -539,6 +540,8 @@ export function createMyDayRouter(pool) {
         limit,
         outOfStock: { ...(await withModels(pool, pageRows(alerts.outOfStock, limit), models)), complete },
         lowStock: { ...(await withModels(pool, pageRows(alerts.lowStock, limit), models)), complete },
+        // IC-001A: with stock and nothing available to sell; counted apart, not out of stock.
+        noAvailable: { ...(await withModels(pool, pageRows(alerts.noAvailable, limit), models)), complete },
         dataQuality: alerts.dataQuality,
       })
     } catch (error) {
@@ -578,7 +581,7 @@ export function createMyDayRouter(pool) {
         ...(await withModels(
           pool,
           pageRows(
-            kind === 'out-of-stock' ? alerts.outOfStock : alerts.lowStock,
+            kind === 'out-of-stock' ? alerts.outOfStock : kind === 'no-available' ? alerts.noAvailable : alerts.lowStock,
             limit,
             offset,
           ),

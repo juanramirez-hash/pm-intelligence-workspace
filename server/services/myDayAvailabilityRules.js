@@ -3,6 +3,8 @@
 // myDayAvailabilityService.js. Every threshold and status list is here and is
 // returned in the response as `rules`.
 
+import { STOCK_RULE_CLASSES, resolveItemClass } from './inventoryValueRules.js'
+
 import {
   PURCHASE_ORDER_APPROVAL_STATUSES,
   PURCHASE_ORDER_RECEIVABLE_STATUSES,
@@ -22,6 +24,11 @@ export const MY_DAY_AVAILABILITY_RULES = freezeDeep({
   // Item status, brand, stock and pending receipt come from the latest
   // completed inventory import (not from the Product Master).
   catalogStatus: 'DE LINEA',
+  // IC-001A (decision of Juan): ONE rule of "agotado" for the whole app. Out of stock = EN MANO commercial existence <= 0 (the
+  // warehouse of the projects does not count), only DE LINEA articles of class A-D, not inactive for purchases and not blocked
+  // for purchase requests. "Sin disponible para vender" (on hand > 0 and available <= 0: everything committed) is counted apart
+  // and is NOT out of stock. The class is the one of the latest value photo, the Product Master's only as backup.
+  stockClasses: [...STOCK_RULE_CLASSES],
   // PR-001A-HOTFIX1 (Juan): the warehouse of the projects is shown apart; the available stock and the coverage of the
   // commercial rules (agotado, por agotarse) do not count it. The importer's alias is PROYECTOS; the NetSuite name is
   // "002 CDMX : PROYECTOS". Compared without capitals, accents, signs nor repeated spaces (projectsWarehouseKeys).
@@ -76,6 +83,51 @@ export const projectsWarehouseKeys = (rules = MY_DAY_AVAILABILITY_RULES) =>
 /** True when the location of the inventory is the warehouse of the projects (shown apart, not commercial). */
 export const isProjectsWarehouse = (location, rules = MY_DAY_AVAILABILITY_RULES) =>
   projectsWarehouseKeys(rules).includes(normalizeLocation(location))
+
+/**
+ * IC-001A: the `stockRule` of an article from what the readers found (the photo's class, the master's class and flags).
+ * commercialClass null = no class anywhere (the article is left out and counted).
+ */
+export function resolveStockRule({ photoClass, masterClass, inactiveForPurchases = false, blockPurchaseRequests = false }) {
+  return {
+    ...resolveItemClass(photoClass, masterClass),
+    inactiveForPurchases: inactiveForPurchases === true,
+    blockPurchaseRequests: blockPurchaseRequests === true,
+  }
+}
+
+/**
+ * IC-001A: is the article judged by the rules of agotado / por agotarse / sin disponible? Only DE LINEA is asked by the caller.
+ * item.stockRule = { commercialClass, classSource, inactiveForPurchases, blockPurchaseRequests } as the loader attaches it
+ * (null: no class anywhere). undefined = the caller did not evaluate the rule (unit fixtures): eligible, unmarked.
+ */
+export function stockRuleVerdict(item, rules = MY_DAY_AVAILABILITY_RULES) {
+  const rule = item.stockRule
+
+  if (rule === undefined) {
+    return { eligible: true, reason: null, commercialClass: null, classSource: null }
+  }
+
+  if (!rule || !rule.commercialClass) {
+    return { eligible: false, reason: 'withoutClass' }
+  }
+
+  const { commercialClass, classSource } = rule
+
+  if (!rules.stockClasses.includes(commercialClass)) {
+    return { eligible: false, reason: 'outOfClassRange' }
+  }
+
+  if (rule.inactiveForPurchases) {
+    return { eligible: false, reason: 'inactiveForPurchases' }
+  }
+
+  if (rule.blockPurchaseRequests) {
+    return { eligible: false, reason: 'blockedForRequests' }
+  }
+
+  return { eligible: true, reason: null, commercialClass, classSource }
+}
 
 /**
  * Source of the items of the availability blocks (MD-002-HOTFIX1): the item
@@ -348,12 +400,17 @@ export function buildStockAlerts({
 }) {
   const outOfStock = []
   const lowStock = []
+  const noAvailable = []
   const dataQuality = {
     items: items.length,
     itemsWithoutCatalogStatus: 0,
     itemsWithoutBrand: 0,
     onOrderWithoutPurchaseOrder: 0,
     purchaseOrdersWithoutOnOrder: 0,
+    // De Línea articles with no existence that the rule leaves out of "agotado", by cause (what changed against the old rule).
+    stockRuleExcludedOutOfStock: { withoutClass: 0, outOfClassRange: 0, inactiveForPurchases: 0, blockedForRequests: 0 },
+    // Eligible alerts whose class comes from the Product Master (the photo has none for the article).
+    classFromMaster: 0,
   }
 
   for (const item of items) {
@@ -369,9 +426,24 @@ export function buildStockAlerts({
       continue
     }
 
+    const verdict = stockRuleVerdict(item, rules)
+
+    if (!verdict.eligible) {
+      if (item.onHand <= 0) {
+        dataQuality.stockRuleExcludedOutOfStock[verdict.reason] += 1
+      }
+
+      continue
+    }
+
     const sales = itemSales(salesByItem.get(item.itemKey) ?? 0, window)
     let kind = null
     let coverageDays = null
+    // On hand > 0 and available <= 0: all committed. Apart from "agotado"; the risk of coverage below is unchanged.
+    const isNoAvailable = item.onHand > 0
+      && item.availableOnHand !== null
+      && item.availableOnHand !== undefined
+      && item.availableOnHand <= 0
 
     if (item.onHand <= 0) {
       kind = 'out-of-stock'
@@ -383,8 +455,12 @@ export function buildStockAlerts({
       }
     }
 
-    if (!kind) {
+    if (!kind && !isNoAvailable) {
       continue
+    }
+
+    if (verdict.classSource === 'maestro') {
+      dataQuality.classFromMaster += 1
     }
 
     const arrival = resolveArrival(
@@ -393,11 +469,12 @@ export function buildStockAlerts({
       cutoff,
     )
 
-    if (arrival.arrivalStatus === 'no-po-data') {
+    // The arrival counters keep counting only the out-of-stock and low-stock rows (the "sin disponible" rows do not add to them).
+    if (kind && arrival.arrivalStatus === 'no-po-data') {
       dataQuality.onOrderWithoutPurchaseOrder += 1
     }
 
-    if (arrival.purchaseOrderWithoutOnOrder) {
+    if (kind && arrival.purchaseOrderWithoutOnOrder) {
       dataQuality.purchaseOrdersWithoutOnOrder += 1
     }
 
@@ -417,11 +494,20 @@ export function buildStockAlerts({
       lastSaleDate: item.lastSaleDate ?? null,
       arrivalStatus: arrival.arrivalStatus,
       nextArrival: arrival.nextArrival,
+      // Existence available to sell (on hand minus committed, without the projects warehouse); null when not read.
+      availableOnHand: item.availableOnHand ?? null,
+      // The class that made the article eligible (null for an item that did not go through the rule: tests only).
+      commercialClass: verdict.commercialClass,
+      classSource: verdict.classSource,
+    }
+
+    if (isNoAvailable) {
+      noAvailable.push(row)
     }
 
     if (kind === 'out-of-stock') {
       outOfStock.push(row)
-    } else {
+    } else if (kind === 'low-stock') {
       lowStock.push({
         ...row,
         avgDailyUnits: round(sales.avgDailyUnits, 4),
@@ -433,6 +519,7 @@ export function buildStockAlerts({
   }
 
   outOfStock.sort(compareOutOfStock)
+  noAvailable.sort((left, right) => left.itemKey.localeCompare(right.itemKey))
   lowStock.sort((left, right) =>
     compareLowStock(
       { ...left, coverageDays: left.exactCoverageDays },
@@ -443,6 +530,7 @@ export function buildStockAlerts({
   return {
     outOfStock,
     lowStock: lowStock.map(({ exactCoverageDays: _exact, ...row }) => row),
+    noAvailable,
     dataQuality,
   }
 }

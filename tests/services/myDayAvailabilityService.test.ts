@@ -99,7 +99,9 @@ describe('MD-002 availability service', () => {
     expect(items).toEqual([{
       itemKey: 'AH041UNI01', itemCode: 'AH041UNI01', brand: '- Unassigned -',
       brandKey: 'UNASSIGNED', catalogStatus: 'DE LINEA', lastSaleDate: null,
-      onHand: 0, projectsOnHand: 0, totalOnHand: 0, pendingReceiptUnits: 0, positions: 0,
+      onHand: 0, availableOnHand: null, projectsOnHand: 0, totalOnHand: 0, pendingReceiptUnits: 0, positions: 0,
+      // IC-001A: the loader attaches the rule attributes of the DE LINEA articles (the fake pool finds no class anywhere).
+      stockRule: { commercialClass: null, classSource: null, inactiveForPurchases: false, blockPurchaseRequests: false },
     }])
 
     const all = fakePool()
@@ -132,7 +134,8 @@ describe('MD-002 availability service', () => {
     expect(items).toEqual([{
       itemKey: '5I100MER01', itemCode: '5I100MER01', brand: '- Unassigned -',
       brandKey: 'UNASSIGNED', catalogStatus: 'DE LINEA', lastSaleDate: '2026-11-20',
-      onHand: 0, projectsOnHand: 0, totalOnHand: 0, pendingReceiptUnits: 40,
+      onHand: 0, availableOnHand: null, projectsOnHand: 0, totalOnHand: 0, pendingReceiptUnits: 40,
+      stockRule: { commercialClass: null, classSource: null, inactiveForPurchases: false, blockPurchaseRequests: false },
     }])
   })
 

@@ -1,6 +1,6 @@
 // IC-001A step 4: reads of the inventory value photo (value by class and brand, MOI, AGING, PROYECTOS value, out of stock and
-// risk). The rules are in inventoryValueRules.js; the stock alerts reuse the ONE reader of Mi día (stockAlerts.js), only
-// narrowed to the articles this module judges (De Línea, class A-D, not inactive for purchases, not blocked for requests).
+// risk). The rules are in inventoryValueRules.js; the stock alerts are the ONE rule of the app (buildStockAlerts, read through
+// stockAlerts.js): De Línea, class A-D, not inactive for purchases, not blocked, en mano comercial.
 
 import { resolveCostScope } from '../middleware/requireBrandScope.js'
 import { costVisibleForBrand, costVisibleForPortfolio } from './brandRules.js'
@@ -8,17 +8,15 @@ import {
   FRESHNESS_TIME_ZONE,
   INVENTORY_VALUE_DATASET_TYPE,
   INVENTORY_VALUE_RULES,
-  STOCK_RULE_CLASSES,
   agingThresholdDate,
   hideCostFields,
   monthsOfInventory,
   MOI_ALERT_ABOVE_MONTHS,
   photoFreshness,
-  resolveItemClass,
   resolveMoiMonth,
   summarizeValueByBrand,
 } from './inventoryValueRules.js'
-import { itemKeySql, AVAILABILITY_SOURCES, loadLatestImports } from './myDayAvailabilityService.js'
+import { AVAILABILITY_SOURCES, loadLatestImports } from './myDayAvailabilityService.js'
 import { localDateKey } from './myDayAvailabilityRules.js'
 import { classifyStockAlerts, loadStockAlertSources } from './stockAlerts.js'
 import { loadDataCutoff } from './myDayService.js'
@@ -89,84 +87,7 @@ export async function loadCostOfSalesByBrand(pool, month, brandKeys) {
   return new Map(result.rows.map((row) => [row.brand_key, toNumber(row.cost_of_sales)]))
 }
 
-/** Class, "inactivo para compras" and "bloquear solicitudes de compra" of the Product Master by item. */
-export async function loadMasterFlags(pool, itemKeys) {
-  if (itemKeys.length === 0) {
-    return new Map()
-  }
-
-  const result = await pool.query(
-    `SELECT ${itemKeySql('name')} AS item_key, commercial_status, inactive_for_purchases, block_purchase_requests
-       FROM products
-      WHERE ${itemKeySql('name')} = ANY($1::TEXT[])`,
-    [itemKeys],
-  )
-
-  return new Map(result.rows.map((row) => [
-    row.item_key,
-    {
-      commercialStatus: row.commercial_status ?? null,
-      inactiveForPurchases: row.inactive_for_purchases === true,
-      blockPurchaseRequests: row.block_purchase_requests === true,
-    },
-  ]))
-}
-
-/**
- * Narrow the items of the stock alerts to the ones this module judges, and say what was left out. Pure.
- * photoClassByItem: Map(itemKey -> class of the photo). masterByItem: Map(itemKey -> flags of the master).
- */
-export function selectStockRuleItems(items, photoClassByItem, masterByItem, catalogStatus) {
-  const selected = []
-  const classByItem = new Map()
-  const dataQuality = { deLineaItems: 0, withoutClass: 0, classFromMaster: 0, outOfClassRange: 0, inactiveForPurchases: 0, blockedForRequests: 0 }
-
-  for (const item of items) {
-    if (item.catalogStatus !== catalogStatus) {
-      continue
-    }
-
-    dataQuality.deLineaItems += 1
-
-    const master = masterByItem.get(item.itemKey)
-    const resolved = resolveItemClass(photoClassByItem.get(item.itemKey), master?.commercialStatus)
-
-    if (!resolved.commercialClass) {
-      dataQuality.withoutClass += 1
-      continue
-    }
-
-    if (resolved.classSource === 'maestro') {
-      dataQuality.classFromMaster += 1
-    }
-
-    if (!STOCK_RULE_CLASSES.includes(resolved.commercialClass)) {
-      dataQuality.outOfClassRange += 1
-      continue
-    }
-
-    if (master?.inactiveForPurchases) {
-      dataQuality.inactiveForPurchases += 1
-      continue
-    }
-
-    if (master?.blockPurchaseRequests) {
-      dataQuality.blockedForRequests += 1
-      continue
-    }
-
-    classByItem.set(item.itemKey, resolved)
-    selected.push(item)
-  }
-
-  return { selected, classByItem, dataQuality }
-}
-
 const LIST_LIMIT = 200
-
-function stockRow(row, classByItem) {
-  return { ...row, ...classByItem.get(row.itemKey) }
-}
 
 /**
  * The overview of the latest photo for the brands of a view.
@@ -230,33 +151,29 @@ export async function loadInventoryValueOverview(pool, { brandKeys, authUser, no
   let stock = null
 
   if (sources?.items && sources.hasCatalogStatus) {
-    const photoClassByItem = new Map(rows.map((row) => [row.itemKey, row.commercialClass]))
-    const deLinea = sources.items.filter((item) => item.catalogStatus === INVENTORY_VALUE_RULES.stock.catalogStatus)
-    const masterByItem = await loadMasterFlags(pool, deLinea.map((item) => item.itemKey))
-    const { selected, classByItem, dataQuality } = selectStockRuleItems(
-      sources.items,
-      photoClassByItem,
-      masterByItem,
-      INVENTORY_VALUE_RULES.stock.catalogStatus,
-    )
-    const alerts = classifyStockAlerts({ ...sources, items: selected }, salesCutoff)
+    // The rule (De Línea A-D, not inactive, not blocked, en mano comercial) is the one of buildStockAlerts, for the whole app.
+    const alerts = classifyStockAlerts(sources, salesCutoff)
     const countByBrand = (list) => list.reduce((map, row) => map.set(row.brandKey, (map.get(row.brandKey) ?? 0) + 1), new Map())
     const outByBrand = countByBrand(alerts.outOfStock)
     const riskByBrand = countByBrand(alerts.lowStock)
+    const noAvailableByBrand = countByBrand(alerts.noAvailable)
 
     for (const entry of brands) {
       entry.outOfStockItems = outByBrand.get(entry.brandKey) ?? 0
       entry.atRiskItems = riskByBrand.get(entry.brandKey) ?? 0
+      entry.noAvailableItems = noAvailableByBrand.get(entry.brandKey) ?? 0
     }
 
     total.outOfStockItems = alerts.outOfStock.length
     total.atRiskItems = alerts.lowStock.length
+    total.noAvailableItems = alerts.noAvailable.length
 
     stock = {
       salesWindow: sources.window,
-      outOfStock: { total: alerts.outOfStock.length, truncated: alerts.outOfStock.length > LIST_LIMIT, rows: alerts.outOfStock.slice(0, LIST_LIMIT).map((row) => stockRow(row, classByItem)) },
-      atRisk: { total: alerts.lowStock.length, truncated: alerts.lowStock.length > LIST_LIMIT, rows: alerts.lowStock.slice(0, LIST_LIMIT).map((row) => stockRow(row, classByItem)) },
-      dataQuality,
+      outOfStock: { total: alerts.outOfStock.length, truncated: alerts.outOfStock.length > LIST_LIMIT, rows: alerts.outOfStock.slice(0, LIST_LIMIT) },
+      atRisk: { total: alerts.lowStock.length, truncated: alerts.lowStock.length > LIST_LIMIT, rows: alerts.lowStock.slice(0, LIST_LIMIT) },
+      noAvailable: { total: alerts.noAvailable.length, truncated: alerts.noAvailable.length > LIST_LIMIT, rows: alerts.noAvailable.slice(0, LIST_LIMIT) },
+      dataQuality: alerts.dataQuality,
     }
   }
 
